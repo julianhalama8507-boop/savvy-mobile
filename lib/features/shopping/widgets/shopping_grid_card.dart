@@ -1,0 +1,191 @@
+import 'package:flutter/material.dart';
+
+import '../../../core/design/animation_system.dart';
+import '../../../core/design/spacing.dart';
+import '../../../core/design/world_palette.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/adaptive.dart';
+import '../../household/models/household_models.dart';
+import '../models/shopping_models.dart';
+
+/// SPEC-010 · The wide-screen (grid) representation of a shopping item.
+///
+/// Phones keep the familiar full-width checkbox row (with its swipe-to-remove
+/// gesture); large phones, foldables and tablets render a responsive grid of
+/// these compact cards. Every action survives: a toggle circle checks / unchecks
+/// (reversible, books nothing), the \"Gekauft\" button runs the fridge transfer,
+/// tap opens the editor and long-press removes the row.
+class ShoppingGridCard extends StatelessWidget {
+  const ShoppingGridCard({
+    super.key,
+    required this.item,
+    required this.household,
+    required this.onToggle,
+    required this.onPurchase,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final ShoppingItem item;
+  final Household household;
+  final ValueChanged<bool> onToggle;
+  final VoidCallback onPurchase;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final accent = SavvyWorld.shopping.accent;
+
+    return ResponsiveItemCard(
+      icon: _categoryGlyph(item.category),
+      accent: accent,
+      dimmed: item.checked,
+      title: item.itemName,
+      quantity: '${_trim(item.amount)} ${item.unit} · ${item.category}',
+      onTap: onEdit,
+      onLongPress: onDelete,
+      trailing: Align(
+        alignment: Alignment.centerRight,
+        child: Text(
+          '${item.estPrice.toStringAsFixed(2)} €',
+          style: theme.textTheme.bodySmall?.copyWith(
+              color: AppColors.textMuted, fontWeight: FontWeight.w700),
+        ),
+      ),
+      badge: (item.isNeededToday && !item.checked) || household.isShared
+          ? Wrap(
+              spacing: Spacing.xs,
+              runSpacing: Spacing.xs,
+              children: [
+                if (item.isNeededToday && !item.checked)
+                  const _Pill(label: 'HEUTE', color: AppColors.error),
+                if (household.isShared)
+                  _Pill(
+                    label:
+                        item.ownership.label(household.currentUserId).toUpperCase(),
+                    color: item.ownership.isHouseholdOwned
+                        ? AppColors.textMuted
+                        : item.ownership.isMine(household.currentUserId)
+                            ? accent
+                            : AppColors.warning,
+                  ),
+              ],
+            )
+          : null,
+      actions: Row(
+        children: [
+          PopOnChange(
+            trigger: item.checked,
+            child: _ToggleCircle(
+              checked: item.checked,
+              accent: accent,
+              onTap: () => onToggle(!item.checked),
+            ),
+          ),
+          const SizedBox(width: Spacing.sm),
+          Expanded(
+            child: FilledButton.tonalIcon(
+              onPressed: onPurchase,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(40),
+                padding: const EdgeInsets.symmetric(horizontal: Spacing.sm),
+              ),
+              icon: const Icon(Icons.shopping_basket_rounded, size: 16),
+              label: const Text('Gekauft', overflow: TextOverflow.ellipsis),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _trim(double value) => value == value.roundToDouble()
+      ? value.toStringAsFixed(0)
+      : value.toStringAsFixed(1);
+
+  /// A small, safe category → glyph map with a neutral cart fallback.
+  static String _categoryGlyph(String category) {
+    final c = category.toLowerCase();
+    if (c.contains('obst') || c.contains('gemüse')) return '🥦';
+    if (c.contains('fleisch') || c.contains('fisch')) return '🍖';
+    if (c.contains('käse') || c.contains('milch') || c.contains('molker')) {
+      return '🧀';
+    }
+    if (c.contains('back') || c.contains('brot')) return '🥖';
+    if (c.contains('getränk') || c.contains('wasser')) return '🥤';
+    if (c.contains('tiefkühl') || c.contains('frost')) return '🧊';
+    return '🛒';
+  }
+}
+
+class _ToggleCircle extends StatelessWidget {
+  const _ToggleCircle({
+    required this.checked,
+    required this.accent,
+    required this.onTap,
+  });
+
+  final bool checked;
+  final Color accent;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      shape: const CircleBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          width: 40,
+          height: 40,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: checked ? accent.withValues(alpha: 0.18) : Colors.transparent,
+            border: Border.all(
+              color: checked ? accent : AppColors.border,
+              width: 2,
+            ),
+          ),
+          child: Icon(
+            checked ? Icons.check_rounded : Icons.circle_outlined,
+            size: checked ? 20 : 16,
+            color: checked ? accent : AppColors.textMuted,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Pill extends StatelessWidget {
+  const _Pill({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        borderRadius: Corners.pillRadius,
+        border: Border.all(color: color.withValues(alpha: 0.4)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.2,
+          color: color,
+        ),
+      ),
+    );
+  }
+}

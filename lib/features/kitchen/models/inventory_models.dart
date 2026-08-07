@@ -1,0 +1,398 @@
+/// Dart models mirroring the backend Pydantic schemas
+/// `InventoryItemOut`, `ExpiryRadarEntry` and the `discard` response.
+///
+/// SPEC-005 change: `storage_location`, `is_meal_prep` and the ownership
+/// triple now come from the API. The old client-side classification
+/// heuristics are kept only as a *fallback* for payloads that predate the
+/// SPEC-005 backend — see [StorageLocation.of] and [_mealPrepFallback].
+library;
+
+import 'package:flutter/material.dart';
+
+import '../../../core/theme/app_colors.dart';
+import '../../household/models/household_models.dart';
+
+double _asDouble(dynamic v) => v == null ? 0 : (v as num).toDouble();
+int _asInt(dynamic v) => v == null ? 0 : (v as num).toInt();
+
+/// Where an item is stored. Mirrors `inventory.storage_location`.
+enum StorageLocation {
+  fridge('fridge', 'Kühlschrank'),
+  pantry('pantry', 'Vorrat & Staples'),
+  freezer('freezer', 'Tiefkühler');
+
+  const StorageLocation(this.apiValue, this.label);
+
+  final String apiValue;
+  final String label;
+
+  static StorageLocation fromApi(String? value) =>
+      StorageLocation.values.firstWhere(
+        (l) => l.apiValue == value,
+        orElse: () => StorageLocation.pantry,
+      );
+
+  /// Legacy fallback, used only when the payload carries no
+  /// `storage_location` (pre-SPEC-005 backend).
+  ///
+  /// Category taxonomy from `savvy/catalog.py` (`CATEGORIES`):
+  /// cooled/fresh/frozen goods live in the fridge, everything else
+  /// (Vorrat, Backwaren, Konserven, Getränke, Alkohol, Sonstiges)
+  /// counts as pantry / staples.
+  static StorageLocation of(String category) {
+    final c = category.toLowerCase();
+    const fridgeMarkers = [
+      'kühlregal',
+      'obst',
+      'gemüse',
+      'fleisch',
+      'fisch',
+      'käse',
+      'aufschnitt',
+      'tiefkühl',
+    ];
+    return fridgeMarkers.any(c.contains)
+        ? StorageLocation.fridge
+        : StorageLocation.pantry;
+  }
+}
+
+/// SPEC-003 severity ramp for the 48h Expiry Radar:
+/// `success` → `warning` → `error` as expiry approaches.
+enum ExpirySeverity {
+  ok(AppColors.success, 'noch OK'),
+  soon(AppColors.warning, 'bald'),
+  critical(AppColors.error, 'kritisch');
+
+  const ExpirySeverity(this.color, this.label);
+
+  final Color color;
+  final String label;
+
+  static ExpirySeverity forDays(int days) {
+    if (days <= 0) return ExpirySeverity.critical;
+    if (days == 1) return ExpirySeverity.soon;
+    return ExpirySeverity.ok;
+  }
+}
+
+/// Legacy meal-prep detection, used only when the payload has no
+/// `is_meal_prep` flag.
+bool _mealPrepFallback(String itemName, String category) {
+  final n = itemName.toLowerCase();
+  const markers = [
+    'reste',
+    'portion',
+    'meal prep',
+    'mealprep',
+    'vorgekocht',
+    'gekocht',
+    'fertiggericht',
+  ];
+  return markers.any(n.contains) || category.contains('🍲');
+}
+
+/// Mirrors `InventoryItemOut`.
+class InventoryItem {
+  const InventoryItem({
+    required this.id,
+    required this.workspaceId,
+    required this.userId,
+    required this.itemName,
+    required this.category,
+    required this.expirationDate,
+    required this.amount,
+    required this.pricePerUnit,
+    required this.icon,
+    required this.unit,
+    required this.source,
+    required this.location,
+    required this.isPreparedMeal,
+    required this.ownership,
+  });
+
+  final int id;
+  final String workspaceId;
+  final int userId;
+  final String itemName;
+  final String category;
+  final DateTime expirationDate;
+  final double amount;
+  final double pricePerUnit;
+  final String icon;
+  final String unit;
+  final String source;
+
+  /// From `storage_location` — no longer guessed from the category string.
+  final StorageLocation location;
+
+  /// From `is_meal_prep` — no longer guessed from the item name.
+  final bool isPreparedMeal;
+
+  /// SPEC-005: who this item belongs to inside the household.
+  final ItemOwnership ownership;
+
+  /// Whole days until expiry (negative = already expired).
+  int get daysUntilExpiry {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final expiry = DateTime(
+        expirationDate.year, expirationDate.month, expirationDate.day);
+    return expiry.difference(today).inDays;
+  }
+
+  bool get isExpired => daysUntilExpiry < 0;
+  bool get isCritical => daysUntilExpiry >= 0 && daysUntilExpiry <= 2;
+
+  /// Total residual value of the item (amount × unit price).
+  double get totalValue => amount * pricePerUnit;
+
+  InventoryItem copyWith({
+    String? itemName,
+    String? category,
+    DateTime? expirationDate,
+    double? amount,
+    double? pricePerUnit,
+    String? unit,
+    StorageLocation? location,
+    bool? isPreparedMeal,
+    ItemOwnership? ownership,
+  }) =>
+      InventoryItem(
+        id: id,
+        workspaceId: workspaceId,
+        userId: userId,
+        itemName: itemName ?? this.itemName,
+        category: category ?? this.category,
+        expirationDate: expirationDate ?? this.expirationDate,
+        amount: amount ?? this.amount,
+        pricePerUnit: pricePerUnit ?? this.pricePerUnit,
+        icon: icon,
+        unit: unit ?? this.unit,
+        source: source,
+        location: location ?? this.location,
+        isPreparedMeal: isPreparedMeal ?? this.isPreparedMeal,
+        ownership: ownership ?? this.ownership,
+      );
+
+  factory InventoryItem.fromJson(Map<String, dynamic> json) {
+    final name = json['item_name'] as String? ?? '';
+    final category = json['category'] as String? ?? '';
+    return InventoryItem(
+      id: _asInt(json['id']),
+      workspaceId: json['workspace_id'] as String? ?? '',
+      userId: _asInt(json['user_id']),
+      itemName: name,
+      category: category,
+      expirationDate: DateTime.parse(json['expiration_date'] as String),
+      amount: _asDouble(json['amount']),
+      pricePerUnit: _asDouble(json['price_per_unit']),
+      icon: json['icon'] as String? ?? '📦',
+      unit: json['unit'] as String? ?? 'Stk',
+      source: json['source'] as String? ?? 'manual',
+      location: json['storage_location'] == null
+          ? StorageLocation.of(category)
+          : StorageLocation.fromApi(json['storage_location'] as String?),
+      isPreparedMeal: json['is_meal_prep'] as bool? ??
+          _mealPrepFallback(name, category),
+      ownership: ItemOwnership.fromJson(json),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'workspace_id': workspaceId,
+        'user_id': userId,
+        'item_name': itemName,
+        'category': category,
+        'expiration_date':
+            expirationDate.toIso8601String().split('T').first,
+        'amount': amount,
+        'price_per_unit': pricePerUnit,
+        'icon': icon,
+        'unit': unit,
+        'source': source,
+        'storage_location': location.apiValue,
+        'is_meal_prep': isPreparedMeal,
+        'owner_id': ownership.ownerId,
+        'owner_name': ownership.ownerName,
+        'visibility_tag': ownership.visibility.apiValue,
+      };
+}
+
+/// The editable subset of an inventory item — what the edit sheet collects
+/// and the repository turns into a PATCH body.
+class InventoryItemDraft {
+  const InventoryItemDraft({
+    required this.itemName,
+    required this.category,
+    required this.expirationDate,
+    required this.amount,
+    required this.unit,
+    required this.pricePerUnit,
+    required this.location,
+    required this.isPreparedMeal,
+    required this.ownership,
+  });
+
+  final String itemName;
+  final String category;
+  final DateTime expirationDate;
+  final double amount;
+  final String unit;
+  final double pricePerUnit;
+  final StorageLocation location;
+  final bool isPreparedMeal;
+  final ItemOwnership ownership;
+
+  factory InventoryItemDraft.fromItem(InventoryItem item) =>
+      InventoryItemDraft(
+        itemName: item.itemName,
+        category: item.category,
+        expirationDate: item.expirationDate,
+        amount: item.amount,
+        unit: item.unit,
+        pricePerUnit: item.pricePerUnit,
+        location: item.location,
+        isPreparedMeal: item.isPreparedMeal,
+        ownership: item.ownership,
+      );
+
+  InventoryItemDraft copyWith({
+    String? itemName,
+    String? category,
+    DateTime? expirationDate,
+    double? amount,
+    String? unit,
+    double? pricePerUnit,
+    StorageLocation? location,
+    bool? isPreparedMeal,
+    ItemOwnership? ownership,
+  }) =>
+      InventoryItemDraft(
+        itemName: itemName ?? this.itemName,
+        category: category ?? this.category,
+        expirationDate: expirationDate ?? this.expirationDate,
+        amount: amount ?? this.amount,
+        unit: unit ?? this.unit,
+        pricePerUnit: pricePerUnit ?? this.pricePerUnit,
+        location: location ?? this.location,
+        isPreparedMeal: isPreparedMeal ?? this.isPreparedMeal,
+        ownership: ownership ?? this.ownership,
+      );
+
+  Map<String, dynamic> toRequestJson() => {
+        'item_name': itemName,
+        'category': category,
+        'expiration_date': expirationDate.toIso8601String().split('T').first,
+        'amount': amount,
+        'unit': unit,
+        'price_per_unit': pricePerUnit,
+        'storage_location': location.apiValue,
+        'is_meal_prep': isPreparedMeal,
+        ...ownership.toRequestJson(),
+      };
+}
+
+/// Mirrors `ExpiryRadarEntry` — the critical expiry radar list.
+class ExpiryRadarItem {
+  const ExpiryRadarItem({
+    required this.id,
+    required this.name,
+    required this.days,
+    required this.amount,
+  });
+
+  final int id;
+  final String name;
+
+  /// Days left until expiry.
+  final int days;
+  final String amount;
+
+  ExpirySeverity get severity => ExpirySeverity.forDays(days);
+
+  factory ExpiryRadarItem.fromJson(Map<String, dynamic> json) =>
+      ExpiryRadarItem(
+        id: _asInt(json['id']),
+        name: json['name'] as String? ?? '',
+        days: _asInt(json['days']),
+        amount: json['amount'] as String? ?? '',
+      );
+
+  Map<String, dynamic> toJson() =>
+      {'id': id, 'name': name, 'days': days, 'amount': amount};
+}
+
+/// Mirrors the response of `POST /inventory/{ws}/{id}/discard`:
+/// `{item_id, wasted, loss_eur}` — the loss is synchronously booked
+/// into the Finance waste engine on the backend (Principle 3).
+class DiscardResult {
+  const DiscardResult({
+    required this.itemId,
+    required this.wasted,
+    required this.lossEur,
+  });
+
+  final int itemId;
+  final bool wasted;
+  final double lossEur;
+
+  factory DiscardResult.fromJson(Map<String, dynamic> json) => DiscardResult(
+        itemId: _asInt(json['item_id']),
+        wasted: json['wasted'] as bool? ?? false,
+        lossEur: _asDouble(json['loss_eur']),
+      );
+
+  Map<String, dynamic> toJson() =>
+      {'item_id': itemId, 'wasted': wasted, 'loss_eur': lossEur};
+}
+
+/// Mirrors `ChatResponse` of `POST /ai/{ws}/chat` — used by the
+/// Kitchen Audit bottom sheet (voice/text audit input).
+class KitchenAuditReply {
+  const KitchenAuditReply({
+    required this.reply,
+    required this.provider,
+    this.degraded = false,
+    this.errorCode,
+    this.model,
+  });
+
+  final String reply;
+
+  /// `openai` when the AI gateway answered, `local` when the deterministic
+  /// engine did.
+  final String provider;
+
+  /// True when the gateway was configured and tried, but the provider call
+  /// failed — the reply then holds the deterministic fallback.
+  final bool degraded;
+
+  /// The gateway's machine-readable failure reason (SPEC-007 error contract).
+  final String? errorCode;
+
+  /// The model that produced the answer, when the gateway answered.
+  final String? model;
+
+  /// True when the answer came from the LLM.
+  bool get isAi => provider == 'openai';
+
+  /// The gateway is switched off server-side (no `OPENAI_API_KEY`): the
+  /// backend returns `provider: local` WITHOUT `degraded`, because nothing
+  /// was attempted and nothing failed.
+  bool get gatewayDisabled => !isAi && !degraded;
+
+  /// SPEC-007 already ships `degraded`, `error_code` and `model` in every
+  /// `/ai/{ws}/chat` response. The client used to discard them, so a missing
+  /// API key and a provider outage looked identical on screen — both just
+  /// said "SAVVY (LOCAL)".
+  factory KitchenAuditReply.fromJson(Map<String, dynamic> json) =>
+      KitchenAuditReply(
+        reply: json['reply'] as String? ?? '',
+        provider: json['provider'] as String? ?? '',
+        degraded: json['degraded'] as bool? ?? false,
+        errorCode: json['error_code'] as String?,
+        model: json['model'] as String?,
+      );
+}

@@ -1,0 +1,256 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../app/domain_sync.dart';
+import '../../../core/config/app_config.dart';
+import '../../household/models/household_models.dart';
+import '../data/inventory_repository.dart';
+import '../models/inventory_models.dart';
+
+/// Which slice of the fridge the Kitchen screen is showing (SPEC-005).
+///
+/// Purely a client-side view selector; the actual filtering happens on the
+/// backend (`GET /inventory/{ws}?owner=...`) so a WG with a large fridge
+/// does not download everything to throw most of it away.
+enum OwnerFilter {
+  all('Alle'),
+  mine('Meine'),
+  household('Haushalt');
+
+  const OwnerFilter(this.label);
+
+  final String label;
+
+  String? toQuery(int currentUserId) => switch (this) {
+        OwnerFilter.all => null,
+        OwnerFilter.mine => '$currentUserId',
+        OwnerFilter.household => 'household',
+      };
+}
+
+/// Selected owner filter. Lives outside the controller so changing it does
+/// not tear down and rebuild the whole async state.
+final ownerFilterProvider =
+    NotifierProvider<OwnerFilterNotifier, OwnerFilter>(OwnerFilterNotifier.new);
+
+class OwnerFilterNotifier extends Notifier<OwnerFilter> {
+  @override
+  OwnerFilter build() => OwnerFilter.all;
+
+  void select(OwnerFilter filter) => state = filter;
+}
+
+/// Combined view state for the Kitchen screen (SPEC-003, Deliverable 1).
+///
+/// The three screen sections are derived here — not in widgets — so the UI
+/// layer stays declarative:
+///  * [radar]        → Expiry Radar (items expiring within 48h),
+///  * [preparedMeals]→ pinned ready-to-eat leftovers (meal prep),
+///  * [fridgeItems] / [pantryItems] → categorized remaining inventory.
+class KitchenData {
+  KitchenData({required this.items, required this.radar})
+      : preparedMeals =
+            items.where((i) => i.isPreparedMeal).toList(growable: false),
+        fridgeItems = items
+            .where((i) =>
+                !i.isPreparedMeal && i.location == StorageLocation.fridge)
+            .toList(growable: false),
+        pantryItems = items
+            .where((i) =>
+                !i.isPreparedMeal && i.location != StorageLocation.fridge)
+            .toList(growable: false);
+
+  final List<InventoryItem> items;
+  final List<ExpiryRadarItem> radar;
+
+  /// Pinned ready-to-eat leftovers — always shown before raw ingredients.
+  final List<InventoryItem> preparedMeals;
+
+  final List<InventoryItem> fridgeItems;
+  final List<InventoryItem> pantryItems;
+
+  bool get isEmpty => items.isEmpty;
+}
+
+/// Loads inventory + 48h expiry radar in parallel and owns the mutations
+/// (consume / discard / edit / delete) with full cross-domain sync
+/// (Principle 3).
+class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
+  @override
+  Future<KitchenData> build() async {
+    final repo = ref.watch(inventoryRepositoryProvider);
+    final filter = ref.watch(ownerFilterProvider);
+    final results = await Future.wait<dynamic>([
+      repo.fetchInventory(AppConfig.workspaceId,
+          ownerFilter: filter.toQuery(AppConfig.currentUserId)),
+      repo.fetchExpiryRadar(AppConfig.workspaceId, daysAhead: 2),
+    ]);
+    return KitchenData(
+      items: results[0] as List<InventoryItem>,
+      radar: results[1] as List<ExpiryRadarItem>,
+    );
+  }
+
+  Future<void> refresh() async {
+    state = const AsyncLoading<KitchenData>().copyWithPrevious(state);
+    state = await AsyncValue.guard(build);
+  }
+
+  /// Swipe right → consumes the item's full remaining amount.
+  ///
+  /// `POST /inventory/{ws}/{id}/consume` debits the budget on the backend;
+  /// afterwards every domain controller is refreshed (Principle 3).
+  /// Throws [ApiException] on failure — the caller shows the snackbar.
+  Future<InventoryItem> consume(InventoryItem item) async {
+    final result = await ref
+        .read(inventoryRepositoryProvider)
+        .consume(AppConfig.workspaceId, item.id, item.amount);
+    await syncAllDomains(ref);
+    return result;
+  }
+
+  /// Swipe left → discards the item as waste.
+  ///
+  /// The backend synchronously books the residual value as a loss in the
+  /// Finance waste engine; afterwards all domains are refreshed.
+  Future<DiscardResult> discard(InventoryItem item) async {
+    final result = await ref
+        .read(inventoryRepositoryProvider)
+        .discard(AppConfig.workspaceId, item.id, asWaste: true);
+    await syncAllDomains(ref);
+    return result;
+  }
+
+  /// SPEC-005 Goal 4 — edits an item.
+  ///
+  /// The amount and the unit price feed the Inventory Asset Value, so a
+  /// successful edit re-syncs every domain: Finance, Today and the shopping
+  /// planner all have to see the corrected stock (Principle 3).
+  Future<InventoryItem> editItem(
+      InventoryItem item, InventoryItemDraft draft) async {
+    final updated = await ref
+        .read(inventoryRepositoryProvider)
+        .updateItem(AppConfig.workspaceId, item.id, draft.toRequestJson());
+    await syncAllDomains(ref);
+    return updated;
+  }
+
+  /// Re-assigns a single item to a member or to the household.
+  ///
+  /// Kept separate from [editItem] so the tile can offer a one-tap owner
+  /// change without opening the full edit sheet.
+  Future<InventoryItem> changeOwner(
+      InventoryItem item, ItemOwnership ownership) async {
+    final updated = await ref
+        .read(inventoryRepositoryProvider)
+        .updateItem(AppConfig.workspaceId, item.id, ownership.toRequestJson());
+    await refresh();
+    return updated;
+  }
+
+  /// Deletes a mistyped item. Non-financial: no waste is booked, so the
+  /// efficiency meter stays honest. Only the inventory list and the asset
+  /// value change, hence a plain refresh instead of a full domain sync.
+  Future<void> deleteItem(InventoryItem item) async {
+    await ref
+        .read(inventoryRepositoryProvider)
+        .deleteItem(AppConfig.workspaceId, item.id);
+    await syncAllDomains(ref);
+  }
+
+  /// Quick-Add with Immediate State Propagation:
+  ///
+  ///  1. the new item is inserted into the local list *instantly*
+  ///     (optimistic, temp negative id) — it appears in the Kitchen list,
+  ///     the Expiry-Radar tile and the inventory asset value curve without
+  ///     any refresh,
+  ///  2. `POST /inventory/{ws}` persists it,
+  ///  3. on success every domain re-syncs (Principle 3) so budget metrics
+  ///     and shopping planning pick it up.
+  ///
+  /// On failure the optimistic insert is rolled back and the error is
+  /// re-thrown. (SPEC-005 removed the old "404 means keep it locally"
+  /// branch — a phantom item that survives only until the next refresh is
+  /// worse than an honest error.)
+  Future<void> addManualItem({
+    required String itemName,
+    required String category,
+    required DateTime expirationDate,
+    required double amount,
+    required String unit,
+    required double pricePerUnit,
+    ItemOwnership ownership = const ItemOwnership(),
+  }) async {
+    final previous = state.valueOrNull;
+    final temp = InventoryItem(
+      id: -DateTime.now().millisecondsSinceEpoch,
+      workspaceId: AppConfig.workspaceId,
+      userId: AppConfig.currentUserId,
+      itemName: itemName,
+      category: category,
+      expirationDate: expirationDate,
+      amount: amount,
+      pricePerUnit: pricePerUnit,
+      icon: '📦',
+      unit: unit,
+      source: 'manual-local',
+      location: StorageLocation.of(category),
+      isPreparedMeal: false,
+      ownership: ownership,
+    );
+
+    if (previous != null) {
+      final items = [...previous.items, temp]
+        ..sort((a, b) => a.expirationDate.compareTo(b.expirationDate));
+      final radar = [...previous.radar];
+      final days = temp.daysUntilExpiry;
+      if (days <= 2) {
+        radar
+          ..add(ExpiryRadarItem(
+            id: temp.id,
+            name: temp.itemName,
+            days: days,
+            amount: '${_trimAmount(amount)} $unit',
+          ))
+          ..sort((a, b) => a.days - b.days);
+      }
+      state = AsyncData(KitchenData(items: items, radar: radar));
+    }
+
+    try {
+      await ref.read(inventoryRepositoryProvider).addItem(
+            AppConfig.workspaceId,
+            itemName: itemName,
+            category: category,
+            expirationDate: expirationDate,
+            amount: amount,
+            unit: unit,
+            pricePerUnit: pricePerUnit,
+            ownership: ownership,
+          );
+      // Persisted server-side — pull the canonical state everywhere.
+      await syncAllDomains(ref);
+    } catch (_) {
+      // Roll the optimistic insert back, then surface the error.
+      if (previous != null) state = AsyncData(previous);
+      rethrow;
+    }
+  }
+
+  static String _trimAmount(double value) => value == value.roundToDouble()
+      ? value.toStringAsFixed(0)
+      : value.toStringAsFixed(1);
+
+  /// Runs a free-text Kitchen Audit through the AI orchestration endpoint,
+  /// then refreshes all domains (an audit may change inventory server-side).
+  Future<KitchenAuditReply> runAudit(String message) async {
+    final reply = await ref
+        .read(inventoryRepositoryProvider)
+        .runKitchenAudit(AppConfig.workspaceId, message);
+    await syncAllDomains(ref);
+    return reply;
+  }
+}
+
+final inventoryControllerProvider =
+    AsyncNotifierProvider.autoDispose<InventoryController, KitchenData>(
+        InventoryController.new);

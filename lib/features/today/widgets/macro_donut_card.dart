@@ -1,0 +1,465 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../../core/design/world_palette.dart';
+import '../../../core/theme/app_colors.dart';
+import '../models/today_models.dart';
+
+/// SPEC-003.1 — Macronutrient Donut & Timeline.
+///
+/// Replaces the removed bottom calorie bar with a single, engaging widget:
+///  * an open-center donut chart animating the daily caloric progress,
+///  * three harmonious mini indicators for protein / carbs / fat,
+///  * an expandable, vertically scrollable timeline of all meals of the day.
+///
+/// The donut sweep re-animates whenever the macros change (e.g. after a
+/// Magic Tap), driven by a keyed [TweenAnimationBuilder].
+class MacroDonutCard extends StatefulWidget {
+  const MacroDonutCard({
+    super.key,
+    required this.macros,
+    required this.plan,
+    required this.recipeNameFor,
+  });
+
+  final MacroSummary macros;
+  final List<MealPlanItem> plan;
+
+  /// Resolves a recipe name for a plan entry (today's recommendation is the
+  /// only recipe payload the backend delivers, so unknown ids fall back to
+  /// the slot label).
+  final String? Function(int? recipeId) recipeNameFor;
+
+  @override
+  State<MacroDonutCard> createState() => _MacroDonutCardState();
+}
+
+class _MacroDonutCardState extends State<MacroDonutCard> {
+  bool _expanded = false;
+
+  void _toggle() {
+    HapticFeedback.selectionClick();
+    setState(() => _expanded = !_expanded);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final macros = widget.macros;
+    // `MacroSummary.pct` is a RATIO (0..1), not a percentage: the backend
+    // computes `total / goal` in `savvy/domain/calories.py` — the same
+    // convention as `efficiency_pct` and `kcal_pct`. Dividing by 100 here
+    // shrank a 30 % day (900/3000 kcal) to a 0.3 % sweep, so the ring
+    // looked permanently empty.
+    final fraction = macros.pct.clamp(0.0, 1.0).toDouble();
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: _toggle,
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Text('KALORIEN & MAKROS',
+                      style: theme.textTheme.labelMedium
+                          ?.copyWith(color: SavvyWorld.nutrition.accent)),
+                  const Spacer(),
+                  AnimatedRotation(
+                    turns: _expanded ? 0.5 : 0,
+                    duration: const Duration(milliseconds: 260),
+                    curve: Curves.easeOutCubic,
+                    child: const Icon(Icons.expand_more_rounded,
+                        size: 20, color: AppColors.textMuted),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  _AnimatedDonut(
+                    // Re-keying on the value restarts the sweep animation
+                    // after every state change (Magic Tap, quick add, …).
+                    key: ValueKey<double>(macros.total),
+                    fraction: fraction,
+                    over: macros.over,
+                    centerTop: macros.total.toStringAsFixed(0),
+                    centerBottom: '/ ${macros.goal} kcal',
+                  ),
+                  const SizedBox(width: 18),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        _MacroIndicator(
+                          label: 'Protein',
+                          value: macros.protein,
+                          goal: macros.proteinGoal,
+                          color: AppColors.success,
+                        ),
+                        const SizedBox(height: 10),
+                        _MacroIndicator(
+                          label: 'Carbs',
+                          value: macros.carbs,
+                          goal: macros.carbsGoal,
+                          color: AppColors.secondaryAccent,
+                        ),
+                        const SizedBox(height: 10),
+                        _MacroIndicator(
+                          label: 'Fett',
+                          value: macros.fat,
+                          goal: macros.fatGoal,
+                          color: AppColors.warning,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                macros.over
+                    ? '${(-macros.remaining).toStringAsFixed(0)} kcal über Ziel'
+                    : 'Noch ${macros.remaining.toStringAsFixed(0)} kcal übrig · '
+                        'Tippen für die Mahlzeiten-Timeline',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color:
+                      macros.over ? AppColors.warning : AppColors.textMuted,
+                ),
+              ),
+              AnimatedSize(
+                duration: const Duration(milliseconds: 320),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: _expanded
+                    ? _MealTimeline(
+                        plan: widget.plan,
+                        recipeNameFor: widget.recipeNameFor,
+                      )
+                    : const SizedBox(width: double.infinity),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The open-center donut with an animated sweep and a soft glow.
+class _AnimatedDonut extends StatelessWidget {
+  const _AnimatedDonut({
+    super.key,
+    required this.fraction,
+    required this.over,
+    required this.centerTop,
+    required this.centerBottom,
+  });
+
+  final double fraction;
+  final bool over;
+  final String centerTop;
+  final String centerBottom;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SizedBox(
+      width: 116,
+      height: 116,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: fraction),
+        duration: const Duration(milliseconds: 900),
+        curve: Curves.easeOutCubic,
+        builder: (context, animated, _) => CustomPaint(
+          painter: _DonutPainter(fraction: animated, over: over),
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  centerTop,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: over ? AppColors.warning : AppColors.textPrimary,
+                  ),
+                ),
+                Text(
+                  centerBottom,
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(color: AppColors.textMuted, fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DonutPainter extends CustomPainter {
+  const _DonutPainter({required this.fraction, required this.over});
+
+  final double fraction;
+  final bool over;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const stroke = 11.0;
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = (math.min(size.width, size.height) - stroke) / 2;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+    const startAngle = -math.pi / 2;
+    final sweep = 2 * math.pi * fraction.clamp(0.0, 1.0);
+
+    final track = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..color = AppColors.surfaceElevated;
+    canvas.drawArc(rect, 0, 2 * math.pi, false, track);
+
+    if (sweep <= 0) return;
+
+    // SPEC-010: the calorie ring carries the green Nutrition-world accent
+    // (the over-goal state still ramps warning → error).
+    final colors = over
+        ? const [AppColors.warning, AppColors.error]
+        : [
+            SavvyWorld.nutrition.accent,
+            SavvyWorld.nutrition.accent.withValues(alpha: 0.65),
+          ];
+    final arcPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..strokeCap = StrokeCap.round
+      ..shader = SweepGradient(
+        startAngle: startAngle,
+        endAngle: startAngle + 2 * math.pi,
+        colors: colors,
+        transform: const GradientRotation(-math.pi / 2),
+      ).createShader(rect);
+
+    // Soft fintech glow under the arc.
+    final glow = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke + 5
+      ..strokeCap = StrokeCap.round
+      ..color = colors.first.withValues(alpha: 0.22)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7);
+    canvas.drawArc(rect, startAngle, sweep, false, glow);
+    canvas.drawArc(rect, startAngle, sweep, false, arcPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _DonutPainter old) =>
+      old.fraction != fraction || old.over != over;
+}
+
+/// One of the three smaller, harmonious macro indicators.
+class _MacroIndicator extends StatelessWidget {
+  const _MacroIndicator({
+    required this.label,
+    required this.value,
+    required this.goal,
+    required this.color,
+  });
+
+  final String label;
+  final double value;
+  final int goal;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final fraction = goal <= 0 ? 0.0 : (value / goal).clamp(0.0, 1.0);
+    return Row(
+      children: [
+        SizedBox(
+          width: 48,
+          child: Text(
+            label,
+            style: theme.textTheme.bodySmall
+                ?.copyWith(color: AppColors.textMuted, fontSize: 11),
+          ),
+        ),
+        Expanded(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: fraction.toDouble()),
+              duration: const Duration(milliseconds: 900),
+              curve: Curves.easeOutCubic,
+              builder: (context, animated, _) => LinearProgressIndicator(
+                value: animated,
+                minHeight: 6,
+                color: color,
+                backgroundColor: AppColors.surfaceElevated,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          '${value.toStringAsFixed(0)}/${goal}g',
+          style: theme.textTheme.bodySmall?.copyWith(
+            fontWeight: FontWeight.w700,
+            fontSize: 11,
+            color: AppColors.textPrimary,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The revealed, vertically scrollable timeline of all meals of the day.
+class _MealTimeline extends StatelessWidget {
+  const _MealTimeline({required this.plan, required this.recipeNameFor});
+
+  final List<MealPlanItem> plan;
+  final String? Function(int? recipeId) recipeNameFor;
+
+  static String _slotLabel(String slot) => switch (slot) {
+        'breakfast' => 'Frühstück',
+        'lunch' => 'Mittagessen',
+        'dinner' => 'Abendessen',
+        'snack' => 'Snack',
+        _ => slot,
+      };
+
+  static IconData _slotIcon(String slot) => switch (slot) {
+        'breakfast' => Icons.free_breakfast_rounded,
+        'lunch' => Icons.lunch_dining_rounded,
+        'dinner' => Icons.dinner_dining_rounded,
+        'snack' => Icons.cookie_rounded,
+        _ => Icons.restaurant_rounded,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    if (plan.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 16),
+        child: Text(
+          'Für heute sind noch keine Mahlzeiten geplant.',
+          style:
+              theme.textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('TIMELINE HEUTE', style: theme.textTheme.labelMedium),
+          const SizedBox(height: 10),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 240),
+            child: ListView.builder(
+              shrinkWrap: true,
+              padding: EdgeInsets.zero,
+              physics: const ClampingScrollPhysics(),
+              itemCount: plan.length,
+              itemBuilder: (context, index) {
+                final entry = plan[index];
+                final done = entry.isDone;
+                final skipped = !done && !entry.isPending;
+                final color = done
+                    ? AppColors.success
+                    : skipped
+                        ? AppColors.textMuted
+                        : AppColors.primaryAccent;
+                final name = recipeNameFor(entry.recipeId) ??
+                    _slotLabel(entry.slot);
+
+                return IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Column(
+                        children: [
+                          Container(
+                            width: 30,
+                            height: 30,
+                            decoration: BoxDecoration(
+                              color: color.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                  color: color.withValues(alpha: 0.5)),
+                            ),
+                            child: Icon(_slotIcon(entry.slot),
+                                size: 16, color: color),
+                          ),
+                          if (index != plan.length - 1)
+                            Expanded(
+                              child: Container(
+                                width: 2,
+                                margin:
+                                    const EdgeInsets.symmetric(vertical: 3),
+                                color: AppColors.border,
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                              bottom: index == plan.length - 1 ? 0 : 16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                              fontWeight: FontWeight.w600),
+                                    ),
+                                  ),
+                                  Text(
+                                    '${entry.plannedKcal} kcal',
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                        color: AppColors.textMuted),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${_slotLabel(entry.slot)} · '
+                                '${done ? 'gegessen ✓' : skipped ? 'übersprungen' : 'geplant'}',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: color,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
