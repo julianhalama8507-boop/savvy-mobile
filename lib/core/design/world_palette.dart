@@ -51,11 +51,12 @@ enum SavvyWorld {
 
   /// The worlds that make up the horizontal swipe pager, in page order.
   ///
-  /// Nutrition is intentionally absent: it is not a top-level tab but a hero
-  /// section that lives inside the Dashboard (the calorie / health hero), so
-  /// it owns an accent without owning a page.
+  /// SPEC-011B Phase 1: Nutrition is promoted from a Dashboard-only hero
+  /// section to a real page, between Dashboard and Kitchen. It already had
+  /// its own accent (green) reserved here in anticipation of this move.
   static const List<SavvyWorld> pager = [
     SavvyWorld.dashboard,
+    SavvyWorld.nutrition,
     SavvyWorld.kitchen,
     SavvyWorld.shopping,
     SavvyWorld.finance,
@@ -64,6 +65,7 @@ enum SavvyWorld {
   /// Maps a navigation tab to its world.
   static SavvyWorld forTab(SavvyTab tab) => switch (tab) {
         SavvyTab.today => SavvyWorld.dashboard,
+        SavvyTab.nutrition => SavvyWorld.nutrition,
         SavvyTab.kitchen => SavvyWorld.kitchen,
         SavvyTab.shopping => SavvyWorld.shopping,
         SavvyTab.finance => SavvyWorld.finance,

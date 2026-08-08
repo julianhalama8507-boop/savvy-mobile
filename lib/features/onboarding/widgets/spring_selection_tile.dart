@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/design/animation_system.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 
@@ -25,8 +26,11 @@ class SpringSelectionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    // SPEC-011B Phase 3: PressableScale gives selectors the same "MICRO"
+    // tactile press feedback as every other primary interaction in the app
+    // (one action = one clear visual response), layered on top of the
+    // existing AnimatedContainer selected/unselected color morph.
+    return PressableScale(
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),

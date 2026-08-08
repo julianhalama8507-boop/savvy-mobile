@@ -151,4 +151,27 @@ class OnboardingDraft {
         'invite_generated': inviteGenerated,
         'kickstart_item_keys': kickstartKeys.toList(),
       };
+
+  /// SPEC-011B Phase 2 — for the *local* onboarding resume cache only
+  /// (`OnboardingLocalCache`). This is not the backend wire format's
+  /// inverse in any authoritative sense: it just needs to round-trip
+  /// whatever [toJson] produced back into a draft, tolerantly, so a
+  /// malformed or stale local cache entry never crashes app start — it
+  /// just falls back to field defaults.
+  factory OnboardingDraft.fromJson(Map<String, dynamic> json) {
+    final rawKeys = json['kickstart_item_keys'];
+    return OnboardingDraft(
+      householdName: json['household_name'] as String? ?? '',
+      householdModel: HouseholdModel.fromApi(json['household_model'] as String?),
+      monthlyBudget: (json['monthly_budget'] as num?)?.toDouble() ?? 400,
+      dietaryPreference:
+          DietaryPreference.fromApi(json['dietary_preference'] as String?),
+      calorieGoal: (json['calorie_goal'] as num?)?.toInt() ?? 2200,
+      inviteGenerated: json['invite_generated'] as bool? ?? false,
+      inviteUrl: json['invite_url'] as String?,
+      kickstartKeys: rawKeys is List
+          ? rawKeys.map((e) => e.toString()).toSet()
+          : const <String>{},
+    );
+  }
 }

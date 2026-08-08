@@ -58,6 +58,36 @@ class KickstartStep extends ConsumerWidget {
               : 'Diese Artikel landen direkt in deinem Kühlschrank-Bestand.',
           style: theme.textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
         ),
+        const SizedBox(height: 24),
+        // SPEC-011B Phase 3 — honest "Savvy Intelligence" preview, in the
+        // same restrained spirit as VoiceLogSheet (Phase 2): communicates
+        // where this is headed without requesting a permission or
+        // simulating a capability that isn't wired yet.
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            color: AppColors.surfaceElevated,
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.auto_awesome_rounded, size: 20, color: AppColors.textMuted),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Bald erkennt Savvy per Sprache oder Scan, was in deiner '
+                  'Küche steckt, und nutzt das im ganzen System — Rezepte, '
+                  'Einkaufsliste, Budget. Noch nicht aktiv; kein Ton wird '
+                  'aufgenommen.',
+                  style: theme.textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
+                ),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }

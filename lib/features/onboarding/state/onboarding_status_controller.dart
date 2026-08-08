@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/config/app_config.dart';
+import '../data/onboarding_local_cache.dart';
 import '../data/onboarding_repository.dart';
 import '../models/onboarding_models.dart';
 
@@ -49,11 +50,14 @@ class OnboardingStatusController extends AsyncNotifier<bool> {
   }
 
   /// Dev-only "Test-Reset": wipes backend state and re-traps the user in
-  /// onboarding.
+  /// onboarding. Also clears the local resume cache (SPEC-011B Phase 2) —
+  /// QA re-running the funnel from scratch must actually land on Step 1,
+  /// not silently resume from wherever the last run left off.
   Future<void> resetForDev() async {
     await ref
         .read(onboardingRepositoryProvider)
         .resetDevState(AppConfig.workspaceId);
+    await ref.read(onboardingLocalCacheProvider).clear();
     state = const AsyncData(false);
   }
 }

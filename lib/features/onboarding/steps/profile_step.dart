@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/design/motion.dart';
 import '../../../core/theme/app_colors.dart';
 import '../models/onboarding_models.dart';
 import '../state/onboarding_flow_controller.dart';
@@ -49,22 +51,29 @@ class ProfileStep extends ConsumerWidget {
           divisions: 140,
           label: '${draft.calorieGoal} kcal',
           onChanged: (v) => controller.setCalorieGoal(v.round()),
+          onChangeEnd: (_) => HapticFeedback.selectionClick(),
         ),
         const SizedBox(height: 8),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            color: AppColors.surface,
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              _MacroPreviewChip(label: 'Protein', grams: macros.proteinG, color: AppColors.success),
-              _MacroPreviewChip(label: 'Carbs', grams: macros.carbsG, color: AppColors.warning),
-              _MacroPreviewChip(label: 'Fett', grams: macros.fatG, color: AppColors.secondaryAccent),
-            ],
+        AnimatedSwitcher(
+          duration: Motion.fast,
+          transitionBuilder: (child, animation) =>
+              FadeTransition(opacity: animation, child: child),
+          child: Container(
+            key: ValueKey(draft.calorieGoal),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              color: AppColors.surface,
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                _MacroPreviewChip(label: 'Protein', grams: macros.proteinG, color: AppColors.success),
+                _MacroPreviewChip(label: 'Carbs', grams: macros.carbsG, color: AppColors.warning),
+                _MacroPreviewChip(label: 'Fett', grams: macros.fatG, color: AppColors.secondaryAccent),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 4),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/design/motion.dart';
 import '../core/widgets/async_view.dart';
 import '../features/onboarding/onboarding_screen.dart';
 import '../features/onboarding/state/onboarding_status_controller.dart';
@@ -29,19 +30,28 @@ class AppGate extends ConsumerWidget {
       onRetry: () => ref.read(onboardingStatusProvider.notifier).refresh(),
       builder: (context, hasCompletedOnboarding) => AnimatedSwitcher(
         duration: const Duration(milliseconds: 550),
-        switchInCurve: Curves.easeOutCubic,
+        switchInCurve: Motion.pop,
         switchOutCurve: Curves.easeInCubic,
         transitionBuilder: (child, animation) {
           final isDashboard = child.key == const ValueKey('dashboard');
           // Onboarding (outgoing) slides up and away; dashboard (incoming)
-          // fades and scales gently into place — the "Magic Transition".
+          // fades, scales gently up from a hair below full size, and
+          // slides into place on the "pop" curve — a restrained one-shot
+          // success flourish (SPEC-011B Phase 2), still a single
+          // AnimatedSwitcher and no new state machine.
           final slide = Tween<Offset>(
             begin: isDashboard ? Offset.zero : Offset.zero,
             end: isDashboard ? Offset.zero : const Offset(0, -0.08),
           ).animate(animation);
+          final scale = isDashboard
+              ? Tween<double>(begin: 0.96, end: 1).animate(animation)
+              : const AlwaysStoppedAnimation<double>(1);
           return FadeTransition(
             opacity: animation,
-            child: SlideTransition(position: slide, child: child),
+            child: SlideTransition(
+              position: slide,
+              child: ScaleTransition(scale: scale, child: child),
+            ),
           );
         },
         layoutBuilder: (currentChild, previousChildren) => Stack(

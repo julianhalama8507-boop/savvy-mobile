@@ -1,0 +1,155 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/config/app_config.dart';
+import '../../../core/network/api_exception.dart';
+import '../../today/state/today_controller.dart';
+import '../data/calories_repository.dart';
+import '../models/calories_models.dart';
+
+/// Owns today's individual calorie-log rows ("what did I log").
+///
+/// HARD RULE (SPEC-011B Phase 1): this controller does **not** compute or
+/// cache a daily total, and no widget should derive one by summing
+/// [CaloriesLogController]'s list. The canonical daily aggregate is
+/// `MacroSummary`, owned by [todayControllerProvider] and read from
+/// `GET /today/{workspace_id}`. This controller only answers "what did I
+/// log" — [CaloriesScreen] reads the aggregate from Today separately and
+/// renders both side by side.
+class CaloriesLogController
+    extends AutoDisposeAsyncNotifier<List<CalorieLogEntry>> {
+  @override
+  Future<List<CalorieLogEntry>> build() {
+    return ref
+        .watch(caloriesRepositoryProvider)
+        .fetchTodayLogs(AppConfig.workspaceId);
+  }
+
+  Future<void> refresh() async {
+    state = const AsyncLoading<List<CalorieLogEntry>>().copyWithPrevious(state);
+    state = await AsyncValue.guard(
+      () => ref
+          .read(caloriesRepositoryProvider)
+          .fetchTodayLogs(AppConfig.workspaceId),
+    );
+  }
+
+  /// Creates a manual (or scan-confirmed, later) log entry, then refreshes
+  /// both this list and the canonical Today aggregate so Dashboard and the
+  /// Nutrition world converge on the same backend result immediately.
+  ///
+  /// Throws [ApiException] on failure — the caller (the log sheet) shows an
+  /// inline error and leaves the form open so nothing typed is lost.
+  Future<void> createLog(FoodLogRequest request) async {
+    await ref
+        .read(caloriesRepositoryProvider)
+        .logFood(AppConfig.workspaceId, request);
+    await Future.wait<void>([
+      refresh(),
+      ref.read(todayControllerProvider.notifier).refresh(),
+    ]);
+  }
+
+  /// Deletes one entry, then refreshes both this list and Today. Errors
+  /// propagate to the caller so the row can show a real failure instead of
+  /// silently reappearing.
+  Future<void> deleteLog(int logId) async {
+    await ref
+        .read(caloriesRepositoryProvider)
+        .deleteLog(AppConfig.workspaceId, logId);
+    await Future.wait<void>([
+      refresh(),
+      ref.read(todayControllerProvider.notifier).refresh(),
+    ]);
+  }
+}
+
+final caloriesLogControllerProvider = AsyncNotifierProvider.autoDispose<
+    CaloriesLogController, List<CalorieLogEntry>>(CaloriesLogController.new);
+
+/// Ephemeral, per-row/per-form UI state that does not belong on the async
+/// log list itself: which log is mid-delete (so its row shows a spinner and
+/// its delete button can't be tapped twice), and whether a manual-log
+/// submit is in flight (so the submit button locks against double-submit).
+///
+/// Kept as a separate provider — same reasoning as `ownerFilterProvider` in
+/// the Kitchen feature — so these UI-only flags don't tear down and rebuild
+/// the async data state when they change.
+class CaloriesUiState {
+  const CaloriesUiState({
+    this.isSubmitting = false,
+    this.deletingLogId,
+    this.submitError,
+  });
+
+  final bool isSubmitting;
+  final int? deletingLogId;
+  final String? submitError;
+
+  bool isDeleting(int logId) => deletingLogId == logId;
+
+  CaloriesUiState copyWith({
+    bool? isSubmitting,
+    int? deletingLogId,
+    bool clearDeletingLogId = false,
+    String? submitError,
+    bool clearSubmitError = false,
+  }) {
+    return CaloriesUiState(
+      isSubmitting: isSubmitting ?? this.isSubmitting,
+      deletingLogId:
+          clearDeletingLogId ? null : (deletingLogId ?? this.deletingLogId),
+      submitError: clearSubmitError ? null : (submitError ?? this.submitError),
+    );
+  }
+}
+
+class CaloriesUiController extends AutoDisposeNotifier<CaloriesUiState> {
+  @override
+  CaloriesUiState build() => const CaloriesUiState();
+
+  /// Submits a manual log entry. Guards against double-submit by ignoring
+  /// a second call while one is already in flight.
+  Future<bool> submitManualLog(FoodLogRequest request) async {
+    if (state.isSubmitting) return false;
+    state = state.copyWith(isSubmitting: true, clearSubmitError: true);
+    try {
+      await ref.read(caloriesLogControllerProvider.notifier).createLog(request);
+      state = state.copyWith(isSubmitting: false);
+      return true;
+    } on ApiException catch (e) {
+      state = state.copyWith(isSubmitting: false, submitError: e.message);
+      return false;
+    } catch (e) {
+      state = state.copyWith(
+        isSubmitting: false,
+        submitError: 'Eintrag fehlgeschlagen: $e',
+      );
+      return false;
+    }
+  }
+
+  /// Deletes a log entry. Guards against double-tap by ignoring a second
+  /// delete while one for the same (or any) row is already in flight.
+  Future<bool> deleteLog(int logId) async {
+    if (state.deletingLogId != null) return false;
+    state = state.copyWith(deletingLogId: logId, clearSubmitError: true);
+    try {
+      await ref.read(caloriesLogControllerProvider.notifier).deleteLog(logId);
+      state = state.copyWith(clearDeletingLogId: true);
+      return true;
+    } on ApiException catch (e) {
+      state = state.copyWith(clearDeletingLogId: true, submitError: e.message);
+      return false;
+    } catch (e) {
+      state = state.copyWith(
+        clearDeletingLogId: true,
+        submitError: 'Löschen fehlgeschlagen: $e',
+      );
+      return false;
+    }
+  }
+}
+
+final caloriesUiControllerProvider =
+    AutoDisposeNotifierProvider<CaloriesUiController, CaloriesUiState>(
+        CaloriesUiController.new);

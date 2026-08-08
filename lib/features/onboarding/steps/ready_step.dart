@@ -1,0 +1,147 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/design/animation_system.dart';
+import '../../../core/design/motion.dart';
+import '../../../core/design/spacing.dart';
+import '../../../core/theme/app_colors.dart';
+import '../state/onboarding_flow_controller.dart';
+
+/// SPEC-011B Phase 3 — the completion moment.
+///
+/// HARD RULE this screen exists to honour: every line here corresponds to
+/// a field that is genuinely part of `OnboardingDraft.toJson` and about to
+/// be persisted via the real `POST .../complete` call — nothing is listed
+/// here that isn't actually submitted. In particular, Kickstart items only
+/// show up if the person actually picked at least one (an empty pantry
+/// selection is not "configured"), and nothing about voice/AI/recommendation
+/// features appears here at all, since none of that is backed by anything
+/// real yet.
+class ReadyStep extends ConsumerWidget {
+  const ReadyStep({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final draft = ref.watch(onboardingFlowProvider).draft;
+    final theme = Theme.of(context);
+
+    final rows = <_SummaryRowData>[
+      _SummaryRowData(
+        icon: Icons.local_fire_department_rounded,
+        text: 'Ernährung: ${draft.calorieGoal} kcal · ${draft.dietaryPreference.label}',
+      ),
+      _SummaryRowData(
+        icon: Icons.home_rounded,
+        text: 'Haushalt: ${draft.householdModel.label}'
+            '${draft.householdName.trim().isEmpty ? '' : ' · ${draft.householdName.trim()}'}',
+      ),
+      _SummaryRowData(
+        icon: Icons.account_balance_wallet_rounded,
+        text: 'Budget: ${draft.monthlyBudget.round()} € / Monat',
+      ),
+      if (draft.kickstartKeys.isNotEmpty)
+        _SummaryRowData(
+          icon: Icons.kitchen_rounded,
+          text: '${draft.kickstartKeys.length} Artikel für deinen Kühlschrank vorbereitet',
+        ),
+      if (draft.inviteGenerated && (draft.inviteUrl?.isNotEmpty ?? false))
+        _SummaryRowData(
+          icon: Icons.link_rounded,
+          text: 'Einladungslink für deinen Haushalt erstellt',
+        ),
+    ];
+
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const _PopInCheck(),
+            const SizedBox(height: Spacing.xl),
+            Text('Savvy ist bereit.',
+                style: theme.textTheme.headlineMedium, textAlign: TextAlign.center),
+            const SizedBox(height: 8),
+            Text(
+              'Alles ist eingerichtet — das hier landet direkt in deiner App:',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(color: AppColors.textMuted),
+            ),
+            const SizedBox(height: Spacing.lg),
+            ...List.generate(rows.length, (i) {
+              return AppearFadeSlide(
+                delay: Duration(milliseconds: 120 + i * 80),
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: Spacing.sm),
+                  child: _SummaryRow(data: rows[i]),
+                ),
+              );
+            }),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SummaryRowData {
+  const _SummaryRowData({required this.icon, required this.text});
+  final IconData icon;
+  final String text;
+}
+
+class _SummaryRow extends StatelessWidget {
+  const _SummaryRow({required this.data});
+  final _SummaryRowData data;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          Icon(data.icon, size: 20, color: AppColors.primaryAccent),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(data.text,
+                style: theme.textTheme.bodyMedium, textAlign: TextAlign.left),
+          ),
+          const Icon(Icons.check_circle_rounded, size: 18, color: AppColors.success),
+        ],
+      ),
+    );
+  }
+}
+
+/// A restrained native pop-in for the hero checkmark — one
+/// `TweenAnimationBuilder`, no confetti/decorative package.
+class _PopInCheck extends StatelessWidget {
+  const _PopInCheck();
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: Motion.emphasized,
+      curve: Motion.pop,
+      builder: (context, value, child) => Transform.scale(scale: value, child: child),
+      child: Container(
+        width: 76,
+        height: 76,
+        decoration: const BoxDecoration(
+          gradient: AppColors.accentGradient,
+          shape: BoxShape.circle,
+        ),
+        alignment: Alignment.center,
+        child: const Icon(Icons.check_rounded, color: Colors.white, size: 40),
+      ),
+    );
+  }
+}

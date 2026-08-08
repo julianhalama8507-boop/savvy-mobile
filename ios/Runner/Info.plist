@@ -45,5 +45,10 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<!-- SPEC-011B Phase 2: mobile_scanner camera access for the Calories
+	     barcode/QR scan entry point. No microphone key is added — the
+	     voice boundary never captures audio. -->
+	<key>NSCameraUsageDescription</key>
+	<string>Savvy nutzt die Kamera, um Barcodes für die Kalorien-Erfassung zu scannen.</string>
 </dict>
 </plist>

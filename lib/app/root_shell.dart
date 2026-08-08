@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../features/calories/calories_screen.dart';
 import '../features/finance/finance_screen.dart';
 import '../features/kitchen/kitchen_screen.dart';
 import '../features/shopping/shopping_screen.dart';
@@ -8,8 +9,8 @@ import '../features/today/today_screen.dart';
 import 'navigation.dart';
 import 'world_shell.dart';
 
-/// Root scaffold (SPEC-010) — the four world screens on one physical,
-/// swipeable surface.
+/// Root scaffold (SPEC-010, extended SPEC-011B Phase 1) — the five world
+/// screens on one physical, swipeable surface.
 ///
 /// A [PageView] replaces the old tap-only [IndexedStack] while preserving
 /// every existing contract:
@@ -41,6 +42,11 @@ class _RootShellState extends ConsumerState<RootShell> {
       icon: Icons.today_outlined,
       selectedIcon: Icons.today_rounded,
       label: 'Heute',
+    ),
+    WorldDestination(
+      icon: Icons.local_fire_department_outlined,
+      selectedIcon: Icons.local_fire_department_rounded,
+      label: 'Ernährung',
     ),
     WorldDestination(
       icon: Icons.kitchen_outlined,
@@ -107,6 +113,7 @@ class _RootShellState extends ConsumerState<RootShell> {
       destinations: _destinations,
       pages: const [
         TodayScreen(),
+        CaloriesScreen(),
         KitchenScreen(),
         ShoppingScreen(),
         FinanceScreen(),

@@ -1,0 +1,283 @@
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:savvy/features/calories/data/calories_repository.dart';
+import 'package:savvy/features/calories/models/calories_models.dart';
+import 'package:savvy/features/calories/state/calories_controller.dart';
+import 'package:savvy/features/today/data/today_repository.dart';
+import 'package:savvy/features/today/models/today_models.dart';
+import 'package:savvy/features/today/state/today_controller.dart';
+
+/// SPEC-011B Phase 1 — no network: fake repositories are injected via
+/// provider overrides, mirroring the pattern in `test/ai_controller_test.dart`.
+
+Map<String, dynamic> _todayJson({double total = 0}) => {
+      'workspace_id': 'default-workspace',
+      'date': '2026-08-07',
+      'day_state': 'LUNCH_PENDING',
+      'recommendation': {
+        'plan_id': null,
+        'slot': null,
+        'recipe': null,
+        'reason': null,
+      },
+      'tiles': [
+        {'key': 'budget', 'label': 'Budget', 'value': '1', 'hint': ''},
+        {'key': 'calories', 'label': 'Kalorien', 'value': '1', 'hint': ''},
+        {'key': 'expiry', 'label': 'Ablauf', 'value': '1', 'hint': ''},
+        {'key': 'shopping', 'label': 'Einkauf', 'value': '1', 'hint': ''},
+      ],
+      'macros': {
+        'total': total,
+        'goal': 2200,
+        'remaining': 2200 - total,
+        'pct': total / 2200,
+        'over': total > 2200,
+        'carbs': 0.0,
+        'protein': 0.0,
+        'fat': 0.0,
+        'carbs_goal': 247,
+        'protein_goal': 137,
+        'fat_goal': 73,
+      },
+      'plan': <dynamic>[],
+    };
+
+class FakeTodayRepository implements TodayRepository {
+  int fetchCount = 0;
+  double totalOnNextFetch = 0;
+
+  @override
+  Future<TodayResponse> fetchToday(String workspaceId) async {
+    fetchCount++;
+    return TodayResponse.fromJson(_todayJson(total: totalOnNextFetch));
+  }
+
+  @override
+  Future<MagicTapResult> markMealDone(String workspaceId, int planId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<MealPlanItem> skipMeal(String workspaceId, int planId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<MealPlanItem> rerollMeal(String workspaceId, int planId) =>
+      throw UnimplementedError();
+}
+
+class FakeCaloriesRepository implements CaloriesRepository {
+  int logCallCount = 0;
+  int deleteCallCount = 0;
+  int listCallCount = 0;
+  final List<CalorieLogEntry> logs = [];
+  Object? failLogWith;
+  Object? failDeleteWith;
+
+  @override
+  Future<List<CalorieLogEntry>> fetchTodayLogs(String workspaceId) async {
+    listCallCount++;
+    return List.unmodifiable(logs);
+  }
+
+  @override
+  Future<CalorieLogEntry> logFood(
+      String workspaceId, FoodLogRequest request) async {
+    logCallCount++;
+    final err = failLogWith;
+    if (err != null) throw err;
+    final entry = CalorieLogEntry(
+      id: logs.length + 1,
+      itemName: request.name,
+      calories: request.kcal,
+      date: DateTime(2026, 8, 7),
+      source: request.source,
+      grams: request.grams,
+      carbsG: request.carbsG,
+      proteinG: request.proteinG,
+      fatG: request.fatG,
+    );
+    logs.insert(0, entry);
+    return entry;
+  }
+
+  @override
+  Future<void> deleteLog(String workspaceId, int logId) async {
+    deleteCallCount++;
+    final err = failDeleteWith;
+    if (err != null) throw err;
+    logs.removeWhere((e) => e.id == logId);
+  }
+
+  @override
+  Future<List<RecentLoggableProduct>> fetchRecent(String workspaceId,
+          {int limit = 8}) async =>
+      const [];
+}
+
+ProviderContainer makeContainer(
+  FakeCaloriesRepository caloriesRepo,
+  FakeTodayRepository todayRepo,
+) {
+  final container = ProviderContainer(overrides: [
+    caloriesRepositoryProvider.overrideWithValue(caloriesRepo),
+    todayRepositoryProvider.overrideWithValue(todayRepo),
+  ]);
+  addTearDown(container.dispose);
+  return container;
+}
+
+void main() {
+  group('CaloriesLogController — canonical state boundary', () {
+    test('build() fetches the log list once and owns no daily total', () async {
+      final caloriesRepo = FakeCaloriesRepository();
+      final todayRepo = FakeTodayRepository();
+      final container = makeContainer(caloriesRepo, todayRepo);
+
+      final logs = await container.read(caloriesLogControllerProvider.future);
+
+      expect(logs, isEmpty);
+      expect(caloriesRepo.listCallCount, 1);
+      expect(todayRepo.fetchCount, 0,
+          reason: 'reading the log list alone must not touch /today');
+    });
+
+    test('empty log state parses to an empty, non-null list', () async {
+      final caloriesRepo = FakeCaloriesRepository();
+      final todayRepo = FakeTodayRepository();
+      final container = makeContainer(caloriesRepo, todayRepo);
+
+      final logs = await container.read(caloriesLogControllerProvider.future);
+      expect(logs, isA<List<CalorieLogEntry>>());
+      expect(logs, isEmpty);
+    });
+
+    test('createLog persists via the repository and refreshes both the '
+        'log list and the canonical Today aggregate', () async {
+      final caloriesRepo = FakeCaloriesRepository();
+      final todayRepo = FakeTodayRepository()..totalOnNextFetch = 0;
+      final container = makeContainer(caloriesRepo, todayRepo);
+
+      await container.read(caloriesLogControllerProvider.future);
+      await container.read(todayControllerProvider.future);
+      todayRepo.totalOnNextFetch = 105; // what /today would report next
+
+      await container
+          .read(caloriesLogControllerProvider.notifier)
+          .createLog(const FoodLogRequest(name: 'Banane', kcal: 105));
+
+      expect(caloriesRepo.logCallCount, 1);
+      final logs = container.read(caloriesLogControllerProvider).value!;
+      expect(logs, hasLength(1));
+      expect(logs.first.itemName, 'Banane');
+
+      // Today invalidation after create: the canonical aggregate reflects
+      // the fake backend's next answer, proving a refresh actually ran.
+      final today = container.read(todayControllerProvider).value!;
+      expect(today.macros.total, 105);
+      expect(todayRepo.fetchCount, 2, // initial build + post-create refresh
+          reason: 'creating a log must refresh /today, not just the list');
+    });
+
+    test('deleteLog removes via the repository and refreshes both providers',
+        () async {
+      final caloriesRepo = FakeCaloriesRepository();
+      final todayRepo = FakeTodayRepository();
+      final container = makeContainer(caloriesRepo, todayRepo);
+
+      await container
+          .read(caloriesLogControllerProvider.notifier)
+          .createLog(const FoodLogRequest(name: 'Apfel', kcal: 80));
+      final createdId =
+          container.read(caloriesLogControllerProvider).value!.first.id;
+      final fetchesAfterCreate = todayRepo.fetchCount;
+
+      todayRepo.totalOnNextFetch = 0;
+      await container
+          .read(caloriesLogControllerProvider.notifier)
+          .deleteLog(createdId);
+
+      expect(caloriesRepo.deleteCallCount, 1);
+      expect(container.read(caloriesLogControllerProvider).value, isEmpty);
+      expect(todayRepo.fetchCount, fetchesAfterCreate + 1,
+          reason: 'deleting a log must also refresh /today');
+    });
+
+    test('failed log submission surfaces the error and changes nothing',
+        () async {
+      final caloriesRepo = FakeCaloriesRepository()
+        ..failLogWith = DioException(
+          requestOptions: RequestOptions(path: '/calories/ws/log'),
+        );
+      final todayRepo = FakeTodayRepository();
+      final container = makeContainer(caloriesRepo, todayRepo);
+
+      await container.read(caloriesLogControllerProvider.future);
+
+      await expectLater(
+        container
+            .read(caloriesLogControllerProvider.notifier)
+            .createLog(const FoodLogRequest(name: 'Fehler', kcal: 1)),
+        throwsA(anything),
+      );
+      expect(container.read(caloriesLogControllerProvider).value, isEmpty);
+    });
+  });
+
+  group('CaloriesUiController — double-submit / double-delete guards', () {
+    test('a second submit while one is in flight is ignored', () async {
+      final caloriesRepo = FakeCaloriesRepository();
+      final todayRepo = FakeTodayRepository();
+      final container = makeContainer(caloriesRepo, todayRepo);
+      final ui = container.read(caloriesUiControllerProvider.notifier);
+
+      final first =
+          ui.submitManualLog(const FoodLogRequest(name: 'A', kcal: 10));
+      final second =
+          ui.submitManualLog(const FoodLogRequest(name: 'B', kcal: 20));
+
+      await Future.wait([first, second]);
+      expect(caloriesRepo.logCallCount, 1,
+          reason: 'the concurrent second submit must be dropped, not queued');
+    });
+
+    test('a second delete for the same row while one is in flight is ignored',
+        () async {
+      final caloriesRepo = FakeCaloriesRepository();
+      final todayRepo = FakeTodayRepository();
+      final container = makeContainer(caloriesRepo, todayRepo);
+      await container
+          .read(caloriesLogControllerProvider.notifier)
+          .createLog(const FoodLogRequest(name: 'A', kcal: 10));
+      final id = container.read(caloriesLogControllerProvider).value!.first.id;
+      final ui = container.read(caloriesUiControllerProvider.notifier);
+
+      final first = ui.deleteLog(id);
+      final second = ui.deleteLog(id);
+
+      await Future.wait([first, second]);
+      expect(caloriesRepo.deleteCallCount, 1);
+    });
+
+    test('a backend delete failure is surfaced, not swallowed', () async {
+      final caloriesRepo = FakeCaloriesRepository();
+      final todayRepo = FakeTodayRepository();
+      final container = makeContainer(caloriesRepo, todayRepo);
+      await container
+          .read(caloriesLogControllerProvider.notifier)
+          .createLog(const FoodLogRequest(name: 'A', kcal: 10));
+      final id = container.read(caloriesLogControllerProvider).value!.first.id;
+
+      caloriesRepo.failDeleteWith = DioException(
+        requestOptions: RequestOptions(path: '/calories/ws/logs/$id'),
+      );
+      final ui = container.read(caloriesUiControllerProvider.notifier);
+
+      final ok = await ui.deleteLog(id);
+
+      expect(ok, isFalse);
+      expect(container.read(caloriesUiControllerProvider).submitError,
+          isNotNull);
+    });
+  });
+}

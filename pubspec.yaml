@@ -16,6 +16,14 @@ dependencies:
   dio: ^5.7.0
   flutter_riverpod: ^2.6.1
 
+  # SPEC-011B Phase 2 — real barcode/QR scanning for the Calories scan
+  # entry point (camera -> backend product-lookup -> confirm -> log).
+  mobile_scanner: ^5.2.3
+  # SPEC-011B Phase 2 — local-only onboarding resume cache (UX helper,
+  # never authoritative; the backend onboarding gate remains the source
+  # of truth — see features/onboarding/data/onboarding_local_cache.dart).
+  shared_preferences: ^2.3.3
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

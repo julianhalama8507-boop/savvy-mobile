@@ -1,7 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// The four root tabs of the Savvy shell.
-enum SavvyTab { today, kitchen, shopping, finance }
+/// The five root tabs of the Savvy shell.
+///
+/// SPEC-011B Phase 1: `nutrition` was promoted from a Dashboard-only hero
+/// section to a real world, inserted between `today` and `kitchen`. Every
+/// other tab's *relative* order is unchanged, but every ordinal (`.index`)
+/// after `today` shifted by one — see [SavvyWorld.pager] and
+/// [SelectedTabNotifier.selectForTileKey] for the call sites that depended
+/// on the previous four-value layout.
+enum SavvyTab { today, nutrition, kitchen, shopping, finance }
 
 /// Currently selected bottom-navigation tab — the single source of truth for
 /// *which world is settled*.
@@ -21,9 +28,15 @@ class SelectedTabNotifier extends Notifier<SavvyTab> {
   void select(SavvyTab tab) => state = tab;
 
   /// Maps a backend tile key (`budget`, `calories`, `expiry`, `shopping`)
-  /// to its domain tab. Calories stay on Today (the macro bar lives there).
+  /// to its domain tab.
+  ///
+  /// SPEC-011B Phase 1: `calories` now routes to the real Nutrition world
+  /// instead of staying on Today — the macro donut still lives on Today too
+  /// (both read the same canonical `MacroSummary`), but the status tile's
+  /// job is to jump somewhere more specific than "you're already here".
   void selectForTileKey(String key) {
     state = switch (key) {
+      'calories' => SavvyTab.nutrition,
       'expiry' => SavvyTab.kitchen,
       'shopping' => SavvyTab.shopping,
       'budget' => SavvyTab.finance,
