@@ -8,6 +8,8 @@ import 'package:savvy/features/today/data/today_repository.dart';
 import 'package:savvy/features/today/models/today_models.dart';
 import 'package:savvy/features/today/state/today_controller.dart';
 
+import 'support/fake_session_controller.dart';
+
 /// SPEC-011B Phase 1 — no network: fake repositories are injected via
 /// provider overrides, mirroring the pattern in `test/ai_controller_test.dart`.
 
@@ -122,6 +124,7 @@ ProviderContainer makeContainer(
   final container = ProviderContainer(overrides: [
     caloriesRepositoryProvider.overrideWithValue(caloriesRepo),
     todayRepositoryProvider.overrideWithValue(todayRepo),
+    fakeSessionOverride,
   ]);
   addTearDown(container.dispose);
   return container;

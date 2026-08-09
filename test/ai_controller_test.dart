@@ -9,6 +9,8 @@ import 'package:savvy/features/ai/models/ai_models.dart';
 import 'package:savvy/features/ai/state/ai_controller.dart';
 import 'package:savvy/core/network/api_exception.dart';
 
+import 'support/fake_session_controller.dart';
+
 /// SPEC-007 — client-side AI guards.
 ///
 /// No network: a fake [AiRepository] is injected through the provider
@@ -55,7 +57,7 @@ class FakeAiRepository implements AiRepository {
 
 ProviderContainer makeContainer(FakeAiRepository repo) {
   final container = ProviderContainer(
-    overrides: [aiRepositoryProvider.overrideWithValue(repo)],
+    overrides: [aiRepositoryProvider.overrideWithValue(repo), fakeSessionOverride],
   );
   addTearDown(container.dispose);
   return container;
@@ -153,7 +155,7 @@ void main() {
     test('disposing the provider cancels the in-flight request', () async {
       final repo = FakeAiRepository()..gate = Completer<void>();
       final container = ProviderContainer(
-        overrides: [aiRepositoryProvider.overrideWithValue(repo)],
+        overrides: [aiRepositoryProvider.overrideWithValue(repo), fakeSessionOverride],
       );
       final controller = container.read(aiControllerProvider.notifier);
 

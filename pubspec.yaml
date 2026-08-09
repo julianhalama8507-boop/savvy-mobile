@@ -24,6 +24,11 @@ dependencies:
   # of truth — see features/onboarding/data/onboarding_local_cache.dart).
   shared_preferences: ^2.3.3
 
+  # Auth/session foundation — the only appropriate place to hold a real
+  # access/refresh token pair. Deliberately NOT shared_preferences (that
+  # store is plaintext on disk): see features/auth/data/token_storage.dart.
+  flutter_secure_storage: ^9.2.2
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

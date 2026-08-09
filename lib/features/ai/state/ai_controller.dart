@@ -1,7 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/config/app_config.dart';
+import '../../auth/state/session_controller.dart';
 import '../data/ai_repository.dart';
 import '../models/ai_models.dart';
 
@@ -169,7 +169,7 @@ class AiController extends AutoDisposeNotifier<AiState> {
 
     try {
       final reply = await ref.read(aiRepositoryProvider).chat(
-            AppConfig.workspaceId,
+            ref.read(activeWorkspaceIdProvider),
             message,
             cancelToken: token,
           );
@@ -216,5 +216,5 @@ final aiControllerProvider =
 /// it can never be confused with sending a prompt: this endpoint is free,
 /// `POST /chat` is not.
 final aiStatusProvider = FutureProvider<AiStatus>((ref) async {
-  return ref.watch(aiRepositoryProvider).fetchStatus(AppConfig.workspaceId);
+  return ref.watch(aiRepositoryProvider).fetchStatus(ref.read(activeWorkspaceIdProvider));
 });

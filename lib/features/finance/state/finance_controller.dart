@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/domain_sync.dart';
-import '../../../core/config/app_config.dart';
+import '../../auth/state/session_controller.dart';
 import '../data/finance_repository.dart';
 import '../models/finance_models.dart';
 
@@ -12,9 +12,9 @@ class FinanceController extends AutoDisposeAsyncNotifier<FinanceOverview> {
   Future<FinanceOverview> build() async {
     final repo = ref.watch(financeRepositoryProvider);
     final results = await Future.wait<dynamic>([
-      repo.fetchStatus(AppConfig.workspaceId),
-      repo.fetchEfficiency(AppConfig.workspaceId),
-      repo.fetchLedger(AppConfig.workspaceId),
+      repo.fetchStatus(ref.read(activeWorkspaceIdProvider)),
+      repo.fetchEfficiency(ref.read(activeWorkspaceIdProvider)),
+      repo.fetchLedger(ref.read(activeWorkspaceIdProvider)),
     ]);
     return FinanceOverview(
       status: results[0] as FinanceStatus,
@@ -53,7 +53,7 @@ class FinanceController extends AutoDisposeAsyncNotifier<FinanceOverview> {
     try {
       await ref
           .read(financeRepositoryProvider)
-          .settle(AppConfig.workspaceId, entry);
+          .settle(ref.read(activeWorkspaceIdProvider), entry);
     } finally {
       // A settlement moves money between members, which the household screen
       // shows as per-member balances — so this is a cross-domain refresh.

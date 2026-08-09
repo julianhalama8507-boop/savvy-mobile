@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/domain_sync.dart';
-import '../../../core/config/app_config.dart';
+import '../../auth/state/session_controller.dart';
 import '../../household/models/household_models.dart';
 import '../data/inventory_repository.dart';
 import '../models/inventory_models.dart';
@@ -80,9 +80,9 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
     final repo = ref.watch(inventoryRepositoryProvider);
     final filter = ref.watch(ownerFilterProvider);
     final results = await Future.wait<dynamic>([
-      repo.fetchInventory(AppConfig.workspaceId,
-          ownerFilter: filter.toQuery(AppConfig.currentUserId)),
-      repo.fetchExpiryRadar(AppConfig.workspaceId, daysAhead: 2),
+      repo.fetchInventory(ref.read(activeWorkspaceIdProvider),
+          ownerFilter: filter.toQuery(ref.read(activeUserIdProvider))),
+      repo.fetchExpiryRadar(ref.read(activeWorkspaceIdProvider), daysAhead: 2),
     ]);
     return KitchenData(
       items: results[0] as List<InventoryItem>,
@@ -103,7 +103,7 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
   Future<InventoryItem> consume(InventoryItem item) async {
     final result = await ref
         .read(inventoryRepositoryProvider)
-        .consume(AppConfig.workspaceId, item.id, item.amount);
+        .consume(ref.read(activeWorkspaceIdProvider), item.id, item.amount);
     await syncAllDomains(ref);
     return result;
   }
@@ -115,7 +115,7 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
   Future<DiscardResult> discard(InventoryItem item) async {
     final result = await ref
         .read(inventoryRepositoryProvider)
-        .discard(AppConfig.workspaceId, item.id, asWaste: true);
+        .discard(ref.read(activeWorkspaceIdProvider), item.id, asWaste: true);
     await syncAllDomains(ref);
     return result;
   }
@@ -129,7 +129,7 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
       InventoryItem item, InventoryItemDraft draft) async {
     final updated = await ref
         .read(inventoryRepositoryProvider)
-        .updateItem(AppConfig.workspaceId, item.id, draft.toRequestJson());
+        .updateItem(ref.read(activeWorkspaceIdProvider), item.id, draft.toRequestJson());
     await syncAllDomains(ref);
     return updated;
   }
@@ -142,7 +142,7 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
       InventoryItem item, ItemOwnership ownership) async {
     final updated = await ref
         .read(inventoryRepositoryProvider)
-        .updateItem(AppConfig.workspaceId, item.id, ownership.toRequestJson());
+        .updateItem(ref.read(activeWorkspaceIdProvider), item.id, ownership.toRequestJson());
     await refresh();
     return updated;
   }
@@ -153,7 +153,7 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
   Future<void> deleteItem(InventoryItem item) async {
     await ref
         .read(inventoryRepositoryProvider)
-        .deleteItem(AppConfig.workspaceId, item.id);
+        .deleteItem(ref.read(activeWorkspaceIdProvider), item.id);
     await syncAllDomains(ref);
   }
 
@@ -183,8 +183,8 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
     final previous = state.valueOrNull;
     final temp = InventoryItem(
       id: -DateTime.now().millisecondsSinceEpoch,
-      workspaceId: AppConfig.workspaceId,
-      userId: AppConfig.currentUserId,
+      workspaceId: ref.read(activeWorkspaceIdProvider),
+      userId: ref.read(activeUserIdProvider),
       itemName: itemName,
       category: category,
       expirationDate: expirationDate,
@@ -218,7 +218,7 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
 
     try {
       await ref.read(inventoryRepositoryProvider).addItem(
-            AppConfig.workspaceId,
+            ref.read(activeWorkspaceIdProvider),
             itemName: itemName,
             category: category,
             expirationDate: expirationDate,
@@ -245,7 +245,7 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
   Future<KitchenAuditReply> runAudit(String message) async {
     final reply = await ref
         .read(inventoryRepositoryProvider)
-        .runKitchenAudit(AppConfig.workspaceId, message);
+        .runKitchenAudit(ref.read(activeWorkspaceIdProvider), message);
     await syncAllDomains(ref);
     return reply;
   }

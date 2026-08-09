@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/config/app_config.dart';
+import '../../auth/state/session_controller.dart';
 import '../../../core/design/motion.dart';
 import '../../../core/design/spacing.dart';
 import '../../../core/network/api_exception.dart';
@@ -65,7 +65,7 @@ class _ScanLogFlowState extends ConsumerState<_ScanLogFlow> {
     try {
       final result = await ref
           .read(integrationsRepositoryProvider)
-          .lookupBarcode(AppConfig.workspaceId, code);
+          .lookupBarcode(ref.read(activeWorkspaceIdProvider), code);
       if (!mounted) return;
       _applyResult(result);
     } on ApiException catch (e) {

@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/config/app_config.dart';
+import '../../auth/state/session_controller.dart';
 import '../data/household_repository.dart';
 import '../models/household_models.dart';
 
@@ -14,7 +14,7 @@ class HouseholdController extends AsyncNotifier<Household> {
   Future<Household> build() async {
     return ref
         .watch(householdRepositoryProvider)
-        .fetchHousehold(AppConfig.workspaceId);
+        .fetchHousehold(ref.read(activeWorkspaceIdProvider));
   }
 
   Future<void> refresh() async {
@@ -25,7 +25,7 @@ class HouseholdController extends AsyncNotifier<Household> {
   Future<void> setMode(HouseholdMode mode) async {
     final updated = await ref
         .read(householdRepositoryProvider)
-        .setMode(AppConfig.workspaceId, mode);
+        .setMode(ref.read(activeWorkspaceIdProvider), mode);
     // The endpoint returns the full new household, so we adopt it directly
     // instead of firing a second GET.
     state = AsyncData(updated);
@@ -34,21 +34,21 @@ class HouseholdController extends AsyncNotifier<Household> {
   Future<void> addMember(String name, {int? linkUserId}) async {
     await ref
         .read(householdRepositoryProvider)
-        .addMember(AppConfig.workspaceId, name: name, linkUserId: linkUserId);
+        .addMember(ref.read(activeWorkspaceIdProvider), name: name, linkUserId: linkUserId);
     await refresh();
   }
 
   Future<void> renameMember(int memberId, String name) async {
     await ref
         .read(householdRepositoryProvider)
-        .updateMember(AppConfig.workspaceId, memberId, name: name);
+        .updateMember(ref.read(activeWorkspaceIdProvider), memberId, name: name);
     await refresh();
   }
 
   Future<void> setMemberActive(int memberId, bool isActive) async {
     await ref
         .read(householdRepositoryProvider)
-        .updateMember(AppConfig.workspaceId, memberId, isActive: isActive);
+        .updateMember(ref.read(activeWorkspaceIdProvider), memberId, isActive: isActive);
     await refresh();
   }
 }
@@ -64,5 +64,8 @@ final householdControllerProvider =
 /// never crash a tile — the real error surface is the Household screen.
 final householdSnapshotProvider = Provider<Household>((ref) {
   return ref.watch(householdControllerProvider).valueOrNull ??
-      Household.soloFallback(AppConfig.workspaceId, AppConfig.currentUserId);
+      Household.soloFallback(
+        ref.watch(activeWorkspaceIdProvider),
+        ref.watch(activeUserIdProvider),
+      );
 });

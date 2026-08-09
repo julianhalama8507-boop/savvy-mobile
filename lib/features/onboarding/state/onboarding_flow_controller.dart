@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/config/app_config.dart';
+import '../../auth/state/session_controller.dart';
 import '../../../core/network/api_exception.dart';
 import '../data/onboarding_local_cache.dart';
 import '../data/onboarding_repository.dart';
@@ -156,7 +156,7 @@ class OnboardingFlowController extends AutoDisposeNotifier<OnboardingFlowState> 
     try {
       final url = await ref
           .read(onboardingRepositoryProvider)
-          .generateInviteLink(AppConfig.workspaceId);
+          .generateInviteLink(ref.read(activeWorkspaceIdProvider));
       state = state.copyWith(
         isGeneratingInvite: false,
         draft: state.draft.copyWith(inviteGenerated: true, inviteUrl: url),

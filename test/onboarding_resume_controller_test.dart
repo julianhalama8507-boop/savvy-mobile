@@ -8,6 +8,8 @@ import 'package:savvy/features/onboarding/models/onboarding_models.dart';
 import 'package:savvy/features/onboarding/state/onboarding_flow_controller.dart';
 import 'package:savvy/features/onboarding/state/onboarding_status_controller.dart';
 
+import 'support/fake_session_controller.dart';
+
 class FakeOnboardingRepository implements OnboardingRepository {
   int completeCallCount = 0;
   int resetCallCount = 0;
@@ -43,6 +45,7 @@ Future<ProviderContainer> makeContainer(FakeOnboardingRepository repo) async {
   final container = ProviderContainer(overrides: [
     sharedPreferencesProvider.overrideWithValue(prefs),
     onboardingRepositoryProvider.overrideWithValue(repo),
+    fakeSessionOverride,
   ]);
   addTearDown(container.dispose);
   return container;
@@ -72,6 +75,7 @@ void main() {
         sharedPreferencesProvider.overrideWithValue(prefs),
         onboardingRepositoryProvider
             .overrideWithValue(FakeOnboardingRepository()),
+        fakeSessionOverride,
       ]);
       addTearDown(container.dispose);
 

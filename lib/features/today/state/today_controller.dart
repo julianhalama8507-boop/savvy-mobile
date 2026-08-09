@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/domain_sync.dart';
-import '../../../core/config/app_config.dart';
+import '../../auth/state/session_controller.dart';
 import '../data/today_repository.dart';
 import '../models/today_models.dart';
 
@@ -14,7 +14,7 @@ import '../models/today_models.dart';
 class TodayController extends AutoDisposeAsyncNotifier<TodayResponse> {
   @override
   Future<TodayResponse> build() {
-    return ref.watch(todayRepositoryProvider).fetchToday(AppConfig.workspaceId);
+    return ref.watch(todayRepositoryProvider).fetchToday(ref.read(activeWorkspaceIdProvider));
   }
 
   /// Re-fetches the Today payload (pull-to-refresh, retry, cross-domain sync).
@@ -22,7 +22,7 @@ class TodayController extends AutoDisposeAsyncNotifier<TodayResponse> {
     state = const AsyncLoading<TodayResponse>().copyWithPrevious(state);
     state = await AsyncValue.guard(
       () =>
-          ref.read(todayRepositoryProvider).fetchToday(AppConfig.workspaceId),
+          ref.read(todayRepositoryProvider).fetchToday(ref.read(activeWorkspaceIdProvider)),
     );
   }
 
@@ -35,7 +35,7 @@ class TodayController extends AutoDisposeAsyncNotifier<TodayResponse> {
   Future<MagicTapResult> markDone(int planId) async {
     final result = await ref
         .read(todayRepositoryProvider)
-        .markMealDone(AppConfig.workspaceId, planId);
+        .markMealDone(ref.read(activeWorkspaceIdProvider), planId);
     await syncAllDomains(ref);
     return result;
   }
@@ -45,7 +45,7 @@ class TodayController extends AutoDisposeAsyncNotifier<TodayResponse> {
   Future<void> skip(int planId) async {
     await ref
         .read(todayRepositoryProvider)
-        .skipMeal(AppConfig.workspaceId, planId);
+        .skipMeal(ref.read(activeWorkspaceIdProvider), planId);
     await syncAllDomains(ref);
   }
 
@@ -54,7 +54,7 @@ class TodayController extends AutoDisposeAsyncNotifier<TodayResponse> {
   Future<void> reroll(int planId) async {
     await ref
         .read(todayRepositoryProvider)
-        .rerollMeal(AppConfig.workspaceId, planId);
+        .rerollMeal(ref.read(activeWorkspaceIdProvider), planId);
     await syncAllDomains(ref);
   }
 }

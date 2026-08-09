@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../features/auth/state/session_controller.dart';
 import '../config/app_config.dart';
 import 'api_exception.dart';
 
@@ -10,15 +11,26 @@ import 'api_exception.dart';
 /// Responsibilities:
 ///  * base-URL configuration (see [AppConfig.apiBaseUrl]),
 ///  * JSON defaults and sane timeouts,
-///  * attaching the acting user to every request (SPEC-005 — the backend
-///    derives item ownership and visibility from `?user_id=`),
+///  * attaching a real `Authorization: Bearer <token>` header to every
+///    request that has one available (the backend derives identity from a
+///    verified JWT — see `savvy/auth/deps.py::get_current_user` — never
+///    from a request parameter),
+///  * surfacing a 401 to [onUnauthorized] so the session layer can react
+///    (attempt a silent refresh, or sign the user out) instead of the
+///    error just dead-ending in the UI,
 ///  * an interceptor that maps transport + HTTP errors (400/403/404/422/5xx)
 ///    into clean [ApiException]s for the UI layer.
 ///
-/// This client carries **no credentials**. Third-party APIs are called by the
-/// backend, never from here (SPEC-005, Goal 5).
+/// This client carries **no third-party credentials**. Third-party APIs are
+/// called by the backend, never from here (SPEC-005, Goal 5). The bearer
+/// token it does carry is the user's own session token, supplied by
+/// [getAccessToken].
 class ApiClient {
-  ApiClient({Dio? dio}) : _dio = dio ?? Dio() {
+  ApiClient({
+    Dio? dio,
+    this.getAccessToken,
+    this.onUnauthorized,
+  }) : _dio = dio ?? Dio() {
     _dio.options
       ..baseUrl = AppConfig.apiBaseUrl
       ..connectTimeout = AppConfig.connectTimeout
@@ -29,17 +41,21 @@ class ApiClient {
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
-          // Attribution, not authentication: the backend needs to know which
-          // household member is acting so it can set `owner_id` and hide
-          // other members' private items. An explicit per-call `user_id`
-          // (e.g. viewing another member's shelf) always wins.
-          options.queryParameters.putIfAbsent(
-            'user_id',
-            () => AppConfig.currentUserId,
-          );
+          // A caller-supplied Authorization header (used once, during
+          // session bootstrap, before SessionController's state holds the
+          // fresh token yet) always wins over the ambient session token.
+          if (!options.headers.containsKey('Authorization')) {
+            final token = getAccessToken?.call();
+            if (token != null) {
+              options.headers['Authorization'] = 'Bearer $token';
+            }
+          }
           handler.next(options);
         },
         onError: (DioException error, ErrorInterceptorHandler handler) {
+          if (error.response?.statusCode == 401) {
+            onUnauthorized?.call();
+          }
           handler.reject(
             error.copyWith(error: _mapDioError(error)),
           );
@@ -56,6 +72,16 @@ class ApiClient {
 
   final Dio _dio;
 
+  /// Returns the current session's access token, or null if there isn't
+  /// one. Read fresh on every request rather than captured once, so a
+  /// token refresh takes effect on the very next call.
+  final String? Function()? getAccessToken;
+
+  /// Fired (fire-and-forget) whenever the backend answers 401. The session
+  /// layer wires this to attempt a refresh and, failing that, sign out —
+  /// this client itself has no opinion on session lifecycle.
+  final void Function()? onUnauthorized;
+
   /// GET returning a JSON object.
   ///
   /// [cancelToken] (SPEC-007) lets a caller abort an in-flight request when
@@ -65,12 +91,14 @@ class ApiClient {
     String path, {
     Map<String, dynamic>? query,
     CancelToken? cancelToken,
+    Map<String, String>? headers,
   }) async {
     final response = await _request<Map<String, dynamic>>(
       () => _dio.get<Map<String, dynamic>>(
         path,
         queryParameters: query,
         cancelToken: cancelToken,
+        options: headers != null ? Options(headers: headers) : null,
       ),
     );
     return response ?? const <String, dynamic>{};
@@ -235,5 +263,19 @@ class ApiClient {
   }
 }
 
-/// App-wide singleton [ApiClient].
-final apiClientProvider = Provider<ApiClient>((ref) => ApiClient());
+/// App-wide singleton [ApiClient], wired to the session layer.
+///
+/// `ref.read` (not `watch`) is used inside the closures deliberately: they
+/// only need to be evaluated at request time, and reading the *current*
+/// session token/refresh-notifier per request is exactly right — rebuilding
+/// this whole client (and its Dio instance) every time the access token
+/// rotates would be wasteful and is unnecessary, since [getAccessToken] is
+/// re-invoked fresh on every outgoing request.
+final apiClientProvider = Provider<ApiClient>((ref) {
+  return ApiClient(
+    getAccessToken: () =>
+        ref.read(sessionControllerProvider).valueOrNull?.accessToken,
+    onUnauthorized: () =>
+        ref.read(sessionControllerProvider.notifier).handleUnauthorized(),
+  );
+});

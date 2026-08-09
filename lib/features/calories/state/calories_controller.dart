@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/config/app_config.dart';
+import '../../auth/state/session_controller.dart';
 import '../../../core/network/api_exception.dart';
 import '../../today/state/today_controller.dart';
 import '../data/calories_repository.dart';
@@ -21,7 +21,7 @@ class CaloriesLogController
   Future<List<CalorieLogEntry>> build() {
     return ref
         .watch(caloriesRepositoryProvider)
-        .fetchTodayLogs(AppConfig.workspaceId);
+        .fetchTodayLogs(ref.read(activeWorkspaceIdProvider));
   }
 
   Future<void> refresh() async {
@@ -29,7 +29,7 @@ class CaloriesLogController
     state = await AsyncValue.guard(
       () => ref
           .read(caloriesRepositoryProvider)
-          .fetchTodayLogs(AppConfig.workspaceId),
+          .fetchTodayLogs(ref.read(activeWorkspaceIdProvider)),
     );
   }
 
@@ -42,7 +42,7 @@ class CaloriesLogController
   Future<void> createLog(FoodLogRequest request) async {
     await ref
         .read(caloriesRepositoryProvider)
-        .logFood(AppConfig.workspaceId, request);
+        .logFood(ref.read(activeWorkspaceIdProvider), request);
     await Future.wait<void>([
       refresh(),
       ref.read(todayControllerProvider.notifier).refresh(),
@@ -55,7 +55,7 @@ class CaloriesLogController
   Future<void> deleteLog(int logId) async {
     await ref
         .read(caloriesRepositoryProvider)
-        .deleteLog(AppConfig.workspaceId, logId);
+        .deleteLog(ref.read(activeWorkspaceIdProvider), logId);
     await Future.wait<void>([
       refresh(),
       ref.read(todayControllerProvider.notifier).refresh(),

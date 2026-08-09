@@ -29,23 +29,6 @@ abstract final class AppConfig {
     defaultValue: defaultBaseUrl,
   );
 
-  /// MVP workspace scoping — auth plugs in later without touching this layer.
-  static const String workspaceId = String.fromEnvironment(
-    'SAVVY_WORKSPACE_ID',
-    defaultValue: 'default-workspace',
-  );
-
-  /// The acting user inside the workspace.
-  ///
-  /// The backend attributes every write to this id (`?user_id=`) and uses it
-  /// to decide item ownership and visibility. Until auth lands this is the
-  /// MVP default user; a real session will supply it from a token claim and
-  /// only [ApiClient] has to change.
-  static const int currentUserId = int.fromEnvironment(
-    'SAVVY_USER_ID',
-    defaultValue: 1,
-  );
-
   /// Network timeouts.
   static const Duration connectTimeout = Duration(seconds: 8);
   static const Duration receiveTimeout = Duration(seconds: 12);

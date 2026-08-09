@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/domain_sync.dart';
-import '../../../core/config/app_config.dart';
+import '../../auth/state/session_controller.dart';
 import '../../household/models/household_models.dart';
 import '../data/shopping_repository.dart';
 import '../models/shopping_models.dart';
@@ -57,8 +57,8 @@ class ShoppingController extends AutoDisposeAsyncNotifier<ShoppingData> {
     final results = await Future.wait<dynamic>([
       // SPEC-006: the prioritized list carries per-row urgency tags in one
       // round trip, so "heute nötig" is backend-derived, not a client guess.
-      repo.fetchPrioritized(AppConfig.workspaceId),
-      repo.fetchPlan(AppConfig.workspaceId, days: 7),
+      repo.fetchPrioritized(ref.read(activeWorkspaceIdProvider)),
+      repo.fetchPlan(ref.read(activeWorkspaceIdProvider), days: 7),
     ]);
     return ShoppingData(
       items: results[0] as List<ShoppingItem>,
@@ -99,8 +99,8 @@ class ShoppingController extends AutoDisposeAsyncNotifier<ShoppingData> {
     final previous = state.valueOrNull;
     final temp = ShoppingItem(
       id: -DateTime.now().millisecondsSinceEpoch,
-      workspaceId: AppConfig.workspaceId,
-      userId: AppConfig.currentUserId,
+      workspaceId: ref.read(activeWorkspaceIdProvider),
+      userId: ref.read(activeUserIdProvider),
       itemName: itemName,
       category: category,
       amount: amount,
@@ -118,7 +118,7 @@ class ShoppingController extends AutoDisposeAsyncNotifier<ShoppingData> {
 
     try {
       await ref.read(shoppingRepositoryProvider).addItem(
-            AppConfig.workspaceId,
+            ref.read(activeWorkspaceIdProvider),
             itemName: itemName,
             category: category,
             amount: amount,
@@ -142,7 +142,7 @@ class ShoppingController extends AutoDisposeAsyncNotifier<ShoppingData> {
       ShoppingItem item, ShoppingItemDraft draft) async {
     final updated = await ref
         .read(shoppingRepositoryProvider)
-        .updateItem(AppConfig.workspaceId, item.id, draft.toRequestJson());
+        .updateItem(ref.read(activeWorkspaceIdProvider), item.id, draft.toRequestJson());
     _replace(updated);
     return updated;
   }
@@ -156,7 +156,7 @@ class ShoppingController extends AutoDisposeAsyncNotifier<ShoppingData> {
   Future<ShoppingItem> toggleChecked(ShoppingItem item, bool checked) async {
     final updated = await ref
         .read(shoppingRepositoryProvider)
-        .setChecked(AppConfig.workspaceId, item.id, checked);
+        .setChecked(ref.read(activeWorkspaceIdProvider), item.id, checked);
     _replace(updated);
     return updated;
   }
@@ -173,7 +173,7 @@ class ShoppingController extends AutoDisposeAsyncNotifier<ShoppingData> {
     try {
       await ref
           .read(shoppingRepositoryProvider)
-          .deleteItem(AppConfig.workspaceId, item.id);
+          .deleteItem(ref.read(activeWorkspaceIdProvider), item.id);
     } catch (_) {
       if (previous != null) state = AsyncData(previous);
       rethrow;
@@ -189,10 +189,10 @@ class ShoppingController extends AutoDisposeAsyncNotifier<ShoppingData> {
   Future<TransferResult> purchase(ShoppingItem item) async {
     final repo = ref.read(shoppingRepositoryProvider);
     if (!item.checked) {
-      await repo.setChecked(AppConfig.workspaceId, item.id, true);
+      await repo.setChecked(ref.read(activeWorkspaceIdProvider), item.id, true);
     }
     final result =
-        await repo.transferOneToFridge(AppConfig.workspaceId, item.id);
+        await repo.transferOneToFridge(ref.read(activeWorkspaceIdProvider), item.id);
     await syncAllDomains(ref);
     return result;
   }
@@ -201,7 +201,7 @@ class ShoppingController extends AutoDisposeAsyncNotifier<ShoppingData> {
   Future<TransferResult> purchaseAllChecked() async {
     final result = await ref
         .read(shoppingRepositoryProvider)
-        .transferCheckedToFridge(AppConfig.workspaceId);
+        .transferCheckedToFridge(ref.read(activeWorkspaceIdProvider));
     await syncAllDomains(ref);
     return result;
   }
@@ -216,7 +216,7 @@ class ShoppingController extends AutoDisposeAsyncNotifier<ShoppingData> {
     final days = state.valueOrNull?.plan.days ?? 7;
     final result = await ref
         .read(shoppingRepositoryProvider)
-        .applyPlan(AppConfig.workspaceId, days: days);
+        .applyPlan(ref.read(activeWorkspaceIdProvider), days: days);
     await syncAllDomains(ref);
     return result;
   }

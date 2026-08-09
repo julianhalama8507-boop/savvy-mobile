@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/config/app_config.dart';
+import '../../auth/state/session_controller.dart';
 import '../data/onboarding_local_cache.dart';
 import '../data/onboarding_repository.dart';
 import '../models/onboarding_models.dart';
@@ -23,7 +23,7 @@ class OnboardingStatusController extends AsyncNotifier<bool> {
   Future<bool> build() async {
     final status = await ref
         .read(onboardingRepositoryProvider)
-        .fetchStatus(AppConfig.workspaceId);
+        .fetchStatus(ref.read(activeWorkspaceIdProvider));
     return status.hasCompletedOnboarding;
   }
 
@@ -33,7 +33,7 @@ class OnboardingStatusController extends AsyncNotifier<bool> {
     state = await AsyncValue.guard(() async {
       final status = await ref
           .read(onboardingRepositoryProvider)
-          .fetchStatus(AppConfig.workspaceId);
+          .fetchStatus(ref.read(activeWorkspaceIdProvider));
       return status.hasCompletedOnboarding;
     });
   }
@@ -45,7 +45,7 @@ class OnboardingStatusController extends AsyncNotifier<bool> {
   Future<void> complete(OnboardingDraft draft) async {
     final status = await ref
         .read(onboardingRepositoryProvider)
-        .completeOnboarding(AppConfig.workspaceId, draft);
+        .completeOnboarding(ref.read(activeWorkspaceIdProvider), draft);
     state = AsyncData(status.hasCompletedOnboarding);
   }
 
@@ -56,7 +56,7 @@ class OnboardingStatusController extends AsyncNotifier<bool> {
   Future<void> resetForDev() async {
     await ref
         .read(onboardingRepositoryProvider)
-        .resetDevState(AppConfig.workspaceId);
+        .resetDevState(ref.read(activeWorkspaceIdProvider));
     await ref.read(onboardingLocalCacheProvider).clear();
     state = const AsyncData(false);
   }
