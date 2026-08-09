@@ -1,0 +1,2707 @@
+From 2ee69a589e259233ee3620042ac614d21d15c3b9 Mon Sep 17 00:00:00 2001
+From: "Claude (auth/session workspace)" <claude@anthropic.com>
+Date: Sun, 9 Aug 2026 10:29:26 +0000
+Subject: [PATCH 1/3] Add real mobile auth/session layer; remove legacy
+ user_id/default-workspace assumptions
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Root cause: the backend (SPEC-011A) now requires a verified Bearer JWT for
+every workspace-scoped route and resolves workspace membership from real
+WorkspaceMember rows — it no longer accepts ?user_id= or a constant
+'default-workspace' string. The mobile client had no auth/session layer at
+all, so every authenticated call was rejected server-side.
+
+Adds:
+ - lib/features/auth/{models,data,state,widgets} — AuthTokens/AuthUser/
+   SessionData models, secure refresh-token storage (flutter_secure_storage),
+   AuthRepository against the real /auth contract (register/login/refresh/
+   logout/me), SessionController (login/register/logout/silent-resume/401
+   handling), activeWorkspaceIdProvider/activeUserIdProvider.
+ - lib/features/auth/widgets/login_screen.dart — minimal login/register UI.
+
+Changes:
+ - AppConfig: removed workspaceId/currentUserId compile-time constants.
+ - ApiClient: replaced ?user_id= query injection with a real
+   Authorization: Bearer header sourced from the session layer; 401s now
+   notify the session controller instead of dead-ending silently.
+ - AppGate: gates on session state first, onboarding second — nothing
+   workspace-scoped mounts until a session is confirmed.
+ - household/inventory/shopping/ai/finance/today/calories/onboarding
+   controllers: read workspace/user id from the session layer instead of
+   AppConfig constants.
+ - Workspace id is derived from the authenticated user id using the
+   backend's own deterministic provisioning convention
+   (user-{id}-workspace, see _provision_default_workspace in
+   savvy/auth/router.py) and confirmed with a real GET /workspaces/{id}
+   call — never trusted unverified.
+ - Test containers (calories/ai/onboarding-resume) updated with a shared
+   FakeSessionController override.
+
+Known backend blockers (not fixable from this repo — see audit report):
+ - /inventory and /shopping have no mounted router in savvy/main.py; the
+   business logic exists (savvy/domain/inventory.py, shopping.py) but was
+   never re-exposed after the SPEC-011A rewrite. Kitchen and Shopping
+   screens will 404 until the backend adds workspace-scoped routers for
+   these, matching the household/finance pattern.
+ - /onboarding/{workspace_id}/invite has no matching route either.
+
+Not verified by flutter analyze/flutter test — no Flutter/Dart SDK is
+available in this environment (confirmed: not installed, and the SDK
+download host is outside the sandbox's allowed network egress list).
+Reviewed by hand: all edited/added files brace/paren-balanced, all
+repository method signatures unchanged, all provider override sites for
+the auth-dependent tests located and patched. Run flutter pub get,
+flutter analyze, and flutter test locally before relying on this.
+---
+ lib/app/app_gate.dart                         |  46 ++++-
+ lib/core/config/app_config.dart               |  17 --
+ lib/core/network/api_client.dart              |  72 +++++--
+ lib/features/ai/state/ai_controller.dart      |   6 +-
+ lib/features/auth/data/auth_repository.dart   |  92 +++++++++
+ lib/features/auth/data/token_storage.dart     |  44 ++++
+ lib/features/auth/models/auth_models.dart     |  93 +++++++++
+ .../auth/state/session_controller.dart        | 188 ++++++++++++++++++
+ lib/features/auth/widgets/login_screen.dart   | 167 ++++++++++++++++
+ .../calories/state/calories_controller.dart   |  10 +-
+ .../calories/widgets/scan_log_sheet.dart      |   4 +-
+ .../finance/state/finance_controller.dart     |  10 +-
+ .../household/state/household_controller.dart |  17 +-
+ .../kitchen/state/inventory_controller.dart   |  26 +--
+ .../state/onboarding_flow_controller.dart     |   4 +-
+ .../state/onboarding_status_controller.dart   |  10 +-
+ .../shopping/state/shopping_controller.dart   |  26 +--
+ .../today/state/today_controller.dart         |  12 +-
+ pubspec.yaml                                  |   5 +
+ test/ai_controller_test.dart                  |   6 +-
+ test/calories_controller_test.dart            |   3 +
+ test/onboarding_resume_controller_test.dart   |   4 +
+ test/support/fake_session_controller.dart     |  35 ++++
+ 23 files changed, 793 insertions(+), 104 deletions(-)
+ create mode 100644 lib/features/auth/data/auth_repository.dart
+ create mode 100644 lib/features/auth/data/token_storage.dart
+ create mode 100644 lib/features/auth/models/auth_models.dart
+ create mode 100644 lib/features/auth/state/session_controller.dart
+ create mode 100644 lib/features/auth/widgets/login_screen.dart
+ create mode 100644 test/support/fake_session_controller.dart
+
+diff --git a/lib/app/app_gate.dart b/lib/app/app_gate.dart
+index 6863a0a..9ab37c2 100644
+--- a/lib/app/app_gate.dart
++++ b/lib/app/app_gate.dart
+@@ -3,24 +3,52 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
+ 
+ import '../core/design/motion.dart';
+ import '../core/widgets/async_view.dart';
++import '../features/auth/state/session_controller.dart';
++import '../features/auth/widgets/login_screen.dart';
+ import '../features/onboarding/onboarding_screen.dart';
+ import '../features/onboarding/state/onboarding_status_controller.dart';
+ import 'root_shell.dart';
+ 
+-/// Router guard for the mandatory "VVS-Diamant" onboarding flow (SPEC-004).
++/// Router guard for the app's two gates, checked in order:
+ ///
+-/// Watches `has_completed_onboarding`:
+-///  * `false` -> traps the user on [OnboardingScreen] (back button disabled,
+-///    no skip UI — see that file).
+-///  * `true`  -> reveals [RootShell] behind a "Magic Transition": the
+-///    onboarding slides away and fades out while the dashboard fades/slides
+-///    in underneath.
++///  1. **Auth** — `sessionControllerProvider`. `null`/error -> [LoginScreen].
++///     Nothing below this widget may read [activeWorkspaceIdProvider] or
++///     [activeUserIdProvider] (both throw) until this resolves to a real
++///     session, which is exactly why this check comes first and everything
++///     else in the app is built underneath it, never beside it.
++///  2. **Onboarding** (SPEC-004) — `has_completed_onboarding`. `false` ->
++///     traps the user on [OnboardingScreen] (back button disabled, no skip
++///     UI — see that file). `true` -> reveals [RootShell] behind a "Magic
++///     Transition": the onboarding slides away and fades out while the
++///     dashboard fades/slides in underneath.
+ ///
+-/// This widget — not [SavvyApp] — is the single place in the app that
+-/// decides which of the two root screens is on screen.
++/// This widget — not `SavvyApp` — is the single place in the app that
++/// decides which root screen is on screen.
+ class AppGate extends ConsumerWidget {
+   const AppGate({super.key});
+ 
++  @override
++  Widget build(BuildContext context, WidgetRef ref) {
++    final session = ref.watch(sessionControllerProvider);
++
++    return AsyncView<SessionData?>(
++      value: session,
++      onRetry: () => ref.invalidate(sessionControllerProvider),
++      builder: (context, sessionData) {
++        if (sessionData == null) {
++          return const LoginScreen(key: ValueKey('login'));
++        }
++        return const _OnboardingGate();
++      },
++    );
++  }
++}
++
++/// The onboarding/dashboard gate, split out so it — and everything it
++/// mounts — only ever exists underneath a confirmed [SessionData].
++class _OnboardingGate extends ConsumerWidget {
++  const _OnboardingGate();
++
+   @override
+   Widget build(BuildContext context, WidgetRef ref) {
+     final status = ref.watch(onboardingStatusProvider);
+diff --git a/lib/core/config/app_config.dart b/lib/core/config/app_config.dart
+index 499ad46..7a0b676 100644
+--- a/lib/core/config/app_config.dart
++++ b/lib/core/config/app_config.dart
+@@ -29,23 +29,6 @@ abstract final class AppConfig {
+     defaultValue: defaultBaseUrl,
+   );
+ 
+-  /// MVP workspace scoping — auth plugs in later without touching this layer.
+-  static const String workspaceId = String.fromEnvironment(
+-    'SAVVY_WORKSPACE_ID',
+-    defaultValue: 'default-workspace',
+-  );
+-
+-  /// The acting user inside the workspace.
+-  ///
+-  /// The backend attributes every write to this id (`?user_id=`) and uses it
+-  /// to decide item ownership and visibility. Until auth lands this is the
+-  /// MVP default user; a real session will supply it from a token claim and
+-  /// only [ApiClient] has to change.
+-  static const int currentUserId = int.fromEnvironment(
+-    'SAVVY_USER_ID',
+-    defaultValue: 1,
+-  );
+-
+   /// Network timeouts.
+   static const Duration connectTimeout = Duration(seconds: 8);
+   static const Duration receiveTimeout = Duration(seconds: 12);
+diff --git a/lib/core/network/api_client.dart b/lib/core/network/api_client.dart
+index d6da643..54ea901 100644
+--- a/lib/core/network/api_client.dart
++++ b/lib/core/network/api_client.dart
+@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
+ import 'package:flutter/foundation.dart';
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
+ 
++import '../../features/auth/state/session_controller.dart';
+ import '../config/app_config.dart';
+ import 'api_exception.dart';
+ 
+@@ -10,15 +11,26 @@ import 'api_exception.dart';
+ /// Responsibilities:
+ ///  * base-URL configuration (see [AppConfig.apiBaseUrl]),
+ ///  * JSON defaults and sane timeouts,
+-///  * attaching the acting user to every request (SPEC-005 — the backend
+-///    derives item ownership and visibility from `?user_id=`),
++///  * attaching a real `Authorization: Bearer <token>` header to every
++///    request that has one available (the backend derives identity from a
++///    verified JWT — see `savvy/auth/deps.py::get_current_user` — never
++///    from a request parameter),
++///  * surfacing a 401 to [onUnauthorized] so the session layer can react
++///    (attempt a silent refresh, or sign the user out) instead of the
++///    error just dead-ending in the UI,
+ ///  * an interceptor that maps transport + HTTP errors (400/403/404/422/5xx)
+ ///    into clean [ApiException]s for the UI layer.
+ ///
+-/// This client carries **no credentials**. Third-party APIs are called by the
+-/// backend, never from here (SPEC-005, Goal 5).
++/// This client carries **no third-party credentials**. Third-party APIs are
++/// called by the backend, never from here (SPEC-005, Goal 5). The bearer
++/// token it does carry is the user's own session token, supplied by
++/// [getAccessToken].
+ class ApiClient {
+-  ApiClient({Dio? dio}) : _dio = dio ?? Dio() {
++  ApiClient({
++    Dio? dio,
++    this.getAccessToken,
++    this.onUnauthorized,
++  }) : _dio = dio ?? Dio() {
+     _dio.options
+       ..baseUrl = AppConfig.apiBaseUrl
+       ..connectTimeout = AppConfig.connectTimeout
+@@ -29,17 +41,21 @@ class ApiClient {
+     _dio.interceptors.add(
+       InterceptorsWrapper(
+         onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
+-          // Attribution, not authentication: the backend needs to know which
+-          // household member is acting so it can set `owner_id` and hide
+-          // other members' private items. An explicit per-call `user_id`
+-          // (e.g. viewing another member's shelf) always wins.
+-          options.queryParameters.putIfAbsent(
+-            'user_id',
+-            () => AppConfig.currentUserId,
+-          );
++          // A caller-supplied Authorization header (used once, during
++          // session bootstrap, before SessionController's state holds the
++          // fresh token yet) always wins over the ambient session token.
++          if (!options.headers.containsKey('Authorization')) {
++            final token = getAccessToken?.call();
++            if (token != null) {
++              options.headers['Authorization'] = 'Bearer $token';
++            }
++          }
+           handler.next(options);
+         },
+         onError: (DioException error, ErrorInterceptorHandler handler) {
++          if (error.response?.statusCode == 401) {
++            onUnauthorized?.call();
++          }
+           handler.reject(
+             error.copyWith(error: _mapDioError(error)),
+           );
+@@ -56,6 +72,16 @@ class ApiClient {
+ 
+   final Dio _dio;
+ 
++  /// Returns the current session's access token, or null if there isn't
++  /// one. Read fresh on every request rather than captured once, so a
++  /// token refresh takes effect on the very next call.
++  final String? Function()? getAccessToken;
++
++  /// Fired (fire-and-forget) whenever the backend answers 401. The session
++  /// layer wires this to attempt a refresh and, failing that, sign out —
++  /// this client itself has no opinion on session lifecycle.
++  final void Function()? onUnauthorized;
++
+   /// GET returning a JSON object.
+   ///
+   /// [cancelToken] (SPEC-007) lets a caller abort an in-flight request when
+@@ -65,12 +91,14 @@ class ApiClient {
+     String path, {
+     Map<String, dynamic>? query,
+     CancelToken? cancelToken,
++    Map<String, String>? headers,
+   }) async {
+     final response = await _request<Map<String, dynamic>>(
+       () => _dio.get<Map<String, dynamic>>(
+         path,
+         queryParameters: query,
+         cancelToken: cancelToken,
++        options: headers != null ? Options(headers: headers) : null,
+       ),
+     );
+     return response ?? const <String, dynamic>{};
+@@ -235,5 +263,19 @@ class ApiClient {
+   }
+ }
+ 
+-/// App-wide singleton [ApiClient].
+-final apiClientProvider = Provider<ApiClient>((ref) => ApiClient());
++/// App-wide singleton [ApiClient], wired to the session layer.
++///
++/// `ref.read` (not `watch`) is used inside the closures deliberately: they
++/// only need to be evaluated at request time, and reading the *current*
++/// session token/refresh-notifier per request is exactly right — rebuilding
++/// this whole client (and its Dio instance) every time the access token
++/// rotates would be wasteful and is unnecessary, since [getAccessToken] is
++/// re-invoked fresh on every outgoing request.
++final apiClientProvider = Provider<ApiClient>((ref) {
++  return ApiClient(
++    getAccessToken: () =>
++        ref.read(sessionControllerProvider).valueOrNull?.accessToken,
++    onUnauthorized: () =>
++        ref.read(sessionControllerProvider.notifier).handleUnauthorized(),
++  );
++});
+diff --git a/lib/features/ai/state/ai_controller.dart b/lib/features/ai/state/ai_controller.dart
+index 04c0fc3..7e2d800 100644
+--- a/lib/features/ai/state/ai_controller.dart
++++ b/lib/features/ai/state/ai_controller.dart
+@@ -1,7 +1,7 @@
+ import 'package:dio/dio.dart';
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
+ 
+-import '../../../core/config/app_config.dart';
++import '../../auth/state/session_controller.dart';
+ import '../data/ai_repository.dart';
+ import '../models/ai_models.dart';
+ 
+@@ -169,7 +169,7 @@ class AiController extends AutoDisposeNotifier<AiState> {
+ 
+     try {
+       final reply = await ref.read(aiRepositoryProvider).chat(
+-            AppConfig.workspaceId,
++            ref.read(activeWorkspaceIdProvider),
+             message,
+             cancelToken: token,
+           );
+@@ -216,5 +216,5 @@ final aiControllerProvider =
+ /// it can never be confused with sending a prompt: this endpoint is free,
+ /// `POST /chat` is not.
+ final aiStatusProvider = FutureProvider<AiStatus>((ref) async {
+-  return ref.watch(aiRepositoryProvider).fetchStatus(AppConfig.workspaceId);
++  return ref.watch(aiRepositoryProvider).fetchStatus(ref.read(activeWorkspaceIdProvider));
+ });
+diff --git a/lib/features/auth/data/auth_repository.dart b/lib/features/auth/data/auth_repository.dart
+new file mode 100644
+index 0000000..938f2ed
+--- /dev/null
++++ b/lib/features/auth/data/auth_repository.dart
+@@ -0,0 +1,92 @@
++import 'package:flutter_riverpod/flutter_riverpod.dart';
++
++import '../../../core/network/api_client.dart';
++import '../models/auth_models.dart';
++
++/// Repository for `/auth` — verified against the live backend
++/// (`savvy/auth/router.py`, mounted with no prefix stripping in
++/// `savvy/main.py`). None of these calls require a bearer token; that is
++/// the whole point of them.
++///
++///  * `POST /auth/register` `{email, password, display_name}` -> [AuthTokens]
++///  * `POST /auth/login`    `{email, password}`                -> [AuthTokens]
++///  * `POST /auth/refresh`  `{refresh_token}`                   -> [AuthTokens]
++///  * `POST /auth/logout`   `{refresh_token}`                   -> 204
++///  * `GET  /auth/me`       (bearer)                             -> [AuthUser]
++class AuthRepository {
++  const AuthRepository(this._client);
++
++  final ApiClient _client;
++
++  Future<AuthTokens> register({
++    required String email,
++    required String password,
++    required String displayName,
++  }) async {
++    final json = await _client.postObject(
++      '/auth/register',
++      body: {
++        'email': email,
++        'password': password,
++        'display_name': displayName,
++      },
++    );
++    return AuthTokens.fromJson(json);
++  }
++
++  Future<AuthTokens> login({
++    required String email,
++    required String password,
++  }) async {
++    final json = await _client.postObject(
++      '/auth/login',
++      body: {'email': email, 'password': password},
++    );
++    return AuthTokens.fromJson(json);
++  }
++
++  Future<AuthTokens> refresh(String refreshToken) async {
++    final json = await _client.postObject(
++      '/auth/refresh',
++      body: {'refresh_token': refreshToken},
++    );
++    return AuthTokens.fromJson(json);
++  }
++
++  /// Best-effort: the backend treats an already-revoked/unknown token as
++  /// success (204 either way), so callers never need to guard this.
++  Future<void> logout(String refreshToken) async {
++    await _client.postObject(
++      '/auth/logout',
++      body: {'refresh_token': refreshToken},
++    );
++  }
++
++  /// Confirms an access token is still valid and returns the identity it
++  /// resolves to. [accessToken] is passed explicitly (rather than relying
++  /// on the ambient session token) because this is used during session
++  /// bootstrap, before [SessionController]'s state holds the token yet.
++  Future<AuthUser> me(String accessToken) async {
++    final json = await _client.getObject(
++      '/auth/me',
++      headers: {'Authorization': 'Bearer $accessToken'},
++    );
++    return AuthUser.fromJson(json);
++  }
++
++  /// Confirms [workspaceId] is real and the token's owner is an active
++  /// member of it, returning nothing beyond the confirmation itself — the
++  /// caller only needs "did this succeed", not the full workspace payload.
++  /// Throws [ApiException] (403/404) if the id is wrong, rather than the
++  /// client silently accepting an unverified guess.
++  Future<void> confirmWorkspace(String workspaceId, String accessToken) async {
++    await _client.getObject(
++      '/workspaces/$workspaceId',
++      headers: {'Authorization': 'Bearer $accessToken'},
++    );
++  }
++}
++
++final authRepositoryProvider = Provider<AuthRepository>(
++  (ref) => AuthRepository(ref.watch(apiClientProvider)),
++);
+diff --git a/lib/features/auth/data/token_storage.dart b/lib/features/auth/data/token_storage.dart
+new file mode 100644
+index 0000000..529fced
+--- /dev/null
++++ b/lib/features/auth/data/token_storage.dart
+@@ -0,0 +1,44 @@
++import 'package:flutter_riverpod/flutter_riverpod.dart';
++import 'package:flutter_secure_storage/flutter_secure_storage.dart';
++
++/// Persists the refresh token (and the identity needed to resume a session
++/// without re-hitting the network on every cold start) in the platform
++/// keychain/keystore.
++///
++/// Deliberately **not** [SharedPreferences] — that store is plaintext on
++/// disk and is already used elsewhere in this app for a local-only,
++/// non-authoritative UX cache (onboarding resume). A refresh token is a
++/// real credential and belongs in secure storage.
++///
++/// Only the refresh token is persisted. The access token is short-lived and
++/// kept in memory only ([SessionController]'s state) — there is no benefit
++/// to persisting it and every reason not to.
++class TokenStorage {
++  TokenStorage({FlutterSecureStorage? storage})
++      : _storage = storage ?? const FlutterSecureStorage();
++
++  final FlutterSecureStorage _storage;
++
++  static const _refreshTokenKey = 'savvy.auth.refresh_token';
++  static const _userIdKey = 'savvy.auth.user_id';
++
++  Future<void> save({required String refreshToken, required int userId}) async {
++    await _storage.write(key: _refreshTokenKey, value: refreshToken);
++    await _storage.write(key: _userIdKey, value: userId.toString());
++  }
++
++  Future<String?> readRefreshToken() => _storage.read(key: _refreshTokenKey);
++
++  Future<int?> readUserId() async {
++    final raw = await _storage.read(key: _userIdKey);
++    if (raw == null) return null;
++    return int.tryParse(raw);
++  }
++
++  Future<void> clear() async {
++    await _storage.delete(key: _refreshTokenKey);
++    await _storage.delete(key: _userIdKey);
++  }
++}
++
++final tokenStorageProvider = Provider<TokenStorage>((ref) => TokenStorage());
+diff --git a/lib/features/auth/models/auth_models.dart b/lib/features/auth/models/auth_models.dart
+new file mode 100644
+index 0000000..ee0f953
+--- /dev/null
++++ b/lib/features/auth/models/auth_models.dart
+@@ -0,0 +1,93 @@
++/// Wire + in-app models for the auth/session layer.
++///
++/// Field names mirror the backend's actual Pydantic schemas exactly
++/// (`savvy/auth/schemas.py`) — no renaming, no invented fields. Verified
++/// against the live backend source before writing this file:
++///
++///  * `TokenResponse` — returned by `POST /auth/register`, `/auth/login`,
++///    `/auth/refresh`: `{user_id, access_token, refresh_token, token_type,
++///    expires_at}`.
++///  * `UserOut` — returned by `GET /auth/me`: `{id, email, display_name}`.
++library;
++
++/// Raw token pair + acting-user id, exactly as `TokenResponse` returns it.
++class AuthTokens {
++  const AuthTokens({
++    required this.userId,
++    required this.accessToken,
++    required this.refreshToken,
++    required this.expiresAt,
++  });
++
++  factory AuthTokens.fromJson(Map<String, dynamic> json) => AuthTokens(
++        userId: json['user_id'] as int,
++        accessToken: json['access_token'] as String,
++        refreshToken: json['refresh_token'] as String,
++        expiresAt: DateTime.parse(json['expires_at'] as String),
++      );
++
++  final int userId;
++  final String accessToken;
++  final String refreshToken;
++  final DateTime expiresAt;
++}
++
++/// `GET /auth/me`.
++class AuthUser {
++  const AuthUser({
++    required this.id,
++    required this.email,
++    required this.displayName,
++  });
++
++  factory AuthUser.fromJson(Map<String, dynamic> json) => AuthUser(
++        id: json['id'] as int,
++        email: json['email'] as String,
++        displayName: json['display_name'] as String,
++      );
++
++  final int id;
++  final String email;
++  final String displayName;
++}
++
++/// The single, authoritative "who is acting and where" object every
++/// workspace-scoped provider in the app reads from.
++///
++/// [workspaceId] is never a compile-time constant: it is derived from the
++/// authenticated [userId] (matching the backend's own deterministic
++/// provisioning convention — see `_provision_default_workspace` in
++/// `savvy/auth/router.py`) and then confirmed with a real, bearer-authed
++/// `GET /workspaces/{id}` call. If that call fails, session resolution
++/// fails loudly rather than falling back to a guess.
++class SessionData {
++  const SessionData({
++    required this.userId,
++    required this.email,
++    required this.displayName,
++    required this.workspaceId,
++    required this.accessToken,
++    required this.refreshToken,
++  });
++
++  final int userId;
++  final String email;
++  final String displayName;
++  final String workspaceId;
++  final String accessToken;
++  final String refreshToken;
++
++  SessionData copyWith({
++    String? accessToken,
++    String? refreshToken,
++  }) {
++    return SessionData(
++      userId: userId,
++      email: email,
++      displayName: displayName,
++      workspaceId: workspaceId,
++      accessToken: accessToken ?? this.accessToken,
++      refreshToken: refreshToken ?? this.refreshToken,
++    );
++  }
++}
+diff --git a/lib/features/auth/state/session_controller.dart b/lib/features/auth/state/session_controller.dart
+new file mode 100644
+index 0000000..0d5edc9
+--- /dev/null
++++ b/lib/features/auth/state/session_controller.dart
+@@ -0,0 +1,188 @@
++import 'package:flutter_riverpod/flutter_riverpod.dart';
++
++import '../../../core/network/api_exception.dart';
++import '../data/auth_repository.dart';
++import '../data/token_storage.dart';
++import '../models/auth_models.dart';
++
++/// The single source of truth for "who is logged in, on which workspace".
++///
++/// `null` state means unauthenticated. Non-null means fully resolved: a
++/// live access token AND a workspace id that has been confirmed (via a real
++/// `GET /workspaces/{id}` call) to belong to that user. [AppGate] gates the
++/// entire app on this before anything workspace-scoped is ever built, so
++/// no other controller has to handle "not logged in yet" itself.
++///
++/// Not `autoDispose`: exactly one session exists for the lifetime of the
++/// app process, and every workspace-scoped provider needs it kept alive.
++class SessionController extends AsyncNotifier<SessionData?> {
++  /// App start: tries to resume a session from the stored refresh token.
++  /// No stored token, or a refresh/workspace-confirmation failure, both
++  /// resolve to `null` (unauthenticated) rather than throwing — a stale or
++  /// revoked token is an expected, ordinary case (not an [AsyncError]),
++  /// and must land the user cleanly on the login screen, not an error
++  /// screen with a retry button that will only fail again.
++  @override
++  Future<SessionData?> build() async {
++    final storage = ref.watch(tokenStorageProvider);
++    final storedRefreshToken = await storage.readRefreshToken();
++    if (storedRefreshToken == null) return null;
++
++    try {
++      final authRepo = ref.read(authRepositoryProvider);
++      final tokens = await authRepo.refresh(storedRefreshToken);
++      return _resolveSession(tokens);
++    } catch (_) {
++      // Refresh token expired/revoked, or the workspace it resolves to
++      // could no longer be confirmed. Either way this is not a live
++      // session — clear it so a future launch doesn't keep retrying a
++      // dead token, and drop the user cleanly at login.
++      await storage.clear();
++      return null;
++    }
++  }
++
++  Future<void> login({required String email, required String password}) async {
++    state = const AsyncLoading<SessionData?>().copyWithPrevious(state);
++    state = await AsyncValue.guard(() async {
++      final tokens =
++          await ref.read(authRepositoryProvider).login(email: email, password: password);
++      return _resolveSession(tokens);
++    });
++  }
++
++  Future<void> register({
++    required String email,
++    required String password,
++    required String displayName,
++  }) async {
++    state = const AsyncLoading<SessionData?>().copyWithPrevious(state);
++    state = await AsyncValue.guard(() async {
++      final tokens = await ref.read(authRepositoryProvider).register(
++            email: email,
++            password: password,
++            displayName: displayName,
++          );
++      return _resolveSession(tokens);
++    });
++  }
++
++  Future<void> logout() async {
++    final current = state.valueOrNull;
++    if (current != null) {
++      // Best-effort — the backend already treats an unknown/revoked token
++      // as success, and a network failure here must not trap the user in
++      // a "logged in" state they explicitly asked to leave.
++      try {
++        await ref.read(authRepositoryProvider).logout(current.refreshToken);
++      } catch (_) {
++        // Deliberately swallowed — see above.
++      }
++    }
++    await ref.read(tokenStorageProvider).clear();
++    state = const AsyncData<SessionData?>(null);
++  }
++
++  /// Wired to [ApiClient.onUnauthorized]. A 401 from any authenticated call
++  /// means the access token this session was carrying is no longer
++  /// accepted server-side (expired past what the client tracked, or the
++  /// backend force-revoked it). One silent refresh attempt; if that also
++  /// fails, sign out cleanly so [AppGate] returns the user to login rather
++  /// than leaving every subsequent call failing quietly.
++  ///
++  /// Deliberately does not retry the request that triggered the 401 — see
++  /// the "Remaining limitations" note in the audit report: the caller sees
++  /// that one call fail and, on retry (e.g. AsyncView's retry CTA), gets
++  /// the now-refreshed token.
++  Future<void> handleUnauthorized() async {
++    final current = state.valueOrNull;
++    if (current == null) return; // Already signed out; nothing to do.
++    try {
++      final tokens = await ref.read(authRepositoryProvider).refresh(current.refreshToken);
++      state = AsyncData(await _resolveSession(tokens));
++    } catch (_) {
++      await ref.read(tokenStorageProvider).clear();
++      state = const AsyncData<SessionData?>(null);
++    }
++  }
++
++  /// Turns a fresh [AuthTokens] into a confirmed [SessionData]: derives the
++  /// deterministic default-workspace id from the authenticated user id
++  /// (matching the backend's own provisioning convention —
++  /// `_provision_default_workspace` in `savvy/auth/router.py`, which always
++  /// creates exactly `user-{id}-workspace` at registration) and then
++  /// confirms it with a real, bearer-authed call rather than trusting the
++  /// guess. Persists the refresh token on success.
++  Future<SessionData> _resolveSession(AuthTokens tokens) async {
++    final authRepo = ref.read(authRepositoryProvider);
++    final user = await authRepo.me(tokens.accessToken);
++    final workspaceId = 'user-${tokens.userId}-workspace';
++
++    try {
++      await authRepo.confirmWorkspace(workspaceId, tokens.accessToken);
++    } on ApiException catch (e) {
++      // The deterministic id didn't resolve to a workspace this user can
++      // access. This should not happen for a user who registered through
++      // this same backend (registration always provisions it), but if it
++      // does, this is exactly the "no authoritative source exists" case —
++      // fail loudly rather than inventing a fallback workspace id.
++      throw StateError(
++        'Could not confirm workspace "$workspaceId" for user ${tokens.userId}: '
++        '${e.message}. The backend has no other way for this client to '
++        'discover the user\'s workspace id (no "list my workspaces" '
++        'endpoint exists) — this is a backend gap, not a client bug.',
++      );
++    }
++
++    await ref.read(tokenStorageProvider).save(
++          refreshToken: tokens.refreshToken,
++          userId: tokens.userId,
++        );
++
++    return SessionData(
++      userId: tokens.userId,
++      email: user.email,
++      displayName: user.displayName,
++      workspaceId: workspaceId,
++      accessToken: tokens.accessToken,
++      refreshToken: tokens.refreshToken,
++    );
++  }
++}
++
++final sessionControllerProvider =
++    AsyncNotifierProvider<SessionController, SessionData?>(SessionController.new);
++
++/// Convenience view for every workspace-scoped repository call.
++///
++/// Throws if read before an authenticated session exists — that is a
++/// programming error, not a runtime state to handle gracefully: [AppGate]
++/// must only mount workspace-scoped screens once
++/// `sessionControllerProvider` is `AsyncData` with a non-null value, so no
++/// widget below it should ever be able to read this while unauthenticated.
++final activeWorkspaceIdProvider = Provider<String>((ref) {
++  final session = ref.watch(sessionControllerProvider).valueOrNull;
++  if (session == null) {
++    throw StateError(
++      'activeWorkspaceIdProvider read with no authenticated session. '
++      'This provider must only be read from inside the authenticated '
++      'subtree that AppGate mounts after sessionControllerProvider '
++      'resolves to a non-null SessionData.',
++    );
++  }
++  return session.workspaceId;
++});
++
++/// Convenience view of the acting user's numeric id, for ownership-display
++/// logic (e.g. "is this fridge item mine?") that used to read
++/// `AppConfig.currentUserId`. Same fail-loudly contract as
++/// [activeWorkspaceIdProvider].
++final activeUserIdProvider = Provider<int>((ref) {
++  final session = ref.watch(sessionControllerProvider).valueOrNull;
++  if (session == null) {
++    throw StateError(
++      'activeUserIdProvider read with no authenticated session.',
++    );
++  }
++  return session.userId;
++});
+diff --git a/lib/features/auth/widgets/login_screen.dart b/lib/features/auth/widgets/login_screen.dart
+new file mode 100644
+index 0000000..bd0d722
+--- /dev/null
++++ b/lib/features/auth/widgets/login_screen.dart
+@@ -0,0 +1,167 @@
++import 'package:flutter/material.dart';
++import 'package:flutter_riverpod/flutter_riverpod.dart';
++
++import '../../../core/network/api_exception.dart';
++import '../state/session_controller.dart';
++
++/// Shown by [AppGate] whenever `sessionControllerProvider` resolves to
++/// "unauthenticated". Deliberately minimal — a single email/password form
++/// that toggles between login and register — this is a foundation for real
++/// auth, not a polished onboarding-style screen; visual design is a
++/// separate pass.
++class LoginScreen extends ConsumerStatefulWidget {
++  const LoginScreen({super.key});
++
++  @override
++  ConsumerState<LoginScreen> createState() => _LoginScreenState();
++}
++
++class _LoginScreenState extends ConsumerState<LoginScreen> {
++  final _formKey = GlobalKey<FormState>();
++  final _emailController = TextEditingController();
++  final _passwordController = TextEditingController();
++  final _displayNameController = TextEditingController();
++
++  bool _isRegisterMode = false;
++  String? _errorMessage;
++
++  @override
++  void dispose() {
++    _emailController.dispose();
++    _passwordController.dispose();
++    _displayNameController.dispose();
++    super.dispose();
++  }
++
++  Future<void> _submit() async {
++    if (!_formKey.currentState!.validate()) return;
++    setState(() => _errorMessage = null);
++
++    final notifier = ref.read(sessionControllerProvider.notifier);
++    try {
++      if (_isRegisterMode) {
++        await notifier.register(
++          email: _emailController.text.trim(),
++          password: _passwordController.text,
++          displayName: _displayNameController.text.trim(),
++        );
++      } else {
++        await notifier.login(
++          email: _emailController.text.trim(),
++          password: _passwordController.text,
++        );
++      }
++      // A failure surfaces through sessionControllerProvider's AsyncError
++      // state (read below), not an exception here — session.login/register
++      // uses AsyncValue.guard internally. Check the resulting state instead
++      // of assuming success.
++      final result = ref.read(sessionControllerProvider);
++      if (result.hasError && mounted) {
++        setState(() => _errorMessage = _describeError(result.error));
++      }
++    } catch (e) {
++      if (mounted) setState(() => _errorMessage = _describeError(e));
++    }
++  }
++
++  String _describeError(Object? error) {
++    if (error is ApiException) return error.message;
++    return 'Anmeldung fehlgeschlagen: $error';
++  }
++
++  @override
++  Widget build(BuildContext context) {
++    final isLoading = ref.watch(sessionControllerProvider).isLoading;
++
++    return Scaffold(
++      body: SafeArea(
++        child: Center(
++          child: SingleChildScrollView(
++            padding: const EdgeInsets.all(24),
++            child: ConstrainedBox(
++              constraints: const BoxConstraints(maxWidth: 420),
++              child: Form(
++                key: _formKey,
++                child: Column(
++                  mainAxisSize: MainAxisSize.min,
++                  crossAxisAlignment: CrossAxisAlignment.stretch,
++                  children: [
++                    Text(
++                      'Savvy',
++                      style: Theme.of(context).textTheme.headlineMedium,
++                      textAlign: TextAlign.center,
++                    ),
++                    const SizedBox(height: 8),
++                    Text(
++                      _isRegisterMode ? 'Konto erstellen' : 'Anmelden',
++                      style: Theme.of(context).textTheme.titleMedium,
++                      textAlign: TextAlign.center,
++                    ),
++                    const SizedBox(height: 32),
++                    if (_isRegisterMode) ...[
++                      TextFormField(
++                        controller: _displayNameController,
++                        decoration: const InputDecoration(labelText: 'Name'),
++                        validator: (v) =>
++                            (v == null || v.trim().isEmpty) ? 'Name erforderlich' : null,
++                      ),
++                      const SizedBox(height: 16),
++                    ],
++                    TextFormField(
++                      controller: _emailController,
++                      decoration: const InputDecoration(labelText: 'E-Mail'),
++                      keyboardType: TextInputType.emailAddress,
++                      validator: (v) =>
++                          (v == null || !v.contains('@')) ? 'Gültige E-Mail eingeben' : null,
++                    ),
++                    const SizedBox(height: 16),
++                    TextFormField(
++                      controller: _passwordController,
++                      decoration: const InputDecoration(labelText: 'Passwort'),
++                      obscureText: true,
++                      validator: (v) => (v == null || v.length < 8)
++                          ? 'Mindestens 8 Zeichen'
++                          : null,
++                    ),
++                    if (_errorMessage != null) ...[
++                      const SizedBox(height: 16),
++                      Text(
++                        _errorMessage!,
++                        style: TextStyle(color: Theme.of(context).colorScheme.error),
++                      ),
++                    ],
++                    const SizedBox(height: 24),
++                    FilledButton(
++                      onPressed: isLoading ? null : _submit,
++                      child: isLoading
++                          ? const SizedBox(
++                              width: 20,
++                              height: 20,
++                              child: CircularProgressIndicator(strokeWidth: 2),
++                            )
++                          : Text(_isRegisterMode ? 'Konto erstellen' : 'Anmelden'),
++                    ),
++                    const SizedBox(height: 12),
++                    TextButton(
++                      onPressed: isLoading
++                          ? null
++                          : () => setState(() {
++                                _isRegisterMode = !_isRegisterMode;
++                                _errorMessage = null;
++                              }),
++                      child: Text(
++                        _isRegisterMode
++                            ? 'Schon ein Konto? Anmelden'
++                            : 'Neu hier? Konto erstellen',
++                      ),
++                    ),
++                  ],
++                ),
++              ),
++            ),
++          ),
++        ),
++      ),
++    );
++  }
++}
+diff --git a/lib/features/calories/state/calories_controller.dart b/lib/features/calories/state/calories_controller.dart
+index 06492cf..7b14731 100644
+--- a/lib/features/calories/state/calories_controller.dart
++++ b/lib/features/calories/state/calories_controller.dart
+@@ -1,6 +1,6 @@
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
+ 
+-import '../../../core/config/app_config.dart';
++import '../../auth/state/session_controller.dart';
+ import '../../../core/network/api_exception.dart';
+ import '../../today/state/today_controller.dart';
+ import '../data/calories_repository.dart';
+@@ -21,7 +21,7 @@ class CaloriesLogController
+   Future<List<CalorieLogEntry>> build() {
+     return ref
+         .watch(caloriesRepositoryProvider)
+-        .fetchTodayLogs(AppConfig.workspaceId);
++        .fetchTodayLogs(ref.read(activeWorkspaceIdProvider));
+   }
+ 
+   Future<void> refresh() async {
+@@ -29,7 +29,7 @@ class CaloriesLogController
+     state = await AsyncValue.guard(
+       () => ref
+           .read(caloriesRepositoryProvider)
+-          .fetchTodayLogs(AppConfig.workspaceId),
++          .fetchTodayLogs(ref.read(activeWorkspaceIdProvider)),
+     );
+   }
+ 
+@@ -42,7 +42,7 @@ class CaloriesLogController
+   Future<void> createLog(FoodLogRequest request) async {
+     await ref
+         .read(caloriesRepositoryProvider)
+-        .logFood(AppConfig.workspaceId, request);
++        .logFood(ref.read(activeWorkspaceIdProvider), request);
+     await Future.wait<void>([
+       refresh(),
+       ref.read(todayControllerProvider.notifier).refresh(),
+@@ -55,7 +55,7 @@ class CaloriesLogController
+   Future<void> deleteLog(int logId) async {
+     await ref
+         .read(caloriesRepositoryProvider)
+-        .deleteLog(AppConfig.workspaceId, logId);
++        .deleteLog(ref.read(activeWorkspaceIdProvider), logId);
+     await Future.wait<void>([
+       refresh(),
+       ref.read(todayControllerProvider.notifier).refresh(),
+diff --git a/lib/features/calories/widgets/scan_log_sheet.dart b/lib/features/calories/widgets/scan_log_sheet.dart
+index 72eb212..6d8d404 100644
+--- a/lib/features/calories/widgets/scan_log_sheet.dart
++++ b/lib/features/calories/widgets/scan_log_sheet.dart
+@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
+ import 'package:flutter/services.dart';
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
+ 
+-import '../../../core/config/app_config.dart';
++import '../../auth/state/session_controller.dart';
+ import '../../../core/design/motion.dart';
+ import '../../../core/design/spacing.dart';
+ import '../../../core/network/api_exception.dart';
+@@ -65,7 +65,7 @@ class _ScanLogFlowState extends ConsumerState<_ScanLogFlow> {
+     try {
+       final result = await ref
+           .read(integrationsRepositoryProvider)
+-          .lookupBarcode(AppConfig.workspaceId, code);
++          .lookupBarcode(ref.read(activeWorkspaceIdProvider), code);
+       if (!mounted) return;
+       _applyResult(result);
+     } on ApiException catch (e) {
+diff --git a/lib/features/finance/state/finance_controller.dart b/lib/features/finance/state/finance_controller.dart
+index 7147c0d..0fcd291 100644
+--- a/lib/features/finance/state/finance_controller.dart
++++ b/lib/features/finance/state/finance_controller.dart
+@@ -1,7 +1,7 @@
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
+ 
+ import '../../../app/domain_sync.dart';
+-import '../../../core/config/app_config.dart';
++import '../../auth/state/session_controller.dart';
+ import '../data/finance_repository.dart';
+ import '../models/finance_models.dart';
+ 
+@@ -12,9 +12,9 @@ class FinanceController extends AutoDisposeAsyncNotifier<FinanceOverview> {
+   Future<FinanceOverview> build() async {
+     final repo = ref.watch(financeRepositoryProvider);
+     final results = await Future.wait<dynamic>([
+-      repo.fetchStatus(AppConfig.workspaceId),
+-      repo.fetchEfficiency(AppConfig.workspaceId),
+-      repo.fetchLedger(AppConfig.workspaceId),
++      repo.fetchStatus(ref.read(activeWorkspaceIdProvider)),
++      repo.fetchEfficiency(ref.read(activeWorkspaceIdProvider)),
++      repo.fetchLedger(ref.read(activeWorkspaceIdProvider)),
+     ]);
+     return FinanceOverview(
+       status: results[0] as FinanceStatus,
+@@ -53,7 +53,7 @@ class FinanceController extends AutoDisposeAsyncNotifier<FinanceOverview> {
+     try {
+       await ref
+           .read(financeRepositoryProvider)
+-          .settle(AppConfig.workspaceId, entry);
++          .settle(ref.read(activeWorkspaceIdProvider), entry);
+     } finally {
+       // A settlement moves money between members, which the household screen
+       // shows as per-member balances — so this is a cross-domain refresh.
+diff --git a/lib/features/household/state/household_controller.dart b/lib/features/household/state/household_controller.dart
+index d24abb1..acfe3bd 100644
+--- a/lib/features/household/state/household_controller.dart
++++ b/lib/features/household/state/household_controller.dart
+@@ -1,6 +1,6 @@
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
+ 
+-import '../../../core/config/app_config.dart';
++import '../../auth/state/session_controller.dart';
+ import '../data/household_repository.dart';
+ import '../models/household_models.dart';
+ 
+@@ -14,7 +14,7 @@ class HouseholdController extends AsyncNotifier<Household> {
+   Future<Household> build() async {
+     return ref
+         .watch(householdRepositoryProvider)
+-        .fetchHousehold(AppConfig.workspaceId);
++        .fetchHousehold(ref.read(activeWorkspaceIdProvider));
+   }
+ 
+   Future<void> refresh() async {
+@@ -25,7 +25,7 @@ class HouseholdController extends AsyncNotifier<Household> {
+   Future<void> setMode(HouseholdMode mode) async {
+     final updated = await ref
+         .read(householdRepositoryProvider)
+-        .setMode(AppConfig.workspaceId, mode);
++        .setMode(ref.read(activeWorkspaceIdProvider), mode);
+     // The endpoint returns the full new household, so we adopt it directly
+     // instead of firing a second GET.
+     state = AsyncData(updated);
+@@ -34,21 +34,21 @@ class HouseholdController extends AsyncNotifier<Household> {
+   Future<void> addMember(String name, {int? linkUserId}) async {
+     await ref
+         .read(householdRepositoryProvider)
+-        .addMember(AppConfig.workspaceId, name: name, linkUserId: linkUserId);
++        .addMember(ref.read(activeWorkspaceIdProvider), name: name, linkUserId: linkUserId);
+     await refresh();
+   }
+ 
+   Future<void> renameMember(int memberId, String name) async {
+     await ref
+         .read(householdRepositoryProvider)
+-        .updateMember(AppConfig.workspaceId, memberId, name: name);
++        .updateMember(ref.read(activeWorkspaceIdProvider), memberId, name: name);
+     await refresh();
+   }
+ 
+   Future<void> setMemberActive(int memberId, bool isActive) async {
+     await ref
+         .read(householdRepositoryProvider)
+-        .updateMember(AppConfig.workspaceId, memberId, isActive: isActive);
++        .updateMember(ref.read(activeWorkspaceIdProvider), memberId, isActive: isActive);
+     await refresh();
+   }
+ }
+@@ -64,5 +64,8 @@ final householdControllerProvider =
+ /// never crash a tile — the real error surface is the Household screen.
+ final householdSnapshotProvider = Provider<Household>((ref) {
+   return ref.watch(householdControllerProvider).valueOrNull ??
+-      Household.soloFallback(AppConfig.workspaceId, AppConfig.currentUserId);
++      Household.soloFallback(
++        ref.watch(activeWorkspaceIdProvider),
++        ref.watch(activeUserIdProvider),
++      );
+ });
+diff --git a/lib/features/kitchen/state/inventory_controller.dart b/lib/features/kitchen/state/inventory_controller.dart
+index 0f05735..28be365 100644
+--- a/lib/features/kitchen/state/inventory_controller.dart
++++ b/lib/features/kitchen/state/inventory_controller.dart
+@@ -1,7 +1,7 @@
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
+ 
+ import '../../../app/domain_sync.dart';
+-import '../../../core/config/app_config.dart';
++import '../../auth/state/session_controller.dart';
+ import '../../household/models/household_models.dart';
+ import '../data/inventory_repository.dart';
+ import '../models/inventory_models.dart';
+@@ -80,9 +80,9 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
+     final repo = ref.watch(inventoryRepositoryProvider);
+     final filter = ref.watch(ownerFilterProvider);
+     final results = await Future.wait<dynamic>([
+-      repo.fetchInventory(AppConfig.workspaceId,
+-          ownerFilter: filter.toQuery(AppConfig.currentUserId)),
+-      repo.fetchExpiryRadar(AppConfig.workspaceId, daysAhead: 2),
++      repo.fetchInventory(ref.read(activeWorkspaceIdProvider),
++          ownerFilter: filter.toQuery(ref.read(activeUserIdProvider))),
++      repo.fetchExpiryRadar(ref.read(activeWorkspaceIdProvider), daysAhead: 2),
+     ]);
+     return KitchenData(
+       items: results[0] as List<InventoryItem>,
+@@ -103,7 +103,7 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
+   Future<InventoryItem> consume(InventoryItem item) async {
+     final result = await ref
+         .read(inventoryRepositoryProvider)
+-        .consume(AppConfig.workspaceId, item.id, item.amount);
++        .consume(ref.read(activeWorkspaceIdProvider), item.id, item.amount);
+     await syncAllDomains(ref);
+     return result;
+   }
+@@ -115,7 +115,7 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
+   Future<DiscardResult> discard(InventoryItem item) async {
+     final result = await ref
+         .read(inventoryRepositoryProvider)
+-        .discard(AppConfig.workspaceId, item.id, asWaste: true);
++        .discard(ref.read(activeWorkspaceIdProvider), item.id, asWaste: true);
+     await syncAllDomains(ref);
+     return result;
+   }
+@@ -129,7 +129,7 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
+       InventoryItem item, InventoryItemDraft draft) async {
+     final updated = await ref
+         .read(inventoryRepositoryProvider)
+-        .updateItem(AppConfig.workspaceId, item.id, draft.toRequestJson());
++        .updateItem(ref.read(activeWorkspaceIdProvider), item.id, draft.toRequestJson());
+     await syncAllDomains(ref);
+     return updated;
+   }
+@@ -142,7 +142,7 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
+       InventoryItem item, ItemOwnership ownership) async {
+     final updated = await ref
+         .read(inventoryRepositoryProvider)
+-        .updateItem(AppConfig.workspaceId, item.id, ownership.toRequestJson());
++        .updateItem(ref.read(activeWorkspaceIdProvider), item.id, ownership.toRequestJson());
+     await refresh();
+     return updated;
+   }
+@@ -153,7 +153,7 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
+   Future<void> deleteItem(InventoryItem item) async {
+     await ref
+         .read(inventoryRepositoryProvider)
+-        .deleteItem(AppConfig.workspaceId, item.id);
++        .deleteItem(ref.read(activeWorkspaceIdProvider), item.id);
+     await syncAllDomains(ref);
+   }
+ 
+@@ -183,8 +183,8 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
+     final previous = state.valueOrNull;
+     final temp = InventoryItem(
+       id: -DateTime.now().millisecondsSinceEpoch,
+-      workspaceId: AppConfig.workspaceId,
+-      userId: AppConfig.currentUserId,
++      workspaceId: ref.read(activeWorkspaceIdProvider),
++      userId: ref.read(activeUserIdProvider),
+       itemName: itemName,
+       category: category,
+       expirationDate: expirationDate,
+@@ -218,7 +218,7 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
+ 
+     try {
+       await ref.read(inventoryRepositoryProvider).addItem(
+-            AppConfig.workspaceId,
++            ref.read(activeWorkspaceIdProvider),
+             itemName: itemName,
+             category: category,
+             expirationDate: expirationDate,
+@@ -245,7 +245,7 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
+   Future<KitchenAuditReply> runAudit(String message) async {
+     final reply = await ref
+         .read(inventoryRepositoryProvider)
+-        .runKitchenAudit(AppConfig.workspaceId, message);
++        .runKitchenAudit(ref.read(activeWorkspaceIdProvider), message);
+     await syncAllDomains(ref);
+     return reply;
+   }
+diff --git a/lib/features/onboarding/state/onboarding_flow_controller.dart b/lib/features/onboarding/state/onboarding_flow_controller.dart
+index f92b026..a585678 100644
+--- a/lib/features/onboarding/state/onboarding_flow_controller.dart
++++ b/lib/features/onboarding/state/onboarding_flow_controller.dart
+@@ -2,7 +2,7 @@ import 'dart:async';
+ 
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
+ 
+-import '../../../core/config/app_config.dart';
++import '../../auth/state/session_controller.dart';
+ import '../../../core/network/api_exception.dart';
+ import '../data/onboarding_local_cache.dart';
+ import '../data/onboarding_repository.dart';
+@@ -156,7 +156,7 @@ class OnboardingFlowController extends AutoDisposeNotifier<OnboardingFlowState>
+     try {
+       final url = await ref
+           .read(onboardingRepositoryProvider)
+-          .generateInviteLink(AppConfig.workspaceId);
++          .generateInviteLink(ref.read(activeWorkspaceIdProvider));
+       state = state.copyWith(
+         isGeneratingInvite: false,
+         draft: state.draft.copyWith(inviteGenerated: true, inviteUrl: url),
+diff --git a/lib/features/onboarding/state/onboarding_status_controller.dart b/lib/features/onboarding/state/onboarding_status_controller.dart
+index 4b6ecfe..99e3260 100644
+--- a/lib/features/onboarding/state/onboarding_status_controller.dart
++++ b/lib/features/onboarding/state/onboarding_status_controller.dart
+@@ -1,6 +1,6 @@
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
+ 
+-import '../../../core/config/app_config.dart';
++import '../../auth/state/session_controller.dart';
+ import '../data/onboarding_local_cache.dart';
+ import '../data/onboarding_repository.dart';
+ import '../models/onboarding_models.dart';
+@@ -23,7 +23,7 @@ class OnboardingStatusController extends AsyncNotifier<bool> {
+   Future<bool> build() async {
+     final status = await ref
+         .read(onboardingRepositoryProvider)
+-        .fetchStatus(AppConfig.workspaceId);
++        .fetchStatus(ref.read(activeWorkspaceIdProvider));
+     return status.hasCompletedOnboarding;
+   }
+ 
+@@ -33,7 +33,7 @@ class OnboardingStatusController extends AsyncNotifier<bool> {
+     state = await AsyncValue.guard(() async {
+       final status = await ref
+           .read(onboardingRepositoryProvider)
+-          .fetchStatus(AppConfig.workspaceId);
++          .fetchStatus(ref.read(activeWorkspaceIdProvider));
+       return status.hasCompletedOnboarding;
+     });
+   }
+@@ -45,7 +45,7 @@ class OnboardingStatusController extends AsyncNotifier<bool> {
+   Future<void> complete(OnboardingDraft draft) async {
+     final status = await ref
+         .read(onboardingRepositoryProvider)
+-        .completeOnboarding(AppConfig.workspaceId, draft);
++        .completeOnboarding(ref.read(activeWorkspaceIdProvider), draft);
+     state = AsyncData(status.hasCompletedOnboarding);
+   }
+ 
+@@ -56,7 +56,7 @@ class OnboardingStatusController extends AsyncNotifier<bool> {
+   Future<void> resetForDev() async {
+     await ref
+         .read(onboardingRepositoryProvider)
+-        .resetDevState(AppConfig.workspaceId);
++        .resetDevState(ref.read(activeWorkspaceIdProvider));
+     await ref.read(onboardingLocalCacheProvider).clear();
+     state = const AsyncData(false);
+   }
+diff --git a/lib/features/shopping/state/shopping_controller.dart b/lib/features/shopping/state/shopping_controller.dart
+index b061a93..0d70435 100644
+--- a/lib/features/shopping/state/shopping_controller.dart
++++ b/lib/features/shopping/state/shopping_controller.dart
+@@ -1,7 +1,7 @@
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
+ 
+ import '../../../app/domain_sync.dart';
+-import '../../../core/config/app_config.dart';
++import '../../auth/state/session_controller.dart';
+ import '../../household/models/household_models.dart';
+ import '../data/shopping_repository.dart';
+ import '../models/shopping_models.dart';
+@@ -57,8 +57,8 @@ class ShoppingController extends AutoDisposeAsyncNotifier<ShoppingData> {
+     final results = await Future.wait<dynamic>([
+       // SPEC-006: the prioritized list carries per-row urgency tags in one
+       // round trip, so "heute nötig" is backend-derived, not a client guess.
+-      repo.fetchPrioritized(AppConfig.workspaceId),
+-      repo.fetchPlan(AppConfig.workspaceId, days: 7),
++      repo.fetchPrioritized(ref.read(activeWorkspaceIdProvider)),
++      repo.fetchPlan(ref.read(activeWorkspaceIdProvider), days: 7),
+     ]);
+     return ShoppingData(
+       items: results[0] as List<ShoppingItem>,
+@@ -99,8 +99,8 @@ class ShoppingController extends AutoDisposeAsyncNotifier<ShoppingData> {
+     final previous = state.valueOrNull;
+     final temp = ShoppingItem(
+       id: -DateTime.now().millisecondsSinceEpoch,
+-      workspaceId: AppConfig.workspaceId,
+-      userId: AppConfig.currentUserId,
++      workspaceId: ref.read(activeWorkspaceIdProvider),
++      userId: ref.read(activeUserIdProvider),
+       itemName: itemName,
+       category: category,
+       amount: amount,
+@@ -118,7 +118,7 @@ class ShoppingController extends AutoDisposeAsyncNotifier<ShoppingData> {
+ 
+     try {
+       await ref.read(shoppingRepositoryProvider).addItem(
+-            AppConfig.workspaceId,
++            ref.read(activeWorkspaceIdProvider),
+             itemName: itemName,
+             category: category,
+             amount: amount,
+@@ -142,7 +142,7 @@ class ShoppingController extends AutoDisposeAsyncNotifier<ShoppingData> {
+       ShoppingItem item, ShoppingItemDraft draft) async {
+     final updated = await ref
+         .read(shoppingRepositoryProvider)
+-        .updateItem(AppConfig.workspaceId, item.id, draft.toRequestJson());
++        .updateItem(ref.read(activeWorkspaceIdProvider), item.id, draft.toRequestJson());
+     _replace(updated);
+     return updated;
+   }
+@@ -156,7 +156,7 @@ class ShoppingController extends AutoDisposeAsyncNotifier<ShoppingData> {
+   Future<ShoppingItem> toggleChecked(ShoppingItem item, bool checked) async {
+     final updated = await ref
+         .read(shoppingRepositoryProvider)
+-        .setChecked(AppConfig.workspaceId, item.id, checked);
++        .setChecked(ref.read(activeWorkspaceIdProvider), item.id, checked);
+     _replace(updated);
+     return updated;
+   }
+@@ -173,7 +173,7 @@ class ShoppingController extends AutoDisposeAsyncNotifier<ShoppingData> {
+     try {
+       await ref
+           .read(shoppingRepositoryProvider)
+-          .deleteItem(AppConfig.workspaceId, item.id);
++          .deleteItem(ref.read(activeWorkspaceIdProvider), item.id);
+     } catch (_) {
+       if (previous != null) state = AsyncData(previous);
+       rethrow;
+@@ -189,10 +189,10 @@ class ShoppingController extends AutoDisposeAsyncNotifier<ShoppingData> {
+   Future<TransferResult> purchase(ShoppingItem item) async {
+     final repo = ref.read(shoppingRepositoryProvider);
+     if (!item.checked) {
+-      await repo.setChecked(AppConfig.workspaceId, item.id, true);
++      await repo.setChecked(ref.read(activeWorkspaceIdProvider), item.id, true);
+     }
+     final result =
+-        await repo.transferOneToFridge(AppConfig.workspaceId, item.id);
++        await repo.transferOneToFridge(ref.read(activeWorkspaceIdProvider), item.id);
+     await syncAllDomains(ref);
+     return result;
+   }
+@@ -201,7 +201,7 @@ class ShoppingController extends AutoDisposeAsyncNotifier<ShoppingData> {
+   Future<TransferResult> purchaseAllChecked() async {
+     final result = await ref
+         .read(shoppingRepositoryProvider)
+-        .transferCheckedToFridge(AppConfig.workspaceId);
++        .transferCheckedToFridge(ref.read(activeWorkspaceIdProvider));
+     await syncAllDomains(ref);
+     return result;
+   }
+@@ -216,7 +216,7 @@ class ShoppingController extends AutoDisposeAsyncNotifier<ShoppingData> {
+     final days = state.valueOrNull?.plan.days ?? 7;
+     final result = await ref
+         .read(shoppingRepositoryProvider)
+-        .applyPlan(AppConfig.workspaceId, days: days);
++        .applyPlan(ref.read(activeWorkspaceIdProvider), days: days);
+     await syncAllDomains(ref);
+     return result;
+   }
+diff --git a/lib/features/today/state/today_controller.dart b/lib/features/today/state/today_controller.dart
+index 0ac5928..375128d 100644
+--- a/lib/features/today/state/today_controller.dart
++++ b/lib/features/today/state/today_controller.dart
+@@ -1,7 +1,7 @@
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
+ 
+ import '../../../app/domain_sync.dart';
+-import '../../../core/config/app_config.dart';
++import '../../auth/state/session_controller.dart';
+ import '../data/today_repository.dart';
+ import '../models/today_models.dart';
+ 
+@@ -14,7 +14,7 @@ import '../models/today_models.dart';
+ class TodayController extends AutoDisposeAsyncNotifier<TodayResponse> {
+   @override
+   Future<TodayResponse> build() {
+-    return ref.watch(todayRepositoryProvider).fetchToday(AppConfig.workspaceId);
++    return ref.watch(todayRepositoryProvider).fetchToday(ref.read(activeWorkspaceIdProvider));
+   }
+ 
+   /// Re-fetches the Today payload (pull-to-refresh, retry, cross-domain sync).
+@@ -22,7 +22,7 @@ class TodayController extends AutoDisposeAsyncNotifier<TodayResponse> {
+     state = const AsyncLoading<TodayResponse>().copyWithPrevious(state);
+     state = await AsyncValue.guard(
+       () =>
+-          ref.read(todayRepositoryProvider).fetchToday(AppConfig.workspaceId),
++          ref.read(todayRepositoryProvider).fetchToday(ref.read(activeWorkspaceIdProvider)),
+     );
+   }
+ 
+@@ -35,7 +35,7 @@ class TodayController extends AutoDisposeAsyncNotifier<TodayResponse> {
+   Future<MagicTapResult> markDone(int planId) async {
+     final result = await ref
+         .read(todayRepositoryProvider)
+-        .markMealDone(AppConfig.workspaceId, planId);
++        .markMealDone(ref.read(activeWorkspaceIdProvider), planId);
+     await syncAllDomains(ref);
+     return result;
+   }
+@@ -45,7 +45,7 @@ class TodayController extends AutoDisposeAsyncNotifier<TodayResponse> {
+   Future<void> skip(int planId) async {
+     await ref
+         .read(todayRepositoryProvider)
+-        .skipMeal(AppConfig.workspaceId, planId);
++        .skipMeal(ref.read(activeWorkspaceIdProvider), planId);
+     await syncAllDomains(ref);
+   }
+ 
+@@ -54,7 +54,7 @@ class TodayController extends AutoDisposeAsyncNotifier<TodayResponse> {
+   Future<void> reroll(int planId) async {
+     await ref
+         .read(todayRepositoryProvider)
+-        .rerollMeal(AppConfig.workspaceId, planId);
++        .rerollMeal(ref.read(activeWorkspaceIdProvider), planId);
+     await syncAllDomains(ref);
+   }
+ }
+diff --git a/pubspec.yaml b/pubspec.yaml
+index eda79e4..e530bb9 100644
+--- a/pubspec.yaml
++++ b/pubspec.yaml
+@@ -24,6 +24,11 @@ dependencies:
+   # of truth — see features/onboarding/data/onboarding_local_cache.dart).
+   shared_preferences: ^2.3.3
+ 
++  # Auth/session foundation — the only appropriate place to hold a real
++  # access/refresh token pair. Deliberately NOT shared_preferences (that
++  # store is plaintext on disk): see features/auth/data/token_storage.dart.
++  flutter_secure_storage: ^9.2.2
++
+ dev_dependencies:
+   flutter_test:
+     sdk: flutter
+diff --git a/test/ai_controller_test.dart b/test/ai_controller_test.dart
+index 513a0c0..07e4cc0 100644
+--- a/test/ai_controller_test.dart
++++ b/test/ai_controller_test.dart
+@@ -9,6 +9,8 @@ import 'package:savvy/features/ai/models/ai_models.dart';
+ import 'package:savvy/features/ai/state/ai_controller.dart';
+ import 'package:savvy/core/network/api_exception.dart';
+ 
++import 'support/fake_session_controller.dart';
++
+ /// SPEC-007 — client-side AI guards.
+ ///
+ /// No network: a fake [AiRepository] is injected through the provider
+@@ -55,7 +57,7 @@ class FakeAiRepository implements AiRepository {
+ 
+ ProviderContainer makeContainer(FakeAiRepository repo) {
+   final container = ProviderContainer(
+-    overrides: [aiRepositoryProvider.overrideWithValue(repo)],
++    overrides: [aiRepositoryProvider.overrideWithValue(repo), fakeSessionOverride],
+   );
+   addTearDown(container.dispose);
+   return container;
+@@ -153,7 +155,7 @@ void main() {
+     test('disposing the provider cancels the in-flight request', () async {
+       final repo = FakeAiRepository()..gate = Completer<void>();
+       final container = ProviderContainer(
+-        overrides: [aiRepositoryProvider.overrideWithValue(repo)],
++        overrides: [aiRepositoryProvider.overrideWithValue(repo), fakeSessionOverride],
+       );
+       final controller = container.read(aiControllerProvider.notifier);
+ 
+diff --git a/test/calories_controller_test.dart b/test/calories_controller_test.dart
+index 1b1a655..4dd329b 100644
+--- a/test/calories_controller_test.dart
++++ b/test/calories_controller_test.dart
+@@ -8,6 +8,8 @@ import 'package:savvy/features/today/data/today_repository.dart';
+ import 'package:savvy/features/today/models/today_models.dart';
+ import 'package:savvy/features/today/state/today_controller.dart';
+ 
++import 'support/fake_session_controller.dart';
++
+ /// SPEC-011B Phase 1 — no network: fake repositories are injected via
+ /// provider overrides, mirroring the pattern in `test/ai_controller_test.dart`.
+ 
+@@ -122,6 +124,7 @@ ProviderContainer makeContainer(
+   final container = ProviderContainer(overrides: [
+     caloriesRepositoryProvider.overrideWithValue(caloriesRepo),
+     todayRepositoryProvider.overrideWithValue(todayRepo),
++    fakeSessionOverride,
+   ]);
+   addTearDown(container.dispose);
+   return container;
+diff --git a/test/onboarding_resume_controller_test.dart b/test/onboarding_resume_controller_test.dart
+index 3fb17db..5b802c3 100644
+--- a/test/onboarding_resume_controller_test.dart
++++ b/test/onboarding_resume_controller_test.dart
+@@ -8,6 +8,8 @@ import 'package:savvy/features/onboarding/models/onboarding_models.dart';
+ import 'package:savvy/features/onboarding/state/onboarding_flow_controller.dart';
+ import 'package:savvy/features/onboarding/state/onboarding_status_controller.dart';
+ 
++import 'support/fake_session_controller.dart';
++
+ class FakeOnboardingRepository implements OnboardingRepository {
+   int completeCallCount = 0;
+   int resetCallCount = 0;
+@@ -43,6 +45,7 @@ Future<ProviderContainer> makeContainer(FakeOnboardingRepository repo) async {
+   final container = ProviderContainer(overrides: [
+     sharedPreferencesProvider.overrideWithValue(prefs),
+     onboardingRepositoryProvider.overrideWithValue(repo),
++    fakeSessionOverride,
+   ]);
+   addTearDown(container.dispose);
+   return container;
+@@ -72,6 +75,7 @@ void main() {
+         sharedPreferencesProvider.overrideWithValue(prefs),
+         onboardingRepositoryProvider
+             .overrideWithValue(FakeOnboardingRepository()),
++        fakeSessionOverride,
+       ]);
+       addTearDown(container.dispose);
+ 
+diff --git a/test/support/fake_session_controller.dart b/test/support/fake_session_controller.dart
+new file mode 100644
+index 0000000..415e8dd
+--- /dev/null
++++ b/test/support/fake_session_controller.dart
+@@ -0,0 +1,35 @@
++import 'package:flutter_riverpod/flutter_riverpod.dart';
++import 'package:savvy/features/auth/models/auth_models.dart';
++import 'package:savvy/features/auth/state/session_controller.dart';
++
++/// A [SessionController] that resolves synchronously to a fixed,
++/// already-authenticated session — no secure storage, no network.
++///
++/// Controllers under test now read `activeWorkspaceIdProvider` /
++/// `activeUserIdProvider`, both of which throw unless
++/// `sessionControllerProvider` is `AsyncData` with a non-null value. Any
++/// `ProviderContainer` built for a controller test that touches those
++/// providers needs this override:
++///
++/// ```dart
++/// ProviderContainer(overrides: [
++///   sessionControllerProvider.overrideWith(FakeSessionController.new),
++///   // ...the test's other repository overrides
++/// ]);
++/// ```
++class FakeSessionController extends SessionController {
++  @override
++  Future<SessionData?> build() async => const SessionData(
++        userId: 1,
++        email: 'test@example.com',
++        displayName: 'Test User',
++        workspaceId: 'test-workspace',
++        accessToken: 'fake-access-token',
++        refreshToken: 'fake-refresh-token',
++      );
++}
++
++/// Convenience override to drop straight into a `ProviderContainer`'s
++/// `overrides:` list.
++final fakeSessionOverride =
++    sessionControllerProvider.overrideWith(FakeSessionController.new);
+-- 
+2.43.0
+
+
+From 46a809faf0b7712f5f9bd014bbf26e312f63d7bf Mon Sep 17 00:00:00 2001
+From: "Claude (auth/session workspace)" <claude@anthropic.com>
+Date: Sun, 9 Aug 2026 11:11:15 +0000
+Subject: [PATCH 2/3] Fix analyzer errors and async-race test failures from the
+ auth/session layer
+
+Compile errors:
+ - app_gate.dart: SessionData was unresolved -- it lives in
+   features/auth/models/auth_models.dart, and app_gate.dart only imported
+   session_controller.dart, which imported (not exported) that model.
+   Fixed by exporting SessionData from session_controller.dart, its actual
+   public surface.
+ - barcode_scanner_view.dart: errorBuilder used a 2-arg signature
+   (context, error). pubspec.yaml pins mobile_scanner ^5.2.3, which
+   resolves to >=5.2.3 <6.0.0 -- confirmed against the package's own
+   CHANGELOG.md that the 2-arg signature was only introduced as a breaking
+   change in 7.0.0-beta.4 ('errorBuilder... no longer take a Widget
+   argument'). The version actually in range still takes the older 3-arg
+   (BuildContext, MobileScannerException, Widget?) signature. Fixed by
+   adding the third (unused) parameter; scanner behavior unchanged.
+
+Test failures -- a real async race, not just a missing override:
+ - Riverpod's AsyncNotifier.build() always completes via a microtask, even
+   when the function body has no await expression at all (Dart
+   Future-completion semantics). FakeSessionController.build() has no
+   await, but its completion is still deferred by one microtask -- so a
+   test that synchronously reads a controller depending on
+   activeWorkspaceIdProvider immediately after constructing the
+   ProviderContainer can catch the fake session still AsyncLoading and
+   throw inside that controller's own build(). This can never happen in
+   production (AppGate only mounts workspace-scoped screens once
+   sessionControllerProvider is already AsyncData), but tests bypass
+   AppGate and read controllers directly.
+ - Fixed in calories_controller_test.dart, ai_controller_test.dart, and
+   onboarding_resume_controller_test.dart: makeContainer is now async and
+   awaits sessionControllerProvider.future before returning; every call
+   site awaits it; the two ai_controller_test.dart tests that were
+   synchronous (and didn't touch session at all) were left correct but
+   converted to async for a single consistent pattern; the one ad-hoc
+   ProviderContainer construction (disposal test) gets the same explicit
+   await before calling send().
+ - No production code was touched to make tests pass -- the fix is
+   entirely in test setup, per the CTO's explicit constraint.
+
+Re-scanned for currentUserId / default-workspace / user_id= /
+SAVVY_USER_ID / SAVVY_WORKSPACE_ID: unchanged, all clear (see audit
+report).
+
+Still not run through an actual Flutter/Dart SDK -- none is available in
+this environment (confirmed again this session: not installed, and the
+SDK's download host is outside the sandbox's permitted network egress).
+Both bugs above were found and fixed by manual, source-verified review
+(mobile_scanner's actual CHANGELOG.md on GitHub, and Dart async/microtask
+semantics), not by running flutter analyze/flutter test -- those commands
+still need to be run for real before this is trusted.
+---
+ lib/core/widgets/barcode_scanner_view.dart    |  2 +-
+ .../auth/state/session_controller.dart        |  2 ++
+ test/ai_controller_test.dart                  | 32 ++++++++++++-------
+ test/calories_controller_test.dart            | 29 +++++++++++------
+ test/onboarding_resume_controller_test.dart   |  2 ++
+ 5 files changed, 44 insertions(+), 23 deletions(-)
+
+diff --git a/lib/core/widgets/barcode_scanner_view.dart b/lib/core/widgets/barcode_scanner_view.dart
+index c5f073b..ca8a9ee 100644
+--- a/lib/core/widgets/barcode_scanner_view.dart
++++ b/lib/core/widgets/barcode_scanner_view.dart
+@@ -56,7 +56,7 @@ class _BarcodeScannerViewState extends State<BarcodeScannerView> {
+         children: [
+           MobileScanner(
+             onDetect: _handleCapture,
+-            errorBuilder: (context, error) => _ScannerErrorView(
++            errorBuilder: (context, error, child) => _ScannerErrorView(
+               error: error,
+               onCancel: widget.onCancel,
+             ),
+diff --git a/lib/features/auth/state/session_controller.dart b/lib/features/auth/state/session_controller.dart
+index 0d5edc9..26ed50a 100644
+--- a/lib/features/auth/state/session_controller.dart
++++ b/lib/features/auth/state/session_controller.dart
+@@ -5,6 +5,8 @@ import '../data/auth_repository.dart';
+ import '../data/token_storage.dart';
+ import '../models/auth_models.dart';
+ 
++export '../models/auth_models.dart' show SessionData;
++
+ /// The single source of truth for "who is logged in, on which workspace".
+ ///
+ /// `null` state means unauthenticated. Non-null means fully resolved: a
+diff --git a/test/ai_controller_test.dart b/test/ai_controller_test.dart
+index 07e4cc0..762007f 100644
+--- a/test/ai_controller_test.dart
++++ b/test/ai_controller_test.dart
+@@ -8,6 +8,7 @@ import 'package:savvy/features/ai/data/ai_repository.dart';
+ import 'package:savvy/features/ai/models/ai_models.dart';
+ import 'package:savvy/features/ai/state/ai_controller.dart';
+ import 'package:savvy/core/network/api_exception.dart';
++import 'package:savvy/features/auth/state/session_controller.dart';
+ 
+ import 'support/fake_session_controller.dart';
+ 
+@@ -55,19 +56,25 @@ class FakeAiRepository implements AiRepository {
+       const AiStatus(enabled: true, model: 'gpt-test', perDay: 200);
+ }
+ 
+-ProviderContainer makeContainer(FakeAiRepository repo) {
++Future<ProviderContainer> makeContainer(FakeAiRepository repo) async {
+   final container = ProviderContainer(
+     overrides: [aiRepositoryProvider.overrideWithValue(repo), fakeSessionOverride],
+   );
+   addTearDown(container.dispose);
++  // See the identical comment in calories_controller_test.dart's
++  // makeContainer: AsyncNotifier.build() always completes via a microtask,
++  // so any test that reads a controller depending on
++  // activeWorkspaceIdProvider immediately after container construction
++  // must wait for the fake session first.
++  await container.read(sessionControllerProvider.future);
+   return container;
+ }
+ 
+ void main() {
+   group('AiController — no automatic spending', () {
+-    test('build() performs no request', () {
++    test('build() performs no request', () async {
+       final repo = FakeAiRepository();
+-      final container = makeContainer(repo);
++      final container = await makeContainer(repo);
+ 
+       final state = container.read(aiControllerProvider);
+ 
+@@ -75,9 +82,9 @@ void main() {
+       expect(repo.callCount, 0, reason: 'reading the provider must not bill');
+     });
+ 
+-    test('reading the provider repeatedly never triggers a request', () {
++    test('reading the provider repeatedly never triggers a request', () async {
+       final repo = FakeAiRepository();
+-      final container = makeContainer(repo);
++      final container = await makeContainer(repo);
+ 
+       for (var i = 0; i < 10; i++) {
+         container.read(aiControllerProvider);
+@@ -88,7 +95,7 @@ void main() {
+ 
+     test('empty and whitespace-only messages are never sent', () async {
+       final repo = FakeAiRepository();
+-      final container = makeContainer(repo);
++      final container = await makeContainer(repo);
+       final controller = container.read(aiControllerProvider.notifier);
+ 
+       await controller.send('');
+@@ -101,7 +108,7 @@ void main() {
+   group('AiController — single-flight guard', () {
+     test('a second send while one is in flight is dropped', () async {
+       final repo = FakeAiRepository()..gate = Completer<void>();
+-      final container = makeContainer(repo);
++      final container = await makeContainer(repo);
+       final controller = container.read(aiControllerProvider.notifier);
+ 
+       final first = controller.send('Frage A');
+@@ -122,7 +129,7 @@ void main() {
+   group('AiController — double-submit guard', () {
+     test('a second send immediately after the first is dropped', () async {
+       final repo = FakeAiRepository();
+-      final container = makeContainer(repo);
++      final container = await makeContainer(repo);
+       final controller = container.read(aiControllerProvider.notifier);
+ 
+       await controller.send('Frage');
+@@ -136,7 +143,7 @@ void main() {
+   group('AiController — cancellation', () {
+     test('cancel() returns to idle without an error state', () async {
+       final repo = FakeAiRepository()..gate = Completer<void>();
+-      final container = makeContainer(repo);
++      final container = await makeContainer(repo);
+       final controller = container.read(aiControllerProvider.notifier);
+ 
+       final pending = controller.send('Frage');
+@@ -157,6 +164,7 @@ void main() {
+       final container = ProviderContainer(
+         overrides: [aiRepositoryProvider.overrideWithValue(repo), fakeSessionOverride],
+       );
++      await container.read(sessionControllerProvider.future);
+       final controller = container.read(aiControllerProvider.notifier);
+ 
+       final pending = controller.send('Frage');
+@@ -177,7 +185,7 @@ void main() {
+         failWith: const AiError(
+             kind: AiErrorKind.offline, message: 'Kein Backend erreichbar.'),
+       );
+-      final container = makeContainer(repo);
++      final container = await makeContainer(repo);
+       final controller = container.read(aiControllerProvider.notifier);
+ 
+       await controller.send('Frage');
+@@ -194,7 +202,7 @@ void main() {
+         failWith: const AiError(
+             kind: AiErrorKind.offline, message: 'Kein Backend erreichbar.'),
+       );
+-      final container = makeContainer(repo);
++      final container = await makeContainer(repo);
+       final controller = container.read(aiControllerProvider.notifier);
+ 
+       await controller.send('Frage');
+@@ -212,7 +220,7 @@ void main() {
+         final repo = FakeAiRepository(
+           failWith: AiError(kind: kind, message: 'läuft bereits'),
+         );
+-        final container = makeContainer(repo);
++        final container = await makeContainer(repo);
+         final controller = container.read(aiControllerProvider.notifier);
+ 
+         await controller.send('Frage');
+diff --git a/test/calories_controller_test.dart b/test/calories_controller_test.dart
+index 4dd329b..61da945 100644
+--- a/test/calories_controller_test.dart
++++ b/test/calories_controller_test.dart
+@@ -7,6 +7,7 @@ import 'package:savvy/features/calories/state/calories_controller.dart';
+ import 'package:savvy/features/today/data/today_repository.dart';
+ import 'package:savvy/features/today/models/today_models.dart';
+ import 'package:savvy/features/today/state/today_controller.dart';
++import 'package:savvy/features/auth/state/session_controller.dart';
+ 
+ import 'support/fake_session_controller.dart';
+ 
+@@ -117,16 +118,24 @@ class FakeCaloriesRepository implements CaloriesRepository {
+       const [];
+ }
+ 
+-ProviderContainer makeContainer(
++Future<ProviderContainer> makeContainer(
+   FakeCaloriesRepository caloriesRepo,
+   FakeTodayRepository todayRepo,
+-) {
++) async {
+   final container = ProviderContainer(overrides: [
+     caloriesRepositoryProvider.overrideWithValue(caloriesRepo),
+     todayRepositoryProvider.overrideWithValue(todayRepo),
+     fakeSessionOverride,
+   ]);
+   addTearDown(container.dispose);
++  // AsyncNotifier.build() always completes via a microtask, even with no
++  // `await` inside it — so without this, the very first synchronous read
++  // of a controller that depends on activeWorkspaceIdProvider can race
++  // FakeSessionController still being AsyncLoading and throw. In
++  // production this race cannot happen because AppGate only mounts
++  // workspace-scoped screens once sessionControllerProvider is already
++  // AsyncData; tests have to wait for that explicitly instead.
++  await container.read(sessionControllerProvider.future);
+   return container;
+ }
+ 
+@@ -135,7 +144,7 @@ void main() {
+     test('build() fetches the log list once and owns no daily total', () async {
+       final caloriesRepo = FakeCaloriesRepository();
+       final todayRepo = FakeTodayRepository();
+-      final container = makeContainer(caloriesRepo, todayRepo);
++      final container = await makeContainer(caloriesRepo, todayRepo);
+ 
+       final logs = await container.read(caloriesLogControllerProvider.future);
+ 
+@@ -148,7 +157,7 @@ void main() {
+     test('empty log state parses to an empty, non-null list', () async {
+       final caloriesRepo = FakeCaloriesRepository();
+       final todayRepo = FakeTodayRepository();
+-      final container = makeContainer(caloriesRepo, todayRepo);
++      final container = await makeContainer(caloriesRepo, todayRepo);
+ 
+       final logs = await container.read(caloriesLogControllerProvider.future);
+       expect(logs, isA<List<CalorieLogEntry>>());
+@@ -159,7 +168,7 @@ void main() {
+         'log list and the canonical Today aggregate', () async {
+       final caloriesRepo = FakeCaloriesRepository();
+       final todayRepo = FakeTodayRepository()..totalOnNextFetch = 0;
+-      final container = makeContainer(caloriesRepo, todayRepo);
++      final container = await makeContainer(caloriesRepo, todayRepo);
+ 
+       await container.read(caloriesLogControllerProvider.future);
+       await container.read(todayControllerProvider.future);
+@@ -186,7 +195,7 @@ void main() {
+         () async {
+       final caloriesRepo = FakeCaloriesRepository();
+       final todayRepo = FakeTodayRepository();
+-      final container = makeContainer(caloriesRepo, todayRepo);
++      final container = await makeContainer(caloriesRepo, todayRepo);
+ 
+       await container
+           .read(caloriesLogControllerProvider.notifier)
+@@ -213,7 +222,7 @@ void main() {
+           requestOptions: RequestOptions(path: '/calories/ws/log'),
+         );
+       final todayRepo = FakeTodayRepository();
+-      final container = makeContainer(caloriesRepo, todayRepo);
++      final container = await makeContainer(caloriesRepo, todayRepo);
+ 
+       await container.read(caloriesLogControllerProvider.future);
+ 
+@@ -231,7 +240,7 @@ void main() {
+     test('a second submit while one is in flight is ignored', () async {
+       final caloriesRepo = FakeCaloriesRepository();
+       final todayRepo = FakeTodayRepository();
+-      final container = makeContainer(caloriesRepo, todayRepo);
++      final container = await makeContainer(caloriesRepo, todayRepo);
+       final ui = container.read(caloriesUiControllerProvider.notifier);
+ 
+       final first =
+@@ -248,7 +257,7 @@ void main() {
+         () async {
+       final caloriesRepo = FakeCaloriesRepository();
+       final todayRepo = FakeTodayRepository();
+-      final container = makeContainer(caloriesRepo, todayRepo);
++      final container = await makeContainer(caloriesRepo, todayRepo);
+       await container
+           .read(caloriesLogControllerProvider.notifier)
+           .createLog(const FoodLogRequest(name: 'A', kcal: 10));
+@@ -265,7 +274,7 @@ void main() {
+     test('a backend delete failure is surfaced, not swallowed', () async {
+       final caloriesRepo = FakeCaloriesRepository();
+       final todayRepo = FakeTodayRepository();
+-      final container = makeContainer(caloriesRepo, todayRepo);
++      final container = await makeContainer(caloriesRepo, todayRepo);
+       await container
+           .read(caloriesLogControllerProvider.notifier)
+           .createLog(const FoodLogRequest(name: 'A', kcal: 10));
+diff --git a/test/onboarding_resume_controller_test.dart b/test/onboarding_resume_controller_test.dart
+index 5b802c3..8b49ce2 100644
+--- a/test/onboarding_resume_controller_test.dart
++++ b/test/onboarding_resume_controller_test.dart
+@@ -7,6 +7,7 @@ import 'package:savvy/features/onboarding/data/onboarding_repository.dart';
+ import 'package:savvy/features/onboarding/models/onboarding_models.dart';
+ import 'package:savvy/features/onboarding/state/onboarding_flow_controller.dart';
+ import 'package:savvy/features/onboarding/state/onboarding_status_controller.dart';
++import 'package:savvy/features/auth/state/session_controller.dart';
+ 
+ import 'support/fake_session_controller.dart';
+ 
+@@ -48,6 +49,7 @@ Future<ProviderContainer> makeContainer(FakeOnboardingRepository repo) async {
+     fakeSessionOverride,
+   ]);
+   addTearDown(container.dispose);
++  await container.read(sessionControllerProvider.future);
+   return container;
+ }
+ 
+-- 
+2.43.0
+
+
+From 3ab4e4a652c1cab611a2010cb4238c14461f2c75 Mon Sep 17 00:00:00 2001
+From: "Claude (auth/session workspace)" <claude@anthropic.com>
+Date: Sun, 9 Aug 2026 12:26:55 +0000
+Subject: [PATCH 3/3] Full sanity sweep: fix wrong API base URL (critical),
+ voice sheet overflow, dead product-lookup endpoint, missing logout UI
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+This is the actual root-cause fix session. The two prior commits built a
+correct auth/session layer, but nothing in this app could ever have
+reached the backend regardless, because of the base-URL bug below.
+
+CRITICAL FIX — wrong API base URL (app_config.dart):
+ - AppConfig.defaultBaseUrl was 'http://localhost:8000/api/v1'. The live
+   backend mounts every router at root with NO /api/v1 prefix anywhere.
+   Verified three independent ways: (1) the backend's own test suite
+   calls client.post("/auth/login") directly, no prefix; (2) main.py's
+   app.include_router(...) calls pass no prefix= and FastAPI() itself
+   takes no root_path; (3) the README's own health-check curl hits
+   http://localhost:8000/health directly. This made every single request
+   from this app 404 before it could reach auth, workspace resolution, or
+   any business logic -- independent of and prior to the auth/session
+   work. Fixed the constant and the misleading doc comments around it
+   (which also referenced the dead /api/v1/integrations/... path).
+
+voice_log_sheet.dart RenderFlex overflow (as reported):
+ - showModalBottomSheet was missing isScrollControlled: true, and the
+   content Column had no scroll wrapper -- on short/landscape screens the
+   fixed-height content (icon + title + subtitle + body copy + two
+   buttons) could exceed the sheet's available height with nowhere to go.
+ - Fixed with SafeArea + SingleChildScrollView, isScrollControlled: true.
+   The honest "not available" voice boundary is untouched: no microphone
+   capture added, no fake transcription, VoiceStage.unavailable is still
+   the only reachable stage.
+
+Same overflow bug found in two more places while sweeping every
+showModalBottomSheet call site in the app (not limited to the one report):
+ - scan_placeholder_sheet.dart: fixed height 160px preview box + wrapping
+   description text, no isScrollControlled, no scroll wrapper. Same fix.
+ - kitchen_audit_sheet.dart: had isScrollControlled but no scroll wrapper
+   around an AI-generated reply of genuinely unbounded length. Wrapped in
+   SingleChildScrollView, kept the existing keyboard-inset padding.
+
+Dead product-lookup endpoint (found during the sweep, not previously
+reported):
+ - The barcode scanner's product lookup (scan_log_sheet.dart via
+   integrationsRepositoryProvider) called
+   /integrations/{workspace_id}/product-lookup --
+   savvy/api/v1/routers/integrations.py, never mounted in main.py since
+   the SPEC-011A rewrite. Unlike inventory/shopping (still open backend
+   blockers -- see prior audit), a live replacement exists:
+   GET /products/{workspace_id}/lookup. Its response schema is genuinely
+   different (product_name/full macros/nutrition_basis vs. the old
+   item_name/kcal_per_100-only shape) -- a bare URL swap would have
+   silently shown blank or wrong fields, so this was a real rewrite:
+     - integration_models.dart: ProductLookupResult now mirrors the live
+       ProductLookupOut exactly, including a NutritionBasis enum
+       (per_100g / per_serving / per_package / unknown) so gram-scaling
+       is never assumed -- an unrecognized basis prefills nothing rather
+       than guessing per-100g. Removed IntegrationFlags/fetchConfig:
+       confirmed unused anywhere in the app, and it pointed at an
+       equally-dead /integrations/{id}/config endpoint.
+     - integrations_repository.dart: repointed at /products/{id}/lookup.
+     - scan_log_sheet.dart: updated field names, added basis-aware gram
+       scaling via the new reportedBasisGrams getter, and now prefills
+       carbs/protein/fat too -- the live endpoint actually returns macros,
+       which the old endpoint never did. FoodLogRequest.kcalPer100 is
+       only forwarded when the source basis was genuinely per-100g,
+       per that field's own "never derive or estimate" contract --
+       forwarding a per-serving value under that label would have
+       silently mislabeled the data.
+
+Missing logout UI (found during the sweep, not previously reported):
+ - SessionController.logout() existed with no reachable UI anywhere in
+   the app -- a user could log in but never log out. Added a logout
+   IconButton with a confirm dialog to Finance's app bar, which SPEC-010
+   Objective 1 already designates as the app's one place for account-level
+   controls (it already hosts the Household entry point and the
+   debug-only Test-Reset). Production-visible, not debug-gated, since
+   signing out is an ordinary user action, not a dev tool.
+
+AiController: traced every test (single-flight, double-submit,
+cancellation, dispose-cancels-in-flight, retry/isRetryable per error
+kind) line-by-line against the implementation. No semantic mismatch
+found -- the previously reported failures are fully explained by the
+async-race fix from the prior commit (AsyncNotifier.build() completing
+via a microtask even with no internal await).
+
+Re-scanned for currentUserId / default-workspace / user_id= /
+SAVVY_USER_ID / SAVVY_WORKSPACE_ID and for any remaining /api/v1 or
+/integrations/ path references: clean.
+
+Not run through a real Flutter/Dart SDK -- still unavailable in this
+environment. Every fix here was verified by hand: brace/paren balance on
+every touched file, the base-URL fix cross-checked against three
+independent backend sources, the product-lookup schema diffed field by
+field against the live Pydantic model. flutter pub get / analyze / test
+still need to run for real before this is trusted.
+---
+ lib/core/config/app_config.dart               |  22 ++-
+ .../calories/widgets/scan_log_sheet.dart      |  41 +++---
+ .../calories/widgets/voice_log_sheet.dart     | 105 +++++++-------
+ lib/features/finance/finance_screen.dart      |  40 +++++-
+ .../data/integrations_repository.dart         |  16 +--
+ .../models/integration_models.dart            | 129 +++++++++++-------
+ .../kitchen/widgets/kitchen_audit_sheet.dart  |   2 +-
+ .../widgets/scan_placeholder_sheet.dart       | 112 +++++++--------
+ 8 files changed, 283 insertions(+), 184 deletions(-)
+
+diff --git a/lib/core/config/app_config.dart b/lib/core/config/app_config.dart
+index 7a0b676..88e5ab3 100644
+--- a/lib/core/config/app_config.dart
++++ b/lib/core/config/app_config.dart
+@@ -4,24 +4,36 @@
+ ///
+ /// ```sh
+ /// # iOS simulator / desktop / web (backend on the same machine):
+-/// flutter run --dart-define=SAVVY_API_BASE_URL=http://localhost:8000/api/v1
++/// flutter run --dart-define=SAVVY_API_BASE_URL=http://localhost:8000
+ ///
+ /// # Android emulator (host loopback is 10.0.2.2):
+-/// flutter run --dart-define=SAVVY_API_BASE_URL=http://10.0.2.2:8000/api/v1
++/// flutter run --dart-define=SAVVY_API_BASE_URL=http://10.0.2.2:8000
+ /// ```
+ ///
+ /// If no value is provided, [defaultBaseUrl] is used.
+ ///
++/// ## No `/api/v1` prefix — verified against the live backend
++///
++/// The backend mounts every router at its own top-level prefix directly on
++/// the app (`/auth`, `/household`, `/workspaces`, `/onboarding`, `/today`,
++/// `/finance`, `/meals`, `/nutrition`, `/ai`, `/products`, `/dev`) — see
++/// `savvy/main.py`'s `app.include_router(...)` calls, none of which pass a
++/// `prefix=`, and `FastAPI()` itself takes no `root_path` either. The
++/// backend's own test suite confirms this by calling paths like
++/// `client.post("/auth/login")` directly. A stale `/api/v1` suffix here
++/// previously made every single request 404 before it could even reach
++/// auth or workspace resolution — this is not cosmetic.
++///
+ /// ## No secrets in this file (SPEC-005, Goal 5)
+ ///
+ /// The client deliberately holds **no API keys**. `--dart-define` values are
+ /// compiled into the app bundle and can be recovered from a shipped APK/IPA
+ /// with `strings`, so they are not a secret store. Every credentialed call
+-/// goes through the backend (`/api/v1/integrations/...`), which resolves its
+-/// keys from the server environment — see `backend/.env.example`.
++/// goes through the backend (`/products/...`), which resolves its keys from
++/// the server environment — see `backend/.env.example`.
+ abstract final class AppConfig {
+   /// Default target: local FastAPI backend.
+-  static const String defaultBaseUrl = 'http://localhost:8000/api/v1';
++  static const String defaultBaseUrl = 'http://localhost:8000';
+ 
+   /// Effective API base URL (no trailing slash).
+   static const String apiBaseUrl = String.fromEnvironment(
+diff --git a/lib/features/calories/widgets/scan_log_sheet.dart b/lib/features/calories/widgets/scan_log_sheet.dart
+index 6d8d404..9fd0e04 100644
+--- a/lib/features/calories/widgets/scan_log_sheet.dart
++++ b/lib/features/calories/widgets/scan_log_sheet.dart
+@@ -92,25 +92,24 @@ class _ScanLogFlowState extends ConsumerState<_ScanLogFlow> {
+   void _applyResult(ProductLookupResult result) {
+     _result = result;
+     if (result.found) {
+-      _name.text = result.itemName ?? '';
+-      // amount is the package quantity, not "grams eaten" — prefill it as
+-      // a starting point only when the unit makes that a sane default;
+-      // the field stays editable either way.
+-      final grams = (result.unit == 'g' || result.unit == 'ml')
+-          ? result.amount
+-          : null;
+-      if (grams != null) {
+-        _grams.text = _trim(grams);
+-        if (result.kcalPer100 != null) {
+-          _kcal.text = _trim(result.kcalPer100! * grams / 100);
+-        }
+-      } else if (result.kcalPer100 != null) {
+-        // No sane serving-size default: prefill kcal-per-100 as a visible
+-        // reference the person adjusts, not a silently assumed total.
+-        _grams.text = '100';
+-        _kcal.text = _trim(result.kcalPer100!);
++      _name.text = result.productName ?? '';
++      // reportedBasisGrams is the gram amount kcal/macros are reported
++      // for (100g, or the backend's serving/package size) — null means
++      // the basis couldn't be determined safely, so nothing is prefilled
++      // rather than guessing.
++      final basisGrams = result.reportedBasisGrams;
++      if (basisGrams != null && basisGrams > 0) {
++        // Prefill "grams eaten" with the reported basis as a starting
++        // point the person adjusts — not a silently assumed total.
++        _grams.text = _trim(basisGrams);
++        if (result.kcal != null) _kcal.text = _trim(result.kcal!);
++        if (result.carbsG != null) _carbs.text = _trim(result.carbsG!);
++        if (result.proteinG != null) _protein.text = _trim(result.proteinG!);
++        if (result.fatG != null) _fat.text = _trim(result.fatG!);
+       }
+-      // Macros are never returned by this lookup — left blank on purpose.
++      // If basisGrams is null, every field above stays blank — an
++      // unrecognized nutrition basis must never be silently treated as
++      // per-100g.
+     }
+     setState(() => _stage = _ScanStage.confirming);
+   }
+@@ -148,7 +147,11 @@ class _ScanLogFlowState extends ConsumerState<_ScanLogFlow> {
+       name: name,
+       kcal: kcal,
+       grams: _parse(_grams.text),
+-      kcalPer100: _result?.kcalPer100,
++      // Only a genuinely per-100g figure may be forwarded under this
++      // field's contract — a per-serving/per-package value mislabeled as
++      // per-100g would silently corrupt any later recompute.
++      kcalPer100:
++          _result?.nutritionBasis == NutritionBasis.per100g ? _result?.kcal : null,
+       source: 'barcode',
+       carbsG: _parse(_carbs.text),
+       proteinG: _parse(_protein.text),
+diff --git a/lib/features/calories/widgets/voice_log_sheet.dart b/lib/features/calories/widgets/voice_log_sheet.dart
+index e97dd26..72aca52 100644
+--- a/lib/features/calories/widgets/voice_log_sheet.dart
++++ b/lib/features/calories/widgets/voice_log_sheet.dart
+@@ -27,6 +27,12 @@ Future<void> showVoiceLogSheet(BuildContext context) {
+   return showModalBottomSheet<void>(
+     context: context,
+     backgroundColor: AppColors.surface,
++    // Content-sized rather than capped to a fraction of the screen height —
++    // combined with the SingleChildScrollView below, this is what actually
++    // prevents the RenderFlex overflow on short/landscape screens: without
++    // it, the sheet is handed a fixed max height (~9/16 of the screen) that
++    // this content can exceed with no way to scroll out of the overflow.
++    isScrollControlled: true,
+     shape: const RoundedRectangleBorder(
+       borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+     ),
+@@ -48,58 +54,61 @@ class _VoiceLogSheet extends StatelessWidget {
+ 
+     return AnimatedSwitcher(
+       duration: Motion.standard,
+-      child: Padding(
++      child: SafeArea(
+         key: const ValueKey(_stage),
+-        padding: const EdgeInsets.fromLTRB(20, 24, 20, 28),
+-        child: Column(
+-          mainAxisSize: MainAxisSize.min,
+-          crossAxisAlignment: CrossAxisAlignment.start,
+-          children: [
+-            Container(
+-              width: 52,
+-              height: 52,
+-              alignment: Alignment.center,
+-              decoration: BoxDecoration(
+-                color: AppColors.surfaceElevated,
+-                borderRadius: BorderRadius.circular(14),
+-                border: Border.all(color: AppColors.border),
++        top: false,
++        child: SingleChildScrollView(
++          padding: const EdgeInsets.fromLTRB(20, 24, 20, 28),
++          child: Column(
++            mainAxisSize: MainAxisSize.min,
++            crossAxisAlignment: CrossAxisAlignment.start,
++            children: [
++              Container(
++                width: 52,
++                height: 52,
++                alignment: Alignment.center,
++                decoration: BoxDecoration(
++                  color: AppColors.surfaceElevated,
++                  borderRadius: BorderRadius.circular(14),
++                  border: Border.all(color: AppColors.border),
++                ),
++                child: Icon(Icons.mic_off_rounded, color: AppColors.textMuted, size: 26),
+               ),
+-              child: Icon(Icons.mic_off_rounded, color: AppColors.textMuted, size: 26),
+-            ),
+-            const SizedBox(height: Spacing.lg),
+-            Text('Sprach-Logging', style: theme.textTheme.titleLarge),
+-            const SizedBox(height: Spacing.xs),
+-            Text(
+-              'Noch nicht verfügbar',
+-              style: theme.textTheme.labelMedium?.copyWith(color: AppColors.warning),
+-            ),
+-            const SizedBox(height: Spacing.md),
+-            Text(
+-              'Savvy kann Mahlzeiten bald per Sprache erfassen. Diese Funktion '
+-              'ist noch nicht angebunden — es wird kein Ton aufgenommen und '
+-              'nichts wird erfunden. Bis dahin: manuell oder per Scan loggen.',
+-              style: theme.textTheme.bodyMedium?.copyWith(color: AppColors.textMuted),
+-            ),
+-            const SizedBox(height: Spacing.xl),
+-            SizedBox(
+-              width: double.infinity,
+-              child: FilledButton(
+-                onPressed: () {
+-                  Navigator.of(context).pop();
+-                  showManualLogSheet(context);
+-                },
+-                child: const Text('Manuell eingeben'),
++              const SizedBox(height: Spacing.lg),
++              Text('Sprach-Logging', style: theme.textTheme.titleLarge),
++              const SizedBox(height: Spacing.xs),
++              Text(
++                'Noch nicht verfügbar',
++                style: theme.textTheme.labelMedium?.copyWith(color: AppColors.warning),
+               ),
+-            ),
+-            const SizedBox(height: Spacing.sm),
+-            SizedBox(
+-              width: double.infinity,
+-              child: OutlinedButton(
+-                onPressed: () => Navigator.of(context).pop(),
+-                child: const Text('Schließen'),
++              const SizedBox(height: Spacing.md),
++              Text(
++                'Savvy kann Mahlzeiten bald per Sprache erfassen. Diese Funktion '
++                'ist noch nicht angebunden — es wird kein Ton aufgenommen und '
++                'nichts wird erfunden. Bis dahin: manuell oder per Scan loggen.',
++                style: theme.textTheme.bodyMedium?.copyWith(color: AppColors.textMuted),
+               ),
+-            ),
+-          ],
++              const SizedBox(height: Spacing.xl),
++              SizedBox(
++                width: double.infinity,
++                child: FilledButton(
++                  onPressed: () {
++                    Navigator.of(context).pop();
++                    showManualLogSheet(context);
++                  },
++                  child: const Text('Manuell eingeben'),
++                ),
++              ),
++              const SizedBox(height: Spacing.sm),
++              SizedBox(
++                width: double.infinity,
++                child: OutlinedButton(
++                  onPressed: () => Navigator.of(context).pop(),
++                  child: const Text('Schließen'),
++                ),
++              ),
++            ],
++          ),
+         ),
+       ),
+     );
+diff --git a/lib/features/finance/finance_screen.dart b/lib/features/finance/finance_screen.dart
+index a1e48a6..3e54f4a 100644
+--- a/lib/features/finance/finance_screen.dart
++++ b/lib/features/finance/finance_screen.dart
+@@ -10,6 +10,7 @@ import '../../core/network/api_exception.dart';
+ import '../../core/theme/app_colors.dart';
+ import '../../core/widgets/async_view.dart';
+ import '../../core/widgets/world_hero.dart';
++import '../auth/state/session_controller.dart';
+ import '../dev/dev_settings_screen.dart';
+ import '../household/household_screen.dart';
+ import 'models/finance_models.dart';
+@@ -22,12 +23,37 @@ import 'widgets/wg_ledger_card.dart';
+ ///
+ /// SPEC-010 gives Finance the red world identity and its Budget Hero anchor.
+ /// Per Objective 1 this is also the *only* place the administrative controls
+-/// live: the Household / WG entry point, and — in debug builds only — the
+-/// dev Test-Reset that used to float over every world (including the
+-/// Dashboard).
++/// live: the Household / WG entry point, session logout, and — in debug
++/// builds only — the dev Test-Reset that used to float over every world
++/// (including the Dashboard).
+ class FinanceScreen extends ConsumerWidget {
+   const FinanceScreen({super.key});
+ 
++  Future<void> _confirmLogout(BuildContext context, WidgetRef ref) async {
++    final confirmed = await showDialog<bool>(
++      context: context,
++      builder: (context) => AlertDialog(
++        title: const Text('Abmelden?'),
++        content: const Text('Du wirst von diesem Gerät abgemeldet.'),
++        actions: [
++          TextButton(
++            onPressed: () => Navigator.of(context).pop(false),
++            child: const Text('Abbrechen'),
++          ),
++          FilledButton(
++            onPressed: () => Navigator.of(context).pop(true),
++            child: const Text('Abmelden'),
++          ),
++        ],
++      ),
++    );
++    // AppGate reacts to sessionControllerProvider becoming null and swaps
++    // straight to LoginScreen — no manual navigation needed here.
++    if (confirmed ?? false) {
++      await ref.read(sessionControllerProvider.notifier).logout();
++    }
++  }
++
+   @override
+   Widget build(BuildContext context, WidgetRef ref) {
+     final finance = ref.watch(financeControllerProvider);
+@@ -48,6 +74,14 @@ class FinanceScreen extends ConsumerWidget {
+               ),
+             ),
+           ),
++          // The one production-visible way to end a session — see the
++          // class doc above for why this lives here rather than a
++          // dedicated settings screen (none exists yet).
++          IconButton(
++            tooltip: 'Abmelden',
++            icon: const Icon(Icons.logout_rounded),
++            onPressed: () => _confirmLogout(context, ref),
++          ),
+           // SPEC-010 Objective 1: the dev Test-Reset now lives only inside the
+           // Finance world, and only in debug builds. `kDebugMode` is a
+           // compile-time constant, so this button and the screen behind it are
+diff --git a/lib/features/integrations/data/integrations_repository.dart b/lib/features/integrations/data/integrations_repository.dart
+index abba1d2..ec9994c 100644
+--- a/lib/features/integrations/data/integrations_repository.dart
++++ b/lib/features/integrations/data/integrations_repository.dart
+@@ -3,20 +3,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
+ import '../../../core/network/api_client.dart';
+ import '../models/integration_models.dart';
+ 
+-/// Repository for `savvy/api/v1/routers/integrations.py` — the backend's
+-/// only door to third-party product data. No credentials ever live in this
++/// Repository for `savvy/domain/products/router.py` — the backend's only
++/// door to third-party product data. No credentials ever live in this
+ /// client; the backend resolves the barcode against OpenFoodFacts and
+ /// returns a pre-shaped, key-free result.
++///
++/// This previously called `savvy/api/v1/routers/integrations.py`, which is
++/// dead code — never mounted in `savvy/main.py` since the SPEC-011A
++/// backend rewrite. `GET /products/{workspace_id}/lookup` is the real, live
++/// replacement, verified against the backend's actual router registration.
+ class IntegrationsRepository {
+   const IntegrationsRepository(this._client);
+ 
+   final ApiClient _client;
+ 
+-  Future<IntegrationFlags> fetchConfig(String workspaceId) async {
+-    final json = await _client.getObject('/integrations/$workspaceId/config');
+-    return IntegrationFlags.fromJson(json);
+-  }
+-
+   /// Resolves a scanned barcode. `found: false` (HTTP 200) is a normal scan
+   /// outcome — not every product is in the upstream database — so callers
+   /// must branch on [ProductLookupResult.found], not on an exception.
+@@ -25,7 +25,7 @@ class IntegrationsRepository {
+     String barcode,
+   ) async {
+     final json = await _client.getObject(
+-      '/integrations/$workspaceId/product-lookup',
++      '/products/$workspaceId/lookup',
+       query: {'barcode': barcode},
+     );
+     return ProductLookupResult.fromJson(json);
+diff --git a/lib/features/integrations/models/integration_models.dart b/lib/features/integrations/models/integration_models.dart
+index 84ed0da..041e5d8 100644
+--- a/lib/features/integrations/models/integration_models.dart
++++ b/lib/features/integrations/models/integration_models.dart
+@@ -1,75 +1,112 @@
+-/// Dart models for `savvy/api/v1/routers/integrations.py`:
++/// Dart models for the live product-lookup backend contract.
+ ///
+-///  * `GET /integrations/{workspace_id}/config`          -> [IntegrationFlags]
+-///  * `GET /integrations/{workspace_id}/product-lookup`  -> [ProductLookupResult]
++///  * `GET /products/{workspace_id}/lookup?barcode=...` -> [ProductLookupResult]
+ ///
+ /// This is the *only* door to third-party product data — the client never
+ /// calls a barcode/food database directly (no API key ships in the app).
++///
++/// Mirrors `savvy/domain/products/schemas.py::ProductLookupOut` field for
++/// field, verified against the live backend source (`domain/products/`),
++/// not the old, unmounted `savvy/api/v1/routers/integrations.py`.
+ library;
+ 
+ double? _asDoubleOrNull(dynamic v) => v == null ? null : (v as num).toDouble();
+ 
+-/// Mirrors `IntegrationFlagsOut` — booleans only, never credentials.
+-class IntegrationFlags {
+-  const IntegrationFlags({required this.foodLookupEnabled});
++/// How [ProductLookupResult.kcal]/[ProductLookupResult.proteinG]/
++/// [ProductLookupResult.carbsG]/[ProductLookupResult.fatG] should be scaled
++/// to a "grams eaten" amount. Mirrors the backend's `NutritionBasis` enum
++/// (`domain/products/models.py`) exactly — this is deliberately explicit
++/// rather than assumed, because the concrete provider behind the endpoint
++/// could change what basis it reports.
++enum NutritionBasis {
++  /// Figures are per 100g. The only basis the live OpenFoodFacts provider
++  /// actually returns today, but not the only one the schema allows.
++  per100g,
+ 
+-  final bool foodLookupEnabled;
++  /// Figures are per one serving; [ProductLookupResult.servingSizeG] says
++  /// how many grams that serving is.
++  perServing,
+ 
+-  factory IntegrationFlags.fromJson(Map<String, dynamic> json) =>
+-      IntegrationFlags(
+-        foodLookupEnabled: json['food_lookup_enabled'] as bool? ?? false,
+-      );
++  /// Figures are per package; [ProductLookupResult.servingSizeG] says how
++  /// many grams the package is.
++  perPackage,
++
++  /// Anything the client doesn't recognize. Deliberately not defaulted to
++  /// [per100g] — an unrecognized basis means the figures cannot be scaled
++  /// safely, so callers must treat this the same as "no usable nutrition
++  /// data" rather than silently guessing the basis.
++  unknown;
++
++  static NutritionBasis fromWire(String? value) => switch (value) {
++        'per_100g' => NutritionBasis.per100g,
++        'per_serving' => NutritionBasis.perServing,
++        'per_package' => NutritionBasis.perPackage,
++        _ => NutritionBasis.unknown,
++      };
+ }
+ 
+ /// Mirrors `ProductLookupOut`.
+ ///
+-/// Note what this deliberately does **not** carry: `carbs_g`/`protein_g`/
+-/// `fat_g`. The backend's OpenFoodFacts lookup only ever resolves calories
+-/// (`kcalPer100`) — macros are never returned, so a scan-confirmed log can
+-/// prefill calories but must always leave macros as an optional, honestly
+-/// blank field for the person to fill in themselves (see
+-/// `ScanLogSheet` — Phase 2 never fabricates a macro value here).
+-///
+-/// `amount` is the *package* quantity OpenFoodFacts reports (defaults to
+-/// `1.0` when upstream is silent) — not a serving size. The confirmation UI
+-/// must expose its own editable "grams eaten" field rather than trusting it
+-/// as-is.
++/// Unlike the old, dead `/integrations/.../product-lookup` endpoint this
++/// replaces, the live backend *does* return macros (`protein_g`/`carbs_g`/
++/// `fat_g`) alongside calories — see [proteinG]/[carbsG]/[fatG] below.
+ class ProductLookupResult {
+   const ProductLookupResult({
+     required this.found,
+     required this.barcode,
+-    required this.source,
+-    this.itemName,
+-    this.category,
+-    this.icon,
+-    this.unit,
+-    this.amount,
+-    this.pricePerUnit,
+-    this.kcalPer100,
++    this.productName,
++    this.brand,
++    this.nutritionBasis = NutritionBasis.unknown,
++    this.kcal,
++    this.proteinG,
++    this.carbsG,
++    this.fatG,
++    this.servingSizeG,
++    this.source,
+   });
+ 
+   final bool found;
+   final String barcode;
+-  final String source;
+-  final String? itemName;
+-  final String? category;
+-  final String? icon;
+-  final String? unit;
+-  final double? amount;
+-  final double? pricePerUnit;
+-  final double? kcalPer100;
++  final String? productName;
++  final String? brand;
++
++  /// The basis [kcal]/[proteinG]/[carbsG]/[fatG] are reported on. See
++  /// [NutritionBasis] for how to scale them to a "grams eaten" amount.
++  final NutritionBasis nutritionBasis;
++  final double? kcal;
++  final double? proteinG;
++  final double? carbsG;
++  final double? fatG;
++
++  /// Grams [kcal]/etc. apply to when [nutritionBasis] is not per-100g.
++  /// Null when the basis is per-100g (needs no extra context) or when the
++  /// backend didn't provide one for a non-per-100g basis — in the latter
++  /// case the figures cannot be scaled and must not be prefilled.
++  final double? servingSizeG;
++  final String? source;
+ 
+   factory ProductLookupResult.fromJson(Map<String, dynamic> json) =>
+       ProductLookupResult(
+         found: json['found'] as bool? ?? false,
+         barcode: json['barcode'] as String? ?? '',
+-        source: json['source'] as String? ?? 'openfoodfacts',
+-        itemName: json['item_name'] as String?,
+-        category: json['category'] as String?,
+-        icon: json['icon'] as String?,
+-        unit: json['unit'] as String?,
+-        amount: _asDoubleOrNull(json['amount']),
+-        pricePerUnit: _asDoubleOrNull(json['price_per_unit']),
+-        kcalPer100: _asDoubleOrNull(json['kcal_per_100']),
++        productName: json['product_name'] as String?,
++        brand: json['brand'] as String?,
++        nutritionBasis: NutritionBasis.fromWire(json['nutrition_basis'] as String?),
++        kcal: _asDoubleOrNull(json['kcal']),
++        proteinG: _asDoubleOrNull(json['protein_g']),
++        carbsG: _asDoubleOrNull(json['carbs_g']),
++        fatG: _asDoubleOrNull(json['fat_g']),
++        servingSizeG: _asDoubleOrNull(json['serving_size_g']),
++        source: json['source'] as String?,
+       );
++
++  /// The gram amount [kcal]/[proteinG]/[carbsG]/[fatG] are reported for,
++  /// or null when that amount cannot be determined safely (unknown basis,
++  /// or a non-per-100g basis with no [servingSizeG] given). Callers must
++  /// treat null as "do not prefill" rather than guessing 100g.
++  double? get reportedBasisGrams => switch (nutritionBasis) {
++        NutritionBasis.per100g => 100,
++        NutritionBasis.perServing || NutritionBasis.perPackage => servingSizeG,
++        NutritionBasis.unknown => null,
++      };
+ }
+diff --git a/lib/features/kitchen/widgets/kitchen_audit_sheet.dart b/lib/features/kitchen/widgets/kitchen_audit_sheet.dart
+index b00b4b5..b6ae3e6 100644
+--- a/lib/features/kitchen/widgets/kitchen_audit_sheet.dart
++++ b/lib/features/kitchen/widgets/kitchen_audit_sheet.dart
+@@ -72,7 +72,7 @@ class _KitchenAuditSheetState extends ConsumerState<KitchenAuditSheet> {
+     final theme = Theme.of(context);
+     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+ 
+-    return Padding(
++    return SingleChildScrollView(
+       padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottomInset),
+       child: Column(
+         mainAxisSize: MainAxisSize.min,
+diff --git a/lib/features/shopping/widgets/scan_placeholder_sheet.dart b/lib/features/shopping/widgets/scan_placeholder_sheet.dart
+index dcd65d5..7ce3365 100644
+--- a/lib/features/shopping/widgets/scan_placeholder_sheet.dart
++++ b/lib/features/shopping/widgets/scan_placeholder_sheet.dart
+@@ -42,6 +42,7 @@ Future<void> showScanPlaceholderSheet(BuildContext context, ScanMode mode) {
+   return showModalBottomSheet<void>(
+     context: context,
+     backgroundColor: AppColors.surface,
++    isScrollControlled: true,
+     shape: const RoundedRectangleBorder(
+       borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+     ),
+@@ -58,63 +59,66 @@ class ScanPlaceholderSheet extends StatelessWidget {
+   Widget build(BuildContext context) {
+     final theme = Theme.of(context);
+ 
+-    return Padding(
+-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 28),
+-      child: Column(
+-        mainAxisSize: MainAxisSize.min,
+-        crossAxisAlignment: CrossAxisAlignment.start,
+-        children: [
+-          Container(
+-            width: 52,
+-            height: 52,
+-            decoration: BoxDecoration(
+-              gradient: AppColors.accentGradient,
+-              borderRadius: BorderRadius.circular(14),
++    return SafeArea(
++      top: false,
++      child: SingleChildScrollView(
++        padding: const EdgeInsets.fromLTRB(20, 24, 20, 28),
++        child: Column(
++          mainAxisSize: MainAxisSize.min,
++          crossAxisAlignment: CrossAxisAlignment.start,
++          children: [
++            Container(
++              width: 52,
++              height: 52,
++              decoration: BoxDecoration(
++                gradient: AppColors.accentGradient,
++                borderRadius: BorderRadius.circular(14),
++              ),
++              child: Icon(mode.icon, color: Colors.white, size: 26),
+             ),
+-            child: Icon(mode.icon, color: Colors.white, size: 26),
+-          ),
+-          const SizedBox(height: 16),
+-          Text(mode.title, style: theme.textTheme.titleLarge),
+-          const SizedBox(height: 2),
+-          Text(
+-            mode.subtitle,
+-            style: theme.textTheme.labelMedium,
+-          ),
+-          const SizedBox(height: 12),
+-          Text(
+-            mode.description,
+-            style: theme.textTheme.bodyMedium
+-                ?.copyWith(color: AppColors.textMuted),
+-          ),
+-          const SizedBox(height: 20),
+-          Container(
+-            width: double.infinity,
+-            height: 160,
+-            decoration: BoxDecoration(
+-              color: AppColors.surfaceElevated,
+-              borderRadius: BorderRadius.circular(18),
+-              border: Border.all(color: AppColors.border),
++            const SizedBox(height: 16),
++            Text(mode.title, style: theme.textTheme.titleLarge),
++            const SizedBox(height: 2),
++            Text(
++              mode.subtitle,
++              style: theme.textTheme.labelMedium,
+             ),
+-            child: Column(
+-              mainAxisAlignment: MainAxisAlignment.center,
+-              children: [
+-                Icon(Icons.photo_camera_outlined,
+-                    size: 36, color: AppColors.textMuted),
+-                const SizedBox(height: 8),
+-                Text(
+-                  'Kamera-Vorschau',
+-                  style: theme.textTheme.bodySmall
+-                      ?.copyWith(color: AppColors.textMuted),
+-                ),
+-              ],
++            const SizedBox(height: 12),
++            Text(
++              mode.description,
++              style: theme.textTheme.bodyMedium
++                  ?.copyWith(color: AppColors.textMuted),
+             ),
+-          ),
+-          const SizedBox(height: 20),
+-          OutlinedButton(
+-            onPressed: () => Navigator.of(context).pop(),
+-            child: const Text('Schließen'),
+-          ),
+-        ],
++            const SizedBox(height: 20),
++            Container(
++              width: double.infinity,
++              height: 160,
++              decoration: BoxDecoration(
++                color: AppColors.surfaceElevated,
++                borderRadius: BorderRadius.circular(18),
++                border: Border.all(color: AppColors.border),
++              ),
++              child: Column(
++                mainAxisAlignment: MainAxisAlignment.center,
++                children: [
++                  Icon(Icons.photo_camera_outlined,
++                      size: 36, color: AppColors.textMuted),
++                  const SizedBox(height: 8),
++                  Text(
++                    'Kamera-Vorschau',
++                    style: theme.textTheme.bodySmall
++                        ?.copyWith(color: AppColors.textMuted),
++                  ),
++                ],
++              ),
++            ),
++            const SizedBox(height: 20),
++            OutlinedButton(
++              onPressed: () => Navigator.of(context).pop(),
++              child: const Text('Schließen'),
++            ),
++          ],
++        ),
+       ),
+     );
+   }
+-- 
+2.43.0
+
