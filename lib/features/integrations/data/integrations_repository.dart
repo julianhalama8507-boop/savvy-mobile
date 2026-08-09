@@ -3,19 +3,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
 import '../models/integration_models.dart';
 
-/// Repository for `savvy/api/v1/routers/integrations.py` — the backend's
-/// only door to third-party product data. No credentials ever live in this
+/// Repository for `savvy/domain/products/router.py` — the backend's only
+/// door to third-party product data. No credentials ever live in this
 /// client; the backend resolves the barcode against OpenFoodFacts and
 /// returns a pre-shaped, key-free result.
+///
+/// This previously called `savvy/api/v1/routers/integrations.py`, which is
+/// dead code — never mounted in `savvy/main.py` since the SPEC-011A
+/// backend rewrite. `GET /products/{workspace_id}/lookup` is the real, live
+/// replacement, verified against the backend's actual router registration.
 class IntegrationsRepository {
   const IntegrationsRepository(this._client);
 
   final ApiClient _client;
-
-  Future<IntegrationFlags> fetchConfig(String workspaceId) async {
-    final json = await _client.getObject('/integrations/$workspaceId/config');
-    return IntegrationFlags.fromJson(json);
-  }
 
   /// Resolves a scanned barcode. `found: false` (HTTP 200) is a normal scan
   /// outcome — not every product is in the upstream database — so callers
@@ -25,7 +25,7 @@ class IntegrationsRepository {
     String barcode,
   ) async {
     final json = await _client.getObject(
-      '/integrations/$workspaceId/product-lookup',
+      '/products/$workspaceId/lookup',
       query: {'barcode': barcode},
     );
     return ProductLookupResult.fromJson(json);

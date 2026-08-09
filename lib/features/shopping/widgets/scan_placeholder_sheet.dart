@@ -42,6 +42,7 @@ Future<void> showScanPlaceholderSheet(BuildContext context, ScanMode mode) {
   return showModalBottomSheet<void>(
     context: context,
     backgroundColor: AppColors.surface,
+    isScrollControlled: true,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
     ),
@@ -58,63 +59,66 @@ class ScanPlaceholderSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 28),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              gradient: AppColors.accentGradient,
-              borderRadius: BorderRadius.circular(14),
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 24, 20, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                gradient: AppColors.accentGradient,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Icon(mode.icon, color: Colors.white, size: 26),
             ),
-            child: Icon(mode.icon, color: Colors.white, size: 26),
-          ),
-          const SizedBox(height: 16),
-          Text(mode.title, style: theme.textTheme.titleLarge),
-          const SizedBox(height: 2),
-          Text(
-            mode.subtitle,
-            style: theme.textTheme.labelMedium,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            mode.description,
-            style: theme.textTheme.bodyMedium
-                ?.copyWith(color: AppColors.textMuted),
-          ),
-          const SizedBox(height: 20),
-          Container(
-            width: double.infinity,
-            height: 160,
-            decoration: BoxDecoration(
-              color: AppColors.surfaceElevated,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: AppColors.border),
+            const SizedBox(height: 16),
+            Text(mode.title, style: theme.textTheme.titleLarge),
+            const SizedBox(height: 2),
+            Text(
+              mode.subtitle,
+              style: theme.textTheme.labelMedium,
             ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.photo_camera_outlined,
-                    size: 36, color: AppColors.textMuted),
-                const SizedBox(height: 8),
-                Text(
-                  'Kamera-Vorschau',
-                  style: theme.textTheme.bodySmall
-                      ?.copyWith(color: AppColors.textMuted),
-                ),
-              ],
+            const SizedBox(height: 12),
+            Text(
+              mode.description,
+              style: theme.textTheme.bodyMedium
+                  ?.copyWith(color: AppColors.textMuted),
             ),
-          ),
-          const SizedBox(height: 20),
-          OutlinedButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Schließen'),
-          ),
-        ],
+            const SizedBox(height: 20),
+            Container(
+              width: double.infinity,
+              height: 160,
+              decoration: BoxDecoration(
+                color: AppColors.surfaceElevated,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.photo_camera_outlined,
+                      size: 36, color: AppColors.textMuted),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Kamera-Vorschau',
+                    style: theme.textTheme.bodySmall
+                        ?.copyWith(color: AppColors.textMuted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+            OutlinedButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Schließen'),
+            ),
+          ],
+        ),
       ),
     );
   }

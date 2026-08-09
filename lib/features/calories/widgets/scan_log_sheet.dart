@@ -92,25 +92,24 @@ class _ScanLogFlowState extends ConsumerState<_ScanLogFlow> {
   void _applyResult(ProductLookupResult result) {
     _result = result;
     if (result.found) {
-      _name.text = result.itemName ?? '';
-      // amount is the package quantity, not "grams eaten" — prefill it as
-      // a starting point only when the unit makes that a sane default;
-      // the field stays editable either way.
-      final grams = (result.unit == 'g' || result.unit == 'ml')
-          ? result.amount
-          : null;
-      if (grams != null) {
-        _grams.text = _trim(grams);
-        if (result.kcalPer100 != null) {
-          _kcal.text = _trim(result.kcalPer100! * grams / 100);
-        }
-      } else if (result.kcalPer100 != null) {
-        // No sane serving-size default: prefill kcal-per-100 as a visible
-        // reference the person adjusts, not a silently assumed total.
-        _grams.text = '100';
-        _kcal.text = _trim(result.kcalPer100!);
+      _name.text = result.productName ?? '';
+      // reportedBasisGrams is the gram amount kcal/macros are reported
+      // for (100g, or the backend's serving/package size) — null means
+      // the basis couldn't be determined safely, so nothing is prefilled
+      // rather than guessing.
+      final basisGrams = result.reportedBasisGrams;
+      if (basisGrams != null && basisGrams > 0) {
+        // Prefill "grams eaten" with the reported basis as a starting
+        // point the person adjusts — not a silently assumed total.
+        _grams.text = _trim(basisGrams);
+        if (result.kcal != null) _kcal.text = _trim(result.kcal!);
+        if (result.carbsG != null) _carbs.text = _trim(result.carbsG!);
+        if (result.proteinG != null) _protein.text = _trim(result.proteinG!);
+        if (result.fatG != null) _fat.text = _trim(result.fatG!);
       }
-      // Macros are never returned by this lookup — left blank on purpose.
+      // If basisGrams is null, every field above stays blank — an
+      // unrecognized nutrition basis must never be silently treated as
+      // per-100g.
     }
     setState(() => _stage = _ScanStage.confirming);
   }
@@ -148,7 +147,11 @@ class _ScanLogFlowState extends ConsumerState<_ScanLogFlow> {
       name: name,
       kcal: kcal,
       grams: _parse(_grams.text),
-      kcalPer100: _result?.kcalPer100,
+      // Only a genuinely per-100g figure may be forwarded under this
+      // field's contract — a per-serving/per-package value mislabeled as
+      // per-100g would silently corrupt any later recompute.
+      kcalPer100:
+          _result?.nutritionBasis == NutritionBasis.per100g ? _result?.kcal : null,
       source: 'barcode',
       carbsG: _parse(_carbs.text),
       proteinG: _parse(_protein.text),

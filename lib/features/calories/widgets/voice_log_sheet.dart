@@ -27,6 +27,12 @@ Future<void> showVoiceLogSheet(BuildContext context) {
   return showModalBottomSheet<void>(
     context: context,
     backgroundColor: AppColors.surface,
+    // Content-sized rather than capped to a fraction of the screen height —
+    // combined with the SingleChildScrollView below, this is what actually
+    // prevents the RenderFlex overflow on short/landscape screens: without
+    // it, the sheet is handed a fixed max height (~9/16 of the screen) that
+    // this content can exceed with no way to scroll out of the overflow.
+    isScrollControlled: true,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
     ),
@@ -48,58 +54,61 @@ class _VoiceLogSheet extends StatelessWidget {
 
     return AnimatedSwitcher(
       duration: Motion.standard,
-      child: Padding(
+      child: SafeArea(
         key: const ValueKey(_stage),
-        padding: const EdgeInsets.fromLTRB(20, 24, 20, 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 52,
-              height: 52,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: AppColors.surfaceElevated,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.border),
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceElevated,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Icon(Icons.mic_off_rounded, color: AppColors.textMuted, size: 26),
               ),
-              child: Icon(Icons.mic_off_rounded, color: AppColors.textMuted, size: 26),
-            ),
-            const SizedBox(height: Spacing.lg),
-            Text('Sprach-Logging', style: theme.textTheme.titleLarge),
-            const SizedBox(height: Spacing.xs),
-            Text(
-              'Noch nicht verfügbar',
-              style: theme.textTheme.labelMedium?.copyWith(color: AppColors.warning),
-            ),
-            const SizedBox(height: Spacing.md),
-            Text(
-              'Savvy kann Mahlzeiten bald per Sprache erfassen. Diese Funktion '
-              'ist noch nicht angebunden — es wird kein Ton aufgenommen und '
-              'nichts wird erfunden. Bis dahin: manuell oder per Scan loggen.',
-              style: theme.textTheme.bodyMedium?.copyWith(color: AppColors.textMuted),
-            ),
-            const SizedBox(height: Spacing.xl),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: () {
-                  Navigator.of(context).pop();
-                  showManualLogSheet(context);
-                },
-                child: const Text('Manuell eingeben'),
+              const SizedBox(height: Spacing.lg),
+              Text('Sprach-Logging', style: theme.textTheme.titleLarge),
+              const SizedBox(height: Spacing.xs),
+              Text(
+                'Noch nicht verfügbar',
+                style: theme.textTheme.labelMedium?.copyWith(color: AppColors.warning),
               ),
-            ),
-            const SizedBox(height: Spacing.sm),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Schließen'),
+              const SizedBox(height: Spacing.md),
+              Text(
+                'Savvy kann Mahlzeiten bald per Sprache erfassen. Diese Funktion '
+                'ist noch nicht angebunden — es wird kein Ton aufgenommen und '
+                'nichts wird erfunden. Bis dahin: manuell oder per Scan loggen.',
+                style: theme.textTheme.bodyMedium?.copyWith(color: AppColors.textMuted),
               ),
-            ),
-          ],
+              const SizedBox(height: Spacing.xl),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    showManualLogSheet(context);
+                  },
+                  child: const Text('Manuell eingeben'),
+                ),
+              ),
+              const SizedBox(height: Spacing.sm),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Schließen'),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

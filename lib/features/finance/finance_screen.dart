@@ -10,6 +10,7 @@ import '../../core/network/api_exception.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/async_view.dart';
 import '../../core/widgets/world_hero.dart';
+import '../auth/state/session_controller.dart';
 import '../dev/dev_settings_screen.dart';
 import '../household/household_screen.dart';
 import 'models/finance_models.dart';
@@ -22,11 +23,36 @@ import 'widgets/wg_ledger_card.dart';
 ///
 /// SPEC-010 gives Finance the red world identity and its Budget Hero anchor.
 /// Per Objective 1 this is also the *only* place the administrative controls
-/// live: the Household / WG entry point, and — in debug builds only — the
-/// dev Test-Reset that used to float over every world (including the
-/// Dashboard).
+/// live: the Household / WG entry point, session logout, and — in debug
+/// builds only — the dev Test-Reset that used to float over every world
+/// (including the Dashboard).
 class FinanceScreen extends ConsumerWidget {
   const FinanceScreen({super.key});
+
+  Future<void> _confirmLogout(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Abmelden?'),
+        content: const Text('Du wirst von diesem Gerät abgemeldet.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Abbrechen'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Abmelden'),
+          ),
+        ],
+      ),
+    );
+    // AppGate reacts to sessionControllerProvider becoming null and swaps
+    // straight to LoginScreen — no manual navigation needed here.
+    if (confirmed ?? false) {
+      await ref.read(sessionControllerProvider.notifier).logout();
+    }
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -47,6 +73,14 @@ class FinanceScreen extends ConsumerWidget {
                 builder: (_) => const HouseholdScreen(),
               ),
             ),
+          ),
+          // The one production-visible way to end a session — see the
+          // class doc above for why this lives here rather than a
+          // dedicated settings screen (none exists yet).
+          IconButton(
+            tooltip: 'Abmelden',
+            icon: const Icon(Icons.logout_rounded),
+            onPressed: () => _confirmLogout(context, ref),
           ),
           // SPEC-010 Objective 1: the dev Test-Reset now lives only inside the
           // Finance world, and only in debug builds. `kDebugMode` is a

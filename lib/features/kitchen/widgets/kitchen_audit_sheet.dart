@@ -72,7 +72,7 @@ class _KitchenAuditSheetState extends ConsumerState<KitchenAuditSheet> {
     final theme = Theme.of(context);
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
-    return Padding(
+    return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottomInset),
       child: Column(
         mainAxisSize: MainAxisSize.min,
