@@ -7,6 +7,7 @@ import 'package:savvy/features/calories/state/calories_controller.dart';
 import 'package:savvy/features/today/data/today_repository.dart';
 import 'package:savvy/features/today/models/today_models.dart';
 import 'package:savvy/features/today/state/today_controller.dart';
+import 'package:savvy/features/auth/state/session_controller.dart';
 
 import 'support/fake_session_controller.dart';
 
@@ -117,16 +118,24 @@ class FakeCaloriesRepository implements CaloriesRepository {
       const [];
 }
 
-ProviderContainer makeContainer(
+Future<ProviderContainer> makeContainer(
   FakeCaloriesRepository caloriesRepo,
   FakeTodayRepository todayRepo,
-) {
+) async {
   final container = ProviderContainer(overrides: [
     caloriesRepositoryProvider.overrideWithValue(caloriesRepo),
     todayRepositoryProvider.overrideWithValue(todayRepo),
     fakeSessionOverride,
   ]);
   addTearDown(container.dispose);
+  // AsyncNotifier.build() always completes via a microtask, even with no
+  // `await` inside it — so without this, the very first synchronous read
+  // of a controller that depends on activeWorkspaceIdProvider can race
+  // FakeSessionController still being AsyncLoading and throw. In
+  // production this race cannot happen because AppGate only mounts
+  // workspace-scoped screens once sessionControllerProvider is already
+  // AsyncData; tests have to wait for that explicitly instead.
+  await container.read(sessionControllerProvider.future);
   return container;
 }
 
@@ -135,7 +144,7 @@ void main() {
     test('build() fetches the log list once and owns no daily total', () async {
       final caloriesRepo = FakeCaloriesRepository();
       final todayRepo = FakeTodayRepository();
-      final container = makeContainer(caloriesRepo, todayRepo);
+      final container = await makeContainer(caloriesRepo, todayRepo);
 
       final logs = await container.read(caloriesLogControllerProvider.future);
 
@@ -148,7 +157,7 @@ void main() {
     test('empty log state parses to an empty, non-null list', () async {
       final caloriesRepo = FakeCaloriesRepository();
       final todayRepo = FakeTodayRepository();
-      final container = makeContainer(caloriesRepo, todayRepo);
+      final container = await makeContainer(caloriesRepo, todayRepo);
 
       final logs = await container.read(caloriesLogControllerProvider.future);
       expect(logs, isA<List<CalorieLogEntry>>());
@@ -159,7 +168,7 @@ void main() {
         'log list and the canonical Today aggregate', () async {
       final caloriesRepo = FakeCaloriesRepository();
       final todayRepo = FakeTodayRepository()..totalOnNextFetch = 0;
-      final container = makeContainer(caloriesRepo, todayRepo);
+      final container = await makeContainer(caloriesRepo, todayRepo);
 
       await container.read(caloriesLogControllerProvider.future);
       await container.read(todayControllerProvider.future);
@@ -186,7 +195,7 @@ void main() {
         () async {
       final caloriesRepo = FakeCaloriesRepository();
       final todayRepo = FakeTodayRepository();
-      final container = makeContainer(caloriesRepo, todayRepo);
+      final container = await makeContainer(caloriesRepo, todayRepo);
 
       await container
           .read(caloriesLogControllerProvider.notifier)
@@ -213,7 +222,7 @@ void main() {
           requestOptions: RequestOptions(path: '/calories/ws/log'),
         );
       final todayRepo = FakeTodayRepository();
-      final container = makeContainer(caloriesRepo, todayRepo);
+      final container = await makeContainer(caloriesRepo, todayRepo);
 
       await container.read(caloriesLogControllerProvider.future);
 
@@ -231,7 +240,7 @@ void main() {
     test('a second submit while one is in flight is ignored', () async {
       final caloriesRepo = FakeCaloriesRepository();
       final todayRepo = FakeTodayRepository();
-      final container = makeContainer(caloriesRepo, todayRepo);
+      final container = await makeContainer(caloriesRepo, todayRepo);
       final ui = container.read(caloriesUiControllerProvider.notifier);
 
       final first =
@@ -248,7 +257,7 @@ void main() {
         () async {
       final caloriesRepo = FakeCaloriesRepository();
       final todayRepo = FakeTodayRepository();
-      final container = makeContainer(caloriesRepo, todayRepo);
+      final container = await makeContainer(caloriesRepo, todayRepo);
       await container
           .read(caloriesLogControllerProvider.notifier)
           .createLog(const FoodLogRequest(name: 'A', kcal: 10));
@@ -265,7 +274,7 @@ void main() {
     test('a backend delete failure is surfaced, not swallowed', () async {
       final caloriesRepo = FakeCaloriesRepository();
       final todayRepo = FakeTodayRepository();
-      final container = makeContainer(caloriesRepo, todayRepo);
+      final container = await makeContainer(caloriesRepo, todayRepo);
       await container
           .read(caloriesLogControllerProvider.notifier)
           .createLog(const FoodLogRequest(name: 'A', kcal: 10));

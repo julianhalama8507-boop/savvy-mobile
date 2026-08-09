@@ -8,6 +8,7 @@ import 'package:savvy/features/ai/data/ai_repository.dart';
 import 'package:savvy/features/ai/models/ai_models.dart';
 import 'package:savvy/features/ai/state/ai_controller.dart';
 import 'package:savvy/core/network/api_exception.dart';
+import 'package:savvy/features/auth/state/session_controller.dart';
 
 import 'support/fake_session_controller.dart';
 
@@ -55,19 +56,25 @@ class FakeAiRepository implements AiRepository {
       const AiStatus(enabled: true, model: 'gpt-test', perDay: 200);
 }
 
-ProviderContainer makeContainer(FakeAiRepository repo) {
+Future<ProviderContainer> makeContainer(FakeAiRepository repo) async {
   final container = ProviderContainer(
     overrides: [aiRepositoryProvider.overrideWithValue(repo), fakeSessionOverride],
   );
   addTearDown(container.dispose);
+  // See the identical comment in calories_controller_test.dart's
+  // makeContainer: AsyncNotifier.build() always completes via a microtask,
+  // so any test that reads a controller depending on
+  // activeWorkspaceIdProvider immediately after container construction
+  // must wait for the fake session first.
+  await container.read(sessionControllerProvider.future);
   return container;
 }
 
 void main() {
   group('AiController — no automatic spending', () {
-    test('build() performs no request', () {
+    test('build() performs no request', () async {
       final repo = FakeAiRepository();
-      final container = makeContainer(repo);
+      final container = await makeContainer(repo);
 
       final state = container.read(aiControllerProvider);
 
@@ -75,9 +82,9 @@ void main() {
       expect(repo.callCount, 0, reason: 'reading the provider must not bill');
     });
 
-    test('reading the provider repeatedly never triggers a request', () {
+    test('reading the provider repeatedly never triggers a request', () async {
       final repo = FakeAiRepository();
-      final container = makeContainer(repo);
+      final container = await makeContainer(repo);
 
       for (var i = 0; i < 10; i++) {
         container.read(aiControllerProvider);
@@ -88,7 +95,7 @@ void main() {
 
     test('empty and whitespace-only messages are never sent', () async {
       final repo = FakeAiRepository();
-      final container = makeContainer(repo);
+      final container = await makeContainer(repo);
       final controller = container.read(aiControllerProvider.notifier);
 
       await controller.send('');
@@ -101,7 +108,7 @@ void main() {
   group('AiController — single-flight guard', () {
     test('a second send while one is in flight is dropped', () async {
       final repo = FakeAiRepository()..gate = Completer<void>();
-      final container = makeContainer(repo);
+      final container = await makeContainer(repo);
       final controller = container.read(aiControllerProvider.notifier);
 
       final first = controller.send('Frage A');
@@ -122,7 +129,7 @@ void main() {
   group('AiController — double-submit guard', () {
     test('a second send immediately after the first is dropped', () async {
       final repo = FakeAiRepository();
-      final container = makeContainer(repo);
+      final container = await makeContainer(repo);
       final controller = container.read(aiControllerProvider.notifier);
 
       await controller.send('Frage');
@@ -136,7 +143,7 @@ void main() {
   group('AiController — cancellation', () {
     test('cancel() returns to idle without an error state', () async {
       final repo = FakeAiRepository()..gate = Completer<void>();
-      final container = makeContainer(repo);
+      final container = await makeContainer(repo);
       final controller = container.read(aiControllerProvider.notifier);
 
       final pending = controller.send('Frage');
@@ -157,6 +164,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [aiRepositoryProvider.overrideWithValue(repo), fakeSessionOverride],
       );
+      await container.read(sessionControllerProvider.future);
       final controller = container.read(aiControllerProvider.notifier);
 
       final pending = controller.send('Frage');
@@ -177,7 +185,7 @@ void main() {
         failWith: const AiError(
             kind: AiErrorKind.offline, message: 'Kein Backend erreichbar.'),
       );
-      final container = makeContainer(repo);
+      final container = await makeContainer(repo);
       final controller = container.read(aiControllerProvider.notifier);
 
       await controller.send('Frage');
@@ -194,7 +202,7 @@ void main() {
         failWith: const AiError(
             kind: AiErrorKind.offline, message: 'Kein Backend erreichbar.'),
       );
-      final container = makeContainer(repo);
+      final container = await makeContainer(repo);
       final controller = container.read(aiControllerProvider.notifier);
 
       await controller.send('Frage');
@@ -212,7 +220,7 @@ void main() {
         final repo = FakeAiRepository(
           failWith: AiError(kind: kind, message: 'läuft bereits'),
         );
-        final container = makeContainer(repo);
+        final container = await makeContainer(repo);
         final controller = container.read(aiControllerProvider.notifier);
 
         await controller.send('Frage');

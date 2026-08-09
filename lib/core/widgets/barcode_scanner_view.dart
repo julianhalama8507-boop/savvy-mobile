@@ -56,7 +56,7 @@ class _BarcodeScannerViewState extends State<BarcodeScannerView> {
         children: [
           MobileScanner(
             onDetect: _handleCapture,
-            errorBuilder: (context, error) => _ScannerErrorView(
+            errorBuilder: (context, error, child) => _ScannerErrorView(
               error: error,
               onCancel: widget.onCancel,
             ),

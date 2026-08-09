@@ -5,6 +5,8 @@ import '../data/auth_repository.dart';
 import '../data/token_storage.dart';
 import '../models/auth_models.dart';
 
+export '../models/auth_models.dart' show SessionData;
+
 /// The single source of truth for "who is logged in, on which workspace".
 ///
 /// `null` state means unauthenticated. Non-null means fully resolved: a

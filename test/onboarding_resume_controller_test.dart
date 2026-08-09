@@ -7,6 +7,7 @@ import 'package:savvy/features/onboarding/data/onboarding_repository.dart';
 import 'package:savvy/features/onboarding/models/onboarding_models.dart';
 import 'package:savvy/features/onboarding/state/onboarding_flow_controller.dart';
 import 'package:savvy/features/onboarding/state/onboarding_status_controller.dart';
+import 'package:savvy/features/auth/state/session_controller.dart';
 
 import 'support/fake_session_controller.dart';
 
@@ -48,6 +49,7 @@ Future<ProviderContainer> makeContainer(FakeOnboardingRepository repo) async {
     fakeSessionOverride,
   ]);
   addTearDown(container.dispose);
+  await container.read(sessionControllerProvider.future);
   return container;
 }
 
