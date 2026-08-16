@@ -9,14 +9,27 @@ import '../state/onboarding_flow_controller.dart';
 
 /// SPEC-011B Phase 3 — the completion moment.
 ///
-/// HARD RULE this screen exists to honour: every line here corresponds to
-/// a field that is genuinely part of `OnboardingDraft.toJson` and about to
-/// be persisted via the real `POST .../complete` call — nothing is listed
-/// here that isn't actually submitted. In particular, Kickstart items only
-/// show up if the person actually picked at least one (an empty pantry
-/// selection is not "configured"), and nothing about voice/AI/recommendation
-/// features appears here at all, since none of that is backed by anything
-/// real yet.
+/// SPEC-011C correction pass (CTO finding 6): the CTO's review found that
+/// this screen previously implied several things were already "saved" /
+/// "prepared" / "synchronized" that, in the current canonical backend
+/// flow, are not:
+///
+///  * Household name/model are never sent to any backend endpoint by this
+///    SPEC — there is no household-persistence call anywhere in the
+///    onboarding funnel. They exist only in this device's local draft.
+///  * Kickstart pantry items are never sent anywhere either — the
+///    Inventory HTTP router is not registered on the current backend and
+///    is explicitly out of scope for SPEC-011C. Calling them "prepared"
+///    in the fridge was false.
+///
+/// Genuinely persisted data — the confirmed nutrition baseline (`POST
+/// .../nutrition-baseline/confirm`), the budget (`PATCH
+/// .../finance/{ws}/budget`), and, when present, a real invite link
+/// (`POST .../onboarding/{ws}/invite`, on success only) — keep the
+/// confident "done" framing (green check). Everything else is shown with a
+/// neutral marker and copy that says "ausgewählt"/"vorgemerkt" (selected /
+/// noted), never "gespeichert"/"vorbereitet" (saved / prepared), so
+/// nothing on this screen claims a persistence that didn't happen.
 class ReadyStep extends ConsumerWidget {
   const ReadyStep({super.key});
 
@@ -24,29 +37,51 @@ class ReadyStep extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final draft = ref.watch(onboardingFlowProvider).draft;
     final theme = Theme.of(context);
+    final baseline = draft.confirmedBaseline;
 
     final rows = <_SummaryRowData>[
-      _SummaryRowData(
-        icon: Icons.local_fire_department_rounded,
-        text: 'Ernährung: ${draft.calorieGoal} kcal · ${draft.dietaryPreference.label}',
-      ),
+      // Only shown when a baseline was actually confirmed via the backend
+      // — never claims a nutrition target the user didn't explicitly
+      // confirm. In the real gated flow this is always true by the time
+      // Ready is reachable; still handled defensively for isolated
+      // testing/preview of this widget.
+      if (baseline != null)
+        _SummaryRowData(
+          icon: Icons.local_fire_department_rounded,
+          persisted: true,
+          text: draft.dietaryPreference != null
+              ? 'Ernährung: ${baseline.dailyCalories} kcal · ${draft.dietaryPreference!.label}'
+              : 'Ernährung: ${baseline.dailyCalories} kcal',
+        ),
       _SummaryRowData(
         icon: Icons.home_rounded,
-        text: 'Haushalt: ${draft.householdModel.label}'
+        // Not persisted anywhere in this SPEC — see class doc comment.
+        persisted: false,
+        text: 'Haushalt ausgewählt: ${draft.householdModel.label}'
             '${draft.householdName.trim().isEmpty ? '' : ' · ${draft.householdName.trim()}'}',
       ),
       _SummaryRowData(
         icon: Icons.account_balance_wallet_rounded,
+        persisted: true,
         text: 'Budget: ${draft.monthlyBudget.round()} € / Monat',
       ),
       if (draft.kickstartKeys.isNotEmpty)
         _SummaryRowData(
           icon: Icons.kitchen_rounded,
-          text: '${draft.kickstartKeys.length} Artikel für deinen Kühlschrank vorbereitet',
+          // Not persisted — the Inventory router is out of scope for
+          // SPEC-011C (see class doc comment). "vorgemerkt", not
+          // "vorbereitet"/"hinzugefügt".
+          persisted: false,
+          text: '${draft.kickstartKeys.length} Artikel für den Kühlschrank vorgemerkt '
+              '— noch nicht synchronisiert',
         ),
       if (draft.inviteGenerated && (draft.inviteUrl?.isNotEmpty ?? false))
         _SummaryRowData(
           icon: Icons.link_rounded,
+          // inviteGenerated only ever becomes true after a real backend
+          // success (see OnboardingFlowController.generateInvite) — this
+          // claim is genuinely true whenever this row is shown.
+          persisted: true,
           text: 'Einladungslink für deinen Haushalt erstellt',
         ),
     ];
@@ -85,9 +120,15 @@ class ReadyStep extends ConsumerWidget {
 }
 
 class _SummaryRowData {
-  const _SummaryRowData({required this.icon, required this.text});
+  const _SummaryRowData({required this.icon, required this.text, required this.persisted});
   final IconData icon;
   final String text;
+
+  /// True only when this row describes something a backend call actually
+  /// wrote (nutrition baseline, budget, a real invite link). False for
+  /// data that exists only in the local onboarding draft (household,
+  /// kickstart) — see [ReadyStep]'s doc comment (CTO finding 6).
+  final bool persisted;
 }
 
 class _SummaryRow extends StatelessWidget {
@@ -113,7 +154,14 @@ class _SummaryRow extends StatelessWidget {
             child: Text(data.text,
                 style: theme.textTheme.bodyMedium, textAlign: TextAlign.left),
           ),
-          const Icon(Icons.check_circle_rounded, size: 18, color: AppColors.success),
+          // Persisted data gets the confident "done" checkmark; local-only
+          // draft data gets a neutral bookmark instead — never implying a
+          // save that never happened (CTO finding 6).
+          Icon(
+            data.persisted ? Icons.check_circle_rounded : Icons.bookmark_outline_rounded,
+            size: 18,
+            color: data.persisted ? AppColors.success : AppColors.textMuted,
+          ),
         ],
       ),
     );

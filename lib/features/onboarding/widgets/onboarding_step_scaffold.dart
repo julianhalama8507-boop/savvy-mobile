@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
 
-/// Consistent title/subtitle header + scrollable content area for each of
-/// the four onboarding steps.
+/// Consistent title/subtitle header + scrollable content area for each
+/// onboarding step.
 class OnboardingStepScaffold extends StatelessWidget {
   const OnboardingStepScaffold({
     super.key,

@@ -2,17 +2,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:savvy/features/onboarding/models/onboarding_models.dart';
 import 'package:savvy/features/onboarding/state/onboarding_flow_controller.dart';
 
-/// SPEC-011B Phase 3 — the welcome/ready bookends must not disturb the
-/// four real data-collecting steps' navigation or the backend-submission
-/// contract, and the progress bar's fill must track only the real steps
-/// (see [OnboardingFlowState.dataProgress]'s doc comment).
+/// SPEC-011C correction pass — this file previously asserted the
+/// pre-SPEC-011C six-value [OnboardingStep] enum and its four-data-step
+/// progress math. The real, final flow has eight steps total (two
+/// bookends + six real data-collecting steps: `setup`, `bodyProfile`,
+/// `profile`, `nutritionBaseline`, `sync`, `kickstart`). Every assertion
+/// below reflects that final shape.
 void main() {
-  group('OnboardingStep — six-step order with welcome/ready bookends', () {
-    test('welcome is first, ready is last, four data steps in between', () {
+  group('OnboardingStep — final eight-step order with welcome/ready bookends', () {
+    test('welcome is first, ready is last, six data steps in between', () {
       expect(OnboardingStep.values, [
         OnboardingStep.welcome,
         OnboardingStep.setup,
+        OnboardingStep.bodyProfile,
         OnboardingStep.profile,
+        OnboardingStep.nutritionBaseline,
         OnboardingStep.sync,
         OnboardingStep.kickstart,
         OnboardingStep.ready,
@@ -37,9 +41,17 @@ void main() {
       expect(s.isFirstStep, isFalse);
       expect(s.isLastStep, isFalse);
     });
+
+    test('bodyProfile and nutritionBaseline are neither first nor last', () {
+      for (final step in [OnboardingStep.bodyProfile, OnboardingStep.nutritionBaseline]) {
+        final s = stateFor(step);
+        expect(s.isFirstStep, isFalse, reason: '$step should not be first');
+        expect(s.isLastStep, isFalse, reason: '$step should not be last');
+      }
+    });
   });
 
-  group('OnboardingFlowState.dataProgress — excludes the bookends', () {
+  group('OnboardingFlowState.dataProgress — excludes the bookends (item I)', () {
     OnboardingFlowState stateFor(OnboardingStep step) =>
         OnboardingFlowState(step: step, draft: const OnboardingDraft());
 
@@ -47,10 +59,12 @@ void main() {
       expect(stateFor(OnboardingStep.welcome).dataProgress, 0.0);
     });
 
-    test('the four data steps progress linearly from 25% to 100%', () {
-      expect(stateFor(OnboardingStep.setup).dataProgress, 0.25);
-      expect(stateFor(OnboardingStep.profile).dataProgress, 0.5);
-      expect(stateFor(OnboardingStep.sync).dataProgress, 0.75);
+    test('the six data steps progress linearly from 1/6 to 6/6', () {
+      expect(stateFor(OnboardingStep.setup).dataProgress, closeTo(1 / 6, 1e-9));
+      expect(stateFor(OnboardingStep.bodyProfile).dataProgress, closeTo(2 / 6, 1e-9));
+      expect(stateFor(OnboardingStep.profile).dataProgress, closeTo(3 / 6, 1e-9));
+      expect(stateFor(OnboardingStep.nutritionBaseline).dataProgress, closeTo(4 / 6, 1e-9));
+      expect(stateFor(OnboardingStep.sync).dataProgress, closeTo(5 / 6, 1e-9));
       expect(stateFor(OnboardingStep.kickstart).dataProgress, 1.0);
     });
 
@@ -62,29 +76,158 @@ void main() {
       expect(stateFor(OnboardingStep.welcome).dataStepIndex, -1);
       expect(stateFor(OnboardingStep.ready).dataStepIndex, -1);
       expect(stateFor(OnboardingStep.setup).dataStepIndex, 0);
-      expect(stateFor(OnboardingStep.kickstart).dataStepIndex, 3);
+      expect(stateFor(OnboardingStep.kickstart).dataStepIndex, 5);
+    });
+
+    test('dataStepCount is six — matches the six real data-collecting steps', () {
+      expect(stateFor(OnboardingStep.setup).dataStepCount, 6);
     });
   });
 
-  group('Validation — household name still gates only the setup step', () {
-    test('empty household name blocks setup', () {
-      const draft = OnboardingDraft(householdName: '');
-      expect(draft.step1Valid, isFalse);
+  group('OnboardingFlowState.canAdvance — single source of truth (item I / finding 7)', () {
+    OnboardingFlowState stateFor(OnboardingStep step, OnboardingDraft draft) =>
+        OnboardingFlowState(step: step, draft: draft);
+
+    test('setup requires a non-empty household name', () {
+      expect(
+        stateFor(OnboardingStep.setup, const OnboardingDraft(householdName: '')).canAdvance,
+        isFalse,
+      );
+      expect(
+        stateFor(OnboardingStep.setup, const OnboardingDraft(householdName: 'Meine WG'))
+            .canAdvance,
+        isTrue,
+      );
     });
 
-    test('a non-empty household name (any step) is valid', () {
-      const draft = OnboardingDraft(householdName: 'Meine WG');
-      expect(draft.step1Valid, isTrue);
+    test('bodyProfile requires every field present and in bounds', () {
+      expect(
+        stateFor(OnboardingStep.bodyProfile, const OnboardingDraft()).canAdvance,
+        isFalse,
+        reason: 'nothing entered yet',
+      );
+      expect(
+        stateFor(
+          OnboardingStep.bodyProfile,
+          const OnboardingDraft(
+            age: 30,
+            heightCm: 180,
+            weightKg: 75,
+            activityLevel: ActivityLevel.moderate,
+          ),
+        ).canAdvance,
+        isTrue,
+      );
     });
 
-    test('welcome and ready have nothing to validate — always advanceable', () {
-      // Mirrors _BottomBar._canAdvance's rule: only OnboardingStep.setup is
-      // ever checked against step1Valid; every other step (including the
-      // new bookends) has no gating condition at all.
-      const emptyDraft = OnboardingDraft(householdName: '');
-      expect(emptyDraft.step1Valid, isFalse); // proves the check exists...
-      // ...but welcome/ready never consult it, so they'd still be
-      // advanceable regardless of this draft's validity.
+    test('bodyProfile stays blocked when only some fields are present', () {
+      expect(
+        stateFor(
+          OnboardingStep.bodyProfile,
+          const OnboardingDraft(age: 30, heightCm: 180),
+        ).canAdvance,
+        isFalse,
+      );
+    });
+
+    test('profile (dietary) requires an explicit selection — item F', () {
+      expect(
+        stateFor(OnboardingStep.profile, const OnboardingDraft()).canAdvance,
+        isFalse,
+        reason: 'no dietary preference chosen yet; must not silently pass',
+      );
+      expect(
+        stateFor(
+          OnboardingStep.profile,
+          const OnboardingDraft(dietaryPreference: DietaryPreference.vegan),
+        ).canAdvance,
+        isTrue,
+      );
+    });
+
+    test('nutritionBaseline requires an actual confirmed baseline — item G', () {
+      expect(
+        stateFor(OnboardingStep.nutritionBaseline, const OnboardingDraft()).canAdvance,
+        isFalse,
+        reason: 'no goal selected, nothing calculated, nothing confirmed',
+      );
+      const preview = NutritionBaselinePreview(
+        dailyCalories: 2000,
+        proteinG: 120,
+        carbsG: 220,
+        fatG: 60,
+        bmr: 1500,
+        tdee: 2000,
+        clampedToMinimum: false,
+        sexAssumptionNote: '',
+      );
+      expect(
+        stateFor(
+          OnboardingStep.nutritionBaseline,
+          const OnboardingDraft(goalType: GoalType.health, baselinePreview: preview),
+        ).canAdvance,
+        isFalse,
+        reason: 'previewed but not yet confirmed must still block',
+      );
+      expect(
+        stateFor(
+          OnboardingStep.nutritionBaseline,
+          const OnboardingDraft(
+            goalType: GoalType.health,
+            baselinePreview: preview,
+            confirmedBaseline: ConfirmedBaseline(
+              dailyCalories: 2000, proteinG: 120, carbsG: 220, fatG: 60,
+            ),
+          ),
+        ).canAdvance,
+        isTrue,
+      );
+    });
+
+    test('welcome, sync, kickstart, ready have nothing to validate', () {
+      for (final step in [
+        OnboardingStep.welcome,
+        OnboardingStep.sync,
+        OnboardingStep.kickstart,
+        OnboardingStep.ready,
+      ]) {
+        expect(stateFor(step, const OnboardingDraft()).canAdvance, isTrue,
+            reason: '$step should always be advanceable');
+      }
+    });
+  });
+
+  group('OnboardingDraft — no invented defaults (finding 3)', () {
+    test('dietaryPreference starts null, never DietaryPreference.none', () {
+      const draft = OnboardingDraft();
+      expect(draft.dietaryPreference, isNull);
+      expect(draft.dietaryPreferenceValid, isFalse);
+    });
+
+    test('goalType starts null, never GoalType.health', () {
+      const draft = OnboardingDraft();
+      expect(draft.goalType, isNull);
+      expect(draft.goalInputValid, isFalse);
+    });
+
+    test('goalInputValid requires a rate only for weightChange', () {
+      expect(
+        const OnboardingDraft(goalType: GoalType.health).goalInputValid,
+        isTrue,
+        reason: 'health has no rate requirement',
+      );
+      expect(
+        const OnboardingDraft(goalType: GoalType.weightChange).goalInputValid,
+        isFalse,
+        reason: 'weightChange needs a rate before it is valid',
+      );
+      expect(
+        const OnboardingDraft(
+          goalType: GoalType.weightChange,
+          weightChangeRateKgPerWeek: -0.3,
+        ).goalInputValid,
+        isTrue,
+      );
     });
   });
 }

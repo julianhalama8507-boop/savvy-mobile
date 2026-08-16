@@ -11,6 +11,13 @@ import 'package:savvy/features/auth/state/session_controller.dart';
 
 import 'support/fake_session_controller.dart';
 
+/// SPEC-011C correction pass: [OnboardingRepository.completeOnboarding]
+/// dropped its `OnboardingDraft` parameter (the endpoint never accepted a
+/// body — see that method's doc comment), so this fake's signature is
+/// updated to match. `implements OnboardingRepository` means this fake
+/// would fail to *compile* against the old signature, not just fail at
+/// runtime — exactly the kind of stale-interface breakage the CTO review
+/// flagged (finding 5).
 class FakeOnboardingRepository implements OnboardingRepository {
   int completeCallCount = 0;
   int resetCallCount = 0;
@@ -21,8 +28,7 @@ class FakeOnboardingRepository implements OnboardingRepository {
       const OnboardingStatus(hasCompletedOnboarding: false);
 
   @override
-  Future<OnboardingStatus> completeOnboarding(
-      String workspaceId, OnboardingDraft draft) async {
+  Future<OnboardingStatus> completeOnboarding(String workspaceId) async {
     completeCallCount++;
     if (completeShouldFail) {
       throw Exception('backend unreachable');
@@ -69,8 +75,8 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
       await OnboardingLocalCache(prefs).save(
-        OnboardingStep.profile,
-        const OnboardingDraft(householdName: 'Resumed WG', calorieGoal: 1800),
+        OnboardingStep.bodyProfile,
+        const OnboardingDraft(householdName: 'Resumed WG', age: 29, heightCm: 178),
       );
 
       final container = ProviderContainer(overrides: [
@@ -83,18 +89,19 @@ void main() {
 
       final state = container.read(onboardingFlowProvider);
 
-      expect(state.step, OnboardingStep.profile);
+      expect(state.step, OnboardingStep.bodyProfile);
       expect(state.draft.householdName, 'Resumed WG');
-      expect(state.draft.calorieGoal, 1800);
+      expect(state.draft.age, 29);
+      expect(state.draft.heightCm, 178);
     });
   });
 
-  group('OnboardingFlowController — write-through persistence', () {
+  group('OnboardingFlowController — write-through persistence (forward)', () {
     test('goNext() persists the new step to the local cache', () async {
       final container = await makeContainer(FakeOnboardingRepository());
       final controller = container.read(onboardingFlowProvider.notifier);
       controller.setHouseholdName('Meine WG'); // step1Valid
-      controller.goNext(); // welcome -> setup
+      controller.goNext(); // welcome -> setup (no network call leaving welcome)
       await Future<void>.delayed(Duration.zero); // let the fire-and-forget write land
 
       final prefs = await SharedPreferences.getInstance();
@@ -132,6 +139,92 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       expect(OnboardingLocalCache(prefs).load(), isNotNull,
           reason: 'a failed submit must not silently wipe the resume cache');
+    });
+
+    test(
+        'item J — a failed finish() does not represent onboarding as completed locally',
+        () async {
+      final repo = FakeOnboardingRepository()..completeShouldFail = true;
+      final container = await makeContainer(repo);
+      // Ensure OnboardingStatusController's build() (an AsyncNotifier) has
+      // actually resolved before asserting against its state below —
+      // otherwise a still-pending AsyncLoading could make this assertion
+      // pass for the wrong reason.
+      await container.read(onboardingStatusProvider.future);
+      final controller = container.read(onboardingFlowProvider.notifier);
+      controller.setHouseholdName('Meine WG');
+      await Future<void>.delayed(Duration.zero);
+
+      await controller.finish();
+
+      // The gate (AppGate) reads onboardingStatusProvider, not the flow
+      // controller's own state, to decide whether to show the dashboard.
+      // A failed backend completion call must leave that status exactly
+      // as it was — never optimistically flipped to "complete".
+      final status = container.read(onboardingStatusProvider);
+      expect(status.valueOrNull, isFalse,
+          reason: 'a failed backend call must never be treated as success');
+      expect(container.read(onboardingFlowProvider).submitError, isNotNull);
+    });
+  });
+
+  group('OnboardingFlowController — write-through persistence (backward) — finding 4', () {
+    test('goBack() also persists the new (earlier) step to the local cache',
+        () async {
+      final container = await makeContainer(FakeOnboardingRepository());
+      final controller = container.read(onboardingFlowProvider.notifier);
+
+      controller.setHouseholdName('Meine WG');
+      controller.goNext(); // welcome -> setup
+      await Future<void>.delayed(Duration.zero);
+
+      controller.goBack(); // setup -> welcome
+      await Future<void>.delayed(Duration.zero);
+
+      final prefs = await SharedPreferences.getInstance();
+      final cached = OnboardingLocalCache(prefs).load();
+
+      expect(cached, isNotNull);
+      expect(
+        cached!.step,
+        OnboardingStep.welcome,
+        reason: 'the CTO review found goBack() previously never wrote '
+            'through to the resume cache at all, so a relaunch after '
+            'navigating backward could resume at a step further along '
+            'than the user actually was',
+      );
+    });
+
+    test('a relaunch after forward-then-back resumes at the earlier step, not the later one',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final container = ProviderContainer(overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        onboardingRepositoryProvider.overrideWithValue(FakeOnboardingRepository()),
+        fakeSessionOverride,
+      ]);
+      addTearDown(container.dispose);
+      await container.read(sessionControllerProvider.future);
+
+      final controller = container.read(onboardingFlowProvider.notifier);
+      controller.setHouseholdName('Meine WG');
+      controller.goNext(); // welcome -> setup
+      await Future<void>.delayed(Duration.zero);
+      controller.goBack(); // setup -> welcome
+      await Future<void>.delayed(Duration.zero);
+
+      // Simulate an app relaunch: a brand-new container reading the same
+      // (now-persisted) SharedPreferences instance.
+      final relaunchedContainer = ProviderContainer(overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        onboardingRepositoryProvider.overrideWithValue(FakeOnboardingRepository()),
+        fakeSessionOverride,
+      ]);
+      addTearDown(relaunchedContainer.dispose);
+
+      final resumedState = relaunchedContainer.read(onboardingFlowProvider);
+      expect(resumedState.step, OnboardingStep.welcome);
     });
   });
 

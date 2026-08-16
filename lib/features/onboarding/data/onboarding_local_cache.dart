@@ -18,9 +18,12 @@ import '../state/onboarding_flow_controller.dart';
 ///  * it only ever answers "which step was the person on", purely so a
 ///    relaunch mid-funnel doesn't dump them back at Step 1 — it never
 ///    invents or overrides backend state,
-///  * nothing sensitive is stored: a household name, a budget number and a
-///    calorie goal, all of which the person is about to send to the
-///    backend anyway.
+///  * nothing sensitive is stored: a household name, a budget number and
+///    the in-progress body-profile/dietary/goal answers, all of which the
+///    person is about to send to the backend anyway via their own
+///    dedicated endpoint (see `OnboardingFlowController`). The nutrition
+///    baseline preview/confirmation are deliberately NOT cached here — see
+///    `OnboardingDraft.toJson`'s doc comment.
 ///
 /// Storage is synchronous (`SharedPreferences`, pre-warmed in `main()` via
 /// [sharedPreferencesProvider]) so [OnboardingFlowController.build] can stay

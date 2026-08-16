@@ -153,6 +153,27 @@ class ApiClient {
     return response ?? const <String, dynamic>{};
   }
 
+  /// PUT returning a JSON object.
+  ///
+  /// Added for the canonical, full-replace-upsert profile endpoints
+  /// (`PUT /users/me/body-profile`, `PUT /users/me/dietary-profile` — see
+  /// `savvy/domain/profile/router.py`). No caller needed this verb before
+  /// this client had no way to reach either endpoint.
+  Future<Map<String, dynamic>> putObject(
+    String path, {
+    Object? body,
+    Map<String, dynamic>? query,
+  }) async {
+    final response = await _request<Map<String, dynamic>>(
+      () => _dio.put<Map<String, dynamic>>(
+        path,
+        data: body,
+        queryParameters: query,
+      ),
+    );
+    return response ?? const <String, dynamic>{};
+  }
+
   /// DELETE.
   ///
   /// Added in SPEC-005: the shopping list has shipped a `DELETE` endpoint

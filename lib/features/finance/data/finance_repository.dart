@@ -55,6 +55,20 @@ class FinanceRepository {
     );
     return LedgerStatus.fromJson(json);
   }
+
+  /// Persists the workspace's canonical monthly food budget
+  /// (`Workspace.monthly_budget` — see `savvy/domain/finance/router.py`).
+  ///
+  /// This is the budget onboarding completion checks for. Previously the
+  /// onboarding setup step only ever held this value in local draft state
+  /// and bundled it into a payload the completion endpoint ignores — this
+  /// is the real, dedicated persistence call.
+  Future<void> updateBudget(String workspaceId, double monthlyBudget) async {
+    await _client.patchObject(
+      '/finance/$workspaceId/budget',
+      body: {'monthly_budget': monthlyBudget},
+    );
+  }
 }
 
 final financeRepositoryProvider = Provider<FinanceRepository>(

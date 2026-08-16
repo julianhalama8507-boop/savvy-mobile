@@ -1,0 +1,118 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/network/api_client.dart';
+import '../models/onboarding_models.dart';
+
+/// Repository for the three personal, per-user canonical records that
+/// `POST /onboarding/{workspace_id}/complete` requires to already exist
+/// (see `savvy/domain/onboarding/router.py::complete_onboarding`):
+///
+///  * `PUT  /users/me/body-profile`                  (full-replace upsert)
+///  * `PUT  /users/me/dietary-profile`                (full-replace upsert)
+///  * `POST /users/me/nutrition-baseline/calculate`   (preview — never persists)
+///  * `POST /users/me/nutrition-baseline/confirm`     (persists the confirmed baseline)
+///
+/// All four are personal/user-scoped — identity comes from the Bearer
+/// token, there is no `workspace_id` in any of these paths (see
+/// `savvy/domain/profile/router.py` and `savvy/domain/nutrition/router.py`
+/// module docstrings for the ownership rationale).
+///
+/// Kept together in one onboarding-scoped repository, rather than split
+/// into separate "profile"/"nutrition" feature modules, because today
+/// they are only ever written from inside the onboarding funnel — no
+/// Settings screen edits them yet. A future SPEC that adds one can promote
+/// this into its own feature folder at that point without touching this
+/// funnel's call sites (same reasoning `finance_repository.dart` already
+/// documents for its own endpoints).
+class OnboardingPrerequisitesRepository {
+  const OnboardingPrerequisitesRepository(this._client);
+
+  final ApiClient _client;
+
+  /// `PUT /users/me/body-profile`. Full replace — every field is required,
+  /// matching `BodyProfileIn` on the backend exactly.
+  Future<void> saveBodyProfile({
+    required int age,
+    required double heightCm,
+    required double weightKg,
+    required ActivityLevel activityLevel,
+  }) async {
+    await _client.putObject(
+      '/users/me/body-profile',
+      body: {
+        'age': age,
+        'height_cm': heightCm,
+        'weight_kg': weightKg,
+        'activity_level': activityLevel.apiValue,
+      },
+    );
+  }
+
+  /// `PUT /users/me/dietary-profile`. `restrictions` is not yet collected
+  /// by onboarding UI (SPEC-011C scope: only the fields onboarding
+  /// completion actually requires) — sent as an empty list, which the
+  /// backend's `DietaryProfileIn` accepts (`default_factory=list`).
+  Future<void> saveDietaryProfile(DietaryPreference preference) async {
+    await _client.putObject(
+      '/users/me/dietary-profile',
+      body: {
+        'dietary_preference': preference.apiValue,
+        'restrictions': <String>[],
+      },
+    );
+  }
+
+  /// `POST /users/me/nutrition-baseline/calculate`. Reads age/height/
+  /// weight/activity from the already-saved body profile server-side —
+  /// this call sends only the goal, never re-sends body-profile fields
+  /// (there is no client-side calorie/macro formula here at all; the
+  /// backend's `calculate_baseline` is the only source of these numbers).
+  Future<NutritionBaselinePreview> calculateBaseline({
+    required GoalType goalType,
+    double? weightChangeRateKgPerWeek,
+  }) async {
+    final json = await _client.postObject(
+      '/users/me/nutrition-baseline/calculate',
+      body: {
+        'goal_type': goalType.apiValue,
+        if (weightChangeRateKgPerWeek != null)
+          'weight_change_rate_kg_per_week': weightChangeRateKgPerWeek,
+      },
+    );
+    return NutritionBaselinePreview.fromJson(json);
+  }
+
+  /// `POST /users/me/nutrition-baseline/confirm`. Persists exactly the
+  /// figures the user was shown and explicitly confirmed — never called
+  /// automatically, and never called with values the preview step didn't
+  /// actually display.
+  Future<ConfirmedBaseline> confirmBaseline({
+    required NutritionBaselinePreview preview,
+    required GoalType goalType,
+    double? weightChangeRateKgPerWeek,
+  }) async {
+    final json = await _client.postObject(
+      '/users/me/nutrition-baseline/confirm',
+      body: {
+        'daily_calories': preview.dailyCalories,
+        'protein_g': preview.proteinG,
+        'carbs_g': preview.carbsG,
+        'fat_g': preview.fatG,
+        'goal_type': goalType.apiValue,
+        if (weightChangeRateKgPerWeek != null)
+          'weight_change_rate_kg_per_week': weightChangeRateKgPerWeek,
+      },
+    );
+    return ConfirmedBaseline(
+      dailyCalories: (json['daily_calories'] as num).toInt(),
+      proteinG: (json['protein_g'] as num).toInt(),
+      carbsG: (json['carbs_g'] as num).toInt(),
+      fatG: (json['fat_g'] as num).toInt(),
+    );
+  }
+}
+
+final onboardingPrerequisitesRepositoryProvider =
+    Provider<OnboardingPrerequisitesRepository>(
+  (ref) => OnboardingPrerequisitesRepository(ref.watch(apiClientProvider)),
+);

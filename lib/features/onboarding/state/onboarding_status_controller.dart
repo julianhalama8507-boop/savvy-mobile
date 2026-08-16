@@ -38,14 +38,20 @@ class OnboardingStatusController extends AsyncNotifier<bool> {
     });
   }
 
-  /// Submits the compiled [OnboardingDraft] and, on success, flips the gate
-  /// so [AppGate] swaps to the dashboard with the Magic Transition.
-  /// Rethrows [ApiException] on failure so the last onboarding step can show
-  /// an inline error instead of silently losing the user's answers.
-  Future<void> complete(OnboardingDraft draft) async {
-    final status = await ref
-        .read(onboardingRepositoryProvider)
-        .completeOnboarding(ref.read(activeWorkspaceIdProvider), draft);
+  /// Calls the bodyless completion endpoint and, on success, flips the
+  /// gate so [AppGate] swaps to the dashboard with the Magic Transition.
+  ///
+  /// SPEC-011C: no draft is sent — every canonical record it used to bundle
+  /// (body profile, dietary profile, confirmed nutrition baseline, budget)
+  /// is by this point already persisted via its own dedicated endpoint
+  /// (see `OnboardingFlowController._persistCurrentStepIfNeeded` and
+  /// `.confirmBaseline`). The backend verifies those records exist and
+  /// 422s with a precise `missing_steps` list otherwise — this rethrows
+  /// [ApiException] on failure so the Ready step can show that inline
+  /// instead of silently losing the user's progress or pretending success.
+  Future<void> complete(String workspaceId) async {
+    final status =
+        await ref.read(onboardingRepositoryProvider).completeOnboarding(workspaceId);
     state = AsyncData(status.hasCompletedOnboarding);
   }
 
