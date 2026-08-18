@@ -5,20 +5,32 @@ import '../models/finance_models.dart';
 
 /// Repository for the Finance domain.
 ///
-/// Endpoints (`savvy/api/v1/routers/finance.py`, `routers/ledger.py`):
+/// Endpoints (current, active backend — `savvy/domain/finance/router.py`,
+/// `savvy/domain/ledger_router.py`):
 ///  * `GET  /finance/{workspace_id}/status`
 ///  * `GET  /finance/{workspace_id}/efficiency-chart`
 ///  * `GET  /ledger/{workspace_id}`            (balances + settlements)
-///  * `POST /ledger/{workspace_id}/settle`     `{from, to, amount}`
+///  * `POST /ledger/{workspace_id}/settle`     `{from_member_id, to_member_id}`
 ///
-/// SPEC-005 fix: the WG ledger used to be requested from
-/// `/finance/{ws}/ledger` and settled via `/finance/{ws}/ledger/{id}/settle`.
-/// Neither route has ever existed. Both calls caught the 404 and treated it
-/// as "Household Tier not shipped yet", so the card stayed empty forever and
-/// settling was purely cosmetic. The real ledger router was additionally
-/// mounted at `/api/v1/ledger/ledger/{ws}` because of a double prefix in
-/// `main.py` — fixed there. The 404 fallbacks are gone: a missing endpoint
-/// must be loud.
+/// SPEC-011D fix: neither `efficiency-chart` nor `/ledger/{ws}` existed in
+/// the active FastAPI app — this repository's contract had drifted onto a
+/// legacy `/api/v1` design that was never mounted by the served
+/// application (`savvy.main:app`). Both routes now exist in the current
+/// architecture; the 404s are gone.
+///
+/// `settle` sends no `amount`. The backend derives the exact amount to
+/// settle from the currently open obligation itself (see
+/// `savvy/domain/ledger_router.py`'s "Settlement integrity" section) — the
+/// client only identifies *which* pair to settle. The backend's request
+/// schema also rejects any unknown field outright (`extra="forbid"`), so
+/// this repository must never add fields beyond
+/// `from_member_id`/`to_member_id` here without a matching backend change.
+///
+/// Note: `fetchLedger` returns the FULL workspace-wide ledger (may include
+/// settlements between two other members) — filtering that down to what's
+/// relevant to the current user for the personal Finance card is done in
+/// `FinanceOverview.myOpenSettlements`, not here; this repository stays a
+/// faithful mirror of the backend response.
 class FinanceRepository {
   const FinanceRepository(this._client);
 
@@ -35,22 +47,29 @@ class FinanceRepository {
     return Efficiency.fromJson(json);
   }
 
-  /// Fetches balances and the derived "who pays whom" settlements.
+  /// Fetches balances and the derived "who pays whom" settlements for the
+  /// WHOLE workspace.
   Future<LedgerStatus> fetchLedger(String workspaceId) async {
     final json = await _client.getObject('/ledger/$workspaceId');
     return LedgerStatus.fromJson(json);
   }
 
-  /// Books a settlement payment between two roommates.
+  /// Books a settlement payment between two household members. The amount
+  /// is never sent — the backend derives and applies exactly the real,
+  /// currently-open amount for this (from, to) pair, so this call can
+  /// neither over-settle nor settle a pair with no open obligation. The
+  /// backend also enforces that the caller must be one of the two named
+  /// participants (debtor or creditor) — an unrelated workspace member's
+  /// call is rejected with 403 server-side, regardless of what the UI
+  /// happens to show.
   ///
   /// Returns the refreshed ledger, so the caller does not need a second GET.
   Future<LedgerStatus> settle(String workspaceId, LedgerEntry entry) async {
     final json = await _client.postObject(
       '/ledger/$workspaceId/settle',
       body: {
-        'from_roommate_id': entry.fromRoommateId,
-        'to_roommate_id': entry.toRoommateId,
-        'amount': entry.amount,
+        'from_member_id': entry.fromMemberId,
+        'to_member_id': entry.toMemberId,
       },
     );
     return LedgerStatus.fromJson(json);

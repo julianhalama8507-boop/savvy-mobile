@@ -15,26 +15,61 @@ import '../models/finance_models.dart';
 ///
 /// Every entry keeps the prominent "✓ Als bezahlt markieren" action; with
 /// no open balances the settled state is shown — never dummy data.
+///
+/// **Identity correction.** This card used to decide "is this me?" by
+/// lower-casing [LedgerEntry.debtor]/[LedgerEntry.creditor] and comparing
+/// against the literal string `'du'`. The backend has never sent that
+/// string — `from_name`/`to_name` are always real display names — so that
+/// comparison was always false. Identity is now determined by comparing
+/// [LedgerEntry.fromMemberId]/[LedgerEntry.toMemberId] against
+/// [currentMemberId] (a stable UUID from `LedgerStatus.currentMemberId`).
+/// Display names remain presentation-only.
+///
+/// **Participant-filtering correction.** `GET /ledger/{workspace_id}`
+/// legitimately returns the FULL workspace-wide ledger, which may include
+/// settlements between two OTHER members (e.g. "Alex owes Mia" while
+/// Julian is logged in). This card must therefore be given only
+/// **pre-filtered, participant-relevant** entries — i.e.
+/// `overview.myOpenSettlements`, never `overview.openLedger` directly (see
+/// `finance_screen.dart` and `FinanceOverview.myOpenSettlements`). This
+/// widget does not re-filter internally: the single source of truth for
+/// "is this entry mine?" lives in the model layer
+/// (`LedgerEntry.isRelevantTo`), so the net-balance math here
+/// (`netBalanceFor`) and the personal-card membership decision can never
+/// silently disagree. Given correctly filtered input, every entry here is
+/// guaranteed to have the current member as either debtor or creditor —
+/// never neither — so [_LedgerRow]'s binary `iOwe` check is safe.
+///
+/// Note: the backend also enforces server-side that only the debtor or
+/// creditor of an obligation may settle it (403 otherwise) — this card
+/// only ever renders a settle button for entries the current user is
+/// already a participant in, but that's a UX nicety, not the security
+/// boundary; the boundary lives in `savvy/domain/ledger_router.py`.
 class WgLedgerCard extends StatelessWidget {
   const WgLedgerCard({
     super.key,
     required this.openEntries,
+    required this.currentMemberId,
     required this.onSettle,
   });
 
+  /// Must already be filtered to entries relevant to [currentMemberId] —
+  /// pass `overview.myOpenSettlements`, not `overview.openLedger`.
   final List<LedgerEntry> openEntries;
+
+  /// The acting user's own member id (a UUID string) — the sole basis for
+  /// "is this me?" throughout this card. Never derived from display text.
+  final String currentMemberId;
+
   final ValueChanged<LedgerEntry> onSettle;
 
-  /// Net balance from the user's ("du") perspective:
-  /// positive → others owe the user, negative → the user owes.
-  double get _netBalance {
-    var net = 0.0;
-    for (final entry in openEntries) {
-      if (entry.creditor.toLowerCase() == 'du') net += entry.amount;
-      if (entry.debtor.toLowerCase() == 'du') net -= entry.amount;
-    }
-    return net;
-  }
+  /// Net balance from the user's perspective. Uses the shared
+  /// [netBalanceFor] helper (also directly unit-tested) so this widget and
+  /// its tests can never drift apart on the definition of "my balance".
+  /// Entries that don't involve [currentMemberId] contribute exactly zero
+  /// — defense in depth even though [openEntries] is expected to already
+  /// be pre-filtered.
+  double get _netBalance => netBalanceFor(currentMemberId, openEntries);
 
   @override
   Widget build(BuildContext context) {
@@ -83,6 +118,7 @@ class WgLedgerCard extends StatelessWidget {
             for (final entry in openEntries) ...[
               _LedgerRow(
                 entry: entry,
+                currentMemberId: currentMemberId,
                 mood: mood,
                 onSettle: () => onSettle(entry),
               ),
@@ -210,11 +246,13 @@ class _LedgerHeadline extends StatelessWidget {
 class _LedgerRow extends StatelessWidget {
   const _LedgerRow({
     required this.entry,
+    required this.currentMemberId,
     required this.mood,
     required this.onSettle,
   });
 
   final LedgerEntry entry;
+  final String currentMemberId;
   final _LedgerMood mood;
   final VoidCallback onSettle;
 
@@ -222,7 +260,12 @@ class _LedgerRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final amount = _euro(entry.amount);
-    final iOwe = entry.debtor.toLowerCase() == 'du';
+    // Identity by ID, never by matching display text against the literal
+    // word "du". `entry` is expected to already be relevant to
+    // `currentMemberId` (see WgLedgerCard doc), so this binary check is
+    // safe: the current member is guaranteed to be debtor XOR creditor,
+    // never neither.
+    final iOwe = entry.debtorIsMe(currentMemberId);
     final counterpart = iOwe ? entry.creditor : entry.debtor;
     final sentence = iOwe
         ? 'Du schuldest ${entry.creditor} $amount'

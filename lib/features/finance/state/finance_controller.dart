@@ -7,6 +7,13 @@ import '../models/finance_models.dart';
 
 /// Loads the full finance overview (status + efficiency chart + WG ledger)
 /// in parallel and owns the "Als bezahlt markieren" ledger mutation.
+///
+/// This controller deliberately keeps [FinanceOverview.ledgerStatus] as the
+/// FULL, unfiltered workspace ledger — it is not this controller's job to
+/// decide what's "relevant to me"; that's `FinanceOverview.myOpenSettlements`,
+/// a pure derived getter recomputed from the current state on every read
+/// (including right after the optimistic update below), so it can never go
+/// stale independently of `ledgerStatus`.
 class FinanceController extends AutoDisposeAsyncNotifier<FinanceOverview> {
   @override
   Future<FinanceOverview> build() async {
@@ -32,16 +39,24 @@ class FinanceController extends AutoDisposeAsyncNotifier<FinanceOverview> {
   ///
   /// The optimistic flip stays (the row greys out immediately), but it is no
   /// longer the only thing that happens: `POST /ledger/{ws}/settle` records
-  /// the payment and rebalances both members. On failure the change is
-  /// rolled back by the refresh in `finally` and the error propagates to the
-  /// caller's snackbar.
+  /// the payment and rebalances both members. On failure (including the
+  /// backend's participant-level 403, or a 422 for a malformed/stale
+  /// request) the change is rolled back by the refresh in `finally` and the
+  /// error propagates to the caller's snackbar.
+  ///
+  /// `entry` here only ever comes from `WgLedgerCard`, which only ever
+  /// renders entries from `overview.myOpenSettlements` — so by the time
+  /// this is called, `entry` is already known to involve the current
+  /// member. This method still updates the full `ledgerStatus.entries`
+  /// list (not a filtered copy), because `myOpenSettlements` is a derived
+  /// getter that recomputes correctly regardless.
   Future<void> settle(LedgerEntry entry) async {
     final previous = state.valueOrNull;
     if (previous != null) {
       state = AsyncData(
         previous.copyWith(
           ledgerStatus: LedgerStatus(
-            currentRoommateId: previous.ledgerStatus.currentRoommateId,
+            currentMemberId: previous.ledgerStatus.currentMemberId,
             entries: [
               for (final e in previous.ledger)
                 e.id == entry.id ? e.copyWith(settled: true) : e,

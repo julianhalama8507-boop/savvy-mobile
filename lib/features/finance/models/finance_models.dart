@@ -4,7 +4,6 @@
 library;
 
 double _asDouble(dynamic v) => v == null ? 0 : (v as num).toDouble();
-int _asInt(dynamic v) => v == null ? 0 : (v as num).toInt();
 
 /// Mirrors `FinanceStatusOut`.
 class FinanceStatus {
@@ -67,19 +66,37 @@ class SpendingDay {
 }
 
 /// Mirrors `EfficiencyOut` — consumed vs. wasted value + 7-day series.
+///
+/// **SPEC-011D CTO correction.** The backend has no waste-tracking domain
+/// at all (see the Pydantic `EfficiencyOut` docstring) — `wastedEur` is
+/// always `0` and `efficiencyPct` is therefore always a derived `1.0`,
+/// which is NOT a real measured "100% efficient" score, just an artifact
+/// of dividing by a number that's always zero. [wasteTrackingAvailable]
+/// is the new, honest signal: UI code must check it before presenting
+/// [efficiencyPct] as a real metric — see `WasteEfficiencyMeter`, which
+/// now shows a neutral "not tracked" state instead of a colored ring when
+/// this is `false`.
 class Efficiency {
   const Efficiency({
     required this.consumedEur,
     required this.wastedEur,
     required this.efficiencyPct,
+    required this.wasteTrackingAvailable,
     required this.spendingLast7Days,
   });
 
   final double consumedEur;
   final double wastedEur;
 
-  /// 0..1 fraction (backend rounds to 4 decimals).
+  /// 0..1 fraction (backend rounds to 4 decimals). Only meaningful when
+  /// [wasteTrackingAvailable] is `true` — see class doc.
   final double efficiencyPct;
+
+  /// `false` today (no waste-tracking domain exists in the backend). UI
+  /// must not present [efficiencyPct] as a real measured percentage while
+  /// this is `false`.
+  final bool wasteTrackingAvailable;
+
   final List<SpendingDay> spendingLast7Days;
 
   /// Budget-relevant spend booked today (Verbrauchtes Tagesbudget).
@@ -99,6 +116,10 @@ class Efficiency {
         consumedEur: _asDouble(json['consumed_eur']),
         wastedEur: _asDouble(json['wasted_eur']),
         efficiencyPct: _asDouble(json['efficiency_pct']),
+        // Older/mismatched backends that don't send this new additive
+        // field default to `false` — the safe, truthful default (never
+        // presented as a real metric) rather than assuming `true`.
+        wasteTrackingAvailable: json['waste_tracking_available'] as bool? ?? false,
         spendingLast7Days:
             (json['spending_last_7_days'] as List<dynamic>? ?? const [])
                 .map((d) => SpendingDay.fromJson(d as Map<String, dynamic>))
@@ -109,6 +130,7 @@ class Efficiency {
         'consumed_eur': consumedEur,
         'wasted_eur': wastedEur,
         'efficiency_pct': efficiencyPct,
+        'waste_tracking_available': wasteTrackingAvailable,
         'spending_last_7_days':
             spendingLast7Days.map((d) => d.toJson()).toList(),
       };
@@ -116,17 +138,37 @@ class Efficiency {
 
 /// One open balance of the WG shared ledger.
 ///
-/// **SPEC-005 correction.** This class used to describe a hypothetical
-/// `GET /finance/{ws}/ledger` endpoint that was never implemented — the
-/// repository swallowed the resulting 404 and returned an empty list, so
-/// the WG card was permanently blank and "als bezahlt markieren" only ever
-/// changed local state.
+/// **SPEC-011D correction.** This used to mirror a hypothetical legacy
+/// `Roommate`/`LedgerTransaction` backend with integer roommate ids. That
+/// domain was never part of the current Alembic-managed schema (it lived
+/// in a since-abandoned, pre-Stage-1 model module) — the actually-active
+/// backend represents household members as `WorkspaceMember` rows with
+/// **UUID string ids** (the same ids `HouseholdMemberOut.id` already
+/// uses). `fromMemberId`/`toMemberId` are typed `String` to match.
 ///
-/// The real data lives at `GET /ledger/{ws}`, which returns per-member
-/// balances plus a derived `settlements` array ("who pays whom how much" —
-/// see `savvy/domain/ledger.compute_settlements`). Each settlement maps to
-/// one [LedgerEntry]; the field names are kept so `WgLedgerCard` and the
-/// Finance screen continue to work unchanged.
+/// The data lives at `GET /ledger/{ws}`, which returns the FULL
+/// workspace-wide balances plus a derived `settlements` array ("who pays
+/// whom how much" — see `savvy/domain/ledger_router.py::_compute_settlements`).
+/// Each settlement maps to one [LedgerEntry].
+///
+/// **Identity correction:** identity is carried on this class as
+/// [fromMemberId]/[toMemberId] — real, stable UUIDs — specifically so UI
+/// code (`WgLedgerCard`) can determine "is this me?" by comparing IDs
+/// against `LedgerStatus.currentMemberId`, never by matching [debtor]/
+/// [creditor] display-name text against the literal word "du". The
+/// backend returns real display names in those two fields, never the
+/// literal string "du" — comparing against it was always false.
+///
+/// **Participant-filtering correction.** The workspace-wide ledger
+/// response may legitimately contain settlements that involve neither
+/// party being the current user (e.g. "Alex owes Mia" while Julian is
+/// logged in) — that's valid backend behavior (a household owner may need
+/// the whole picture). [debtorIsMe]/[creditorIsMe] are provided so callers
+/// can determine relevance explicitly; see
+/// `FinanceOverview.myOpenSettlements`, which is the single place that
+/// decides which entries belong on the *personal* Finance card — never
+/// infer "is this mine?" from a binary `!debtorIsMe` check, since that
+/// silently misclassifies a third-party entry as "owed to me".
 class LedgerEntry {
   const LedgerEntry({
     required this.id,
@@ -135,27 +177,44 @@ class LedgerEntry {
     required this.amount,
     required this.memo,
     required this.settled,
-    required this.fromRoommateId,
-    required this.toRoommateId,
+    required this.fromMemberId,
+    required this.toMemberId,
   });
 
   /// Synthetic, stable within one response — settlements are derived, not
   /// stored, so there is no server-side row id to use.
-  final int id;
+  final String id;
 
-  /// Who owes.
+  /// Who owes — a real display name, never the literal string "du".
   final String debtor;
 
-  /// Who gets paid.
+  /// Who gets paid — a real display name, never the literal string "du".
   final String creditor;
 
   final double amount;
   final String memo;
   final bool settled;
 
-  /// Roommate ids — what `POST /ledger/{ws}/settle` actually books against.
-  final int fromRoommateId;
-  final int toRoommateId;
+  /// Member ids (UUID strings) — what `POST /ledger/{ws}/settle` actually
+  /// books against, and what identity checks must compare, never display
+  /// names.
+  final String fromMemberId;
+  final String toMemberId;
+
+  /// True if the current user is the one who owes on this entry. Compares
+  /// IDs, never display text.
+  bool debtorIsMe(String currentMemberId) => fromMemberId == currentMemberId;
+
+  /// True if the current user is the one owed on this entry.
+  bool creditorIsMe(String currentMemberId) => toMemberId == currentMemberId;
+
+  /// True only when the current user is a participant of this entry at
+  /// all (either side) — i.e. this entry belongs on the personal Finance
+  /// card. An entry between two OTHER members is not relevant, even
+  /// though it may legitimately appear in the workspace-wide ledger
+  /// response.
+  bool isRelevantTo(String currentMemberId) =>
+      debtorIsMe(currentMemberId) || creditorIsMe(currentMemberId);
 
   LedgerEntry copyWith({bool? settled}) => LedgerEntry(
         id: id,
@@ -164,20 +223,20 @@ class LedgerEntry {
         amount: amount,
         memo: memo,
         settled: settled ?? this.settled,
-        fromRoommateId: fromRoommateId,
-        toRoommateId: toRoommateId,
+        fromMemberId: fromMemberId,
+        toMemberId: toMemberId,
       );
 
   /// Builds an entry from one element of `LedgerStatusOut.settlements`.
   factory LedgerEntry.fromSettlement(Map<String, dynamic> json) {
-    final from = _asInt(json['from_roommate_id']);
-    final to = _asInt(json['to_roommate_id']);
+    final from = json['from_member_id'] as String? ?? '';
+    final to = json['to_member_id'] as String? ?? '';
     final debtor = json['from_name'] as String? ?? '';
     final creditor = json['to_name'] as String? ?? '';
     return LedgerEntry(
       // Deterministic id from the pair, so a rebuild does not reshuffle
       // widget keys while the list is on screen.
-      id: from * 100000 + to,
+      id: '$from:$to',
       debtor: debtor,
       creditor: creditor,
       amount: _asDouble(json['amount']),
@@ -186,8 +245,8 @@ class LedgerEntry {
       // disappears from the next response instead of turning into a
       // greyed-out row.
       settled: false,
-      fromRoommateId: from,
-      toRoommateId: to,
+      fromMemberId: from,
+      toMemberId: to,
     );
   }
 
@@ -198,30 +257,50 @@ class LedgerEntry {
         'amount': amount,
         'memo': memo,
         'settled': settled,
-        'from_roommate_id': fromRoommateId,
-        'to_roommate_id': toRoommateId,
+        'from_member_id': fromMemberId,
+        'to_member_id': toMemberId,
       };
 }
 
-/// Mirrors `LedgerStatusOut` — per-member balances plus derived settlements.
+/// Mirrors `LedgerStatusOut` — per-member balances plus derived settlements
+/// for the WHOLE workspace (may include entries not involving the current
+/// user — see [LedgerEntry] doc).
 class LedgerStatus {
   const LedgerStatus({
-    required this.currentRoommateId,
+    required this.currentMemberId,
     required this.entries,
   });
 
-  /// The roommate row representing the acting user, used to tell "du
-  /// schuldest" from "du bekommst".
-  final int currentRoommateId;
+  /// The member row representing the acting user (a real UUID string) —
+  /// the one and only correct way to tell "du schuldest" from "du
+  /// bekommst". Never derive identity from display-name text.
+  final String currentMemberId;
 
   final List<LedgerEntry> entries;
 
   factory LedgerStatus.fromJson(Map<String, dynamic> json) => LedgerStatus(
-        currentRoommateId: _asInt(json['current_roommate_id']),
+        currentMemberId: json['current_member_id'] as String? ?? '',
         entries: (json['settlements'] as List<dynamic>? ?? const [])
             .map((s) => LedgerEntry.fromSettlement(s as Map<String, dynamic>))
             .toList(),
       );
+}
+
+/// Net personal balance across a set of ledger entries, from the
+/// perspective of [currentMemberId]: positive when others owe the current
+/// member more than the current member owes others, negative the other
+/// way. An entry that involves neither the current member as debtor nor
+/// as creditor contributes exactly `0` — this is the single, tested
+/// definition of "personal net balance" shared by [FinanceOverview] and
+/// `WgLedgerCard`, so both agree by construction rather than by two
+/// independently-written loops.
+double netBalanceFor(String currentMemberId, List<LedgerEntry> entries) {
+  var net = 0.0;
+  for (final entry in entries) {
+    if (entry.creditorIsMe(currentMemberId)) net += entry.amount;
+    if (entry.debtorIsMe(currentMemberId)) net -= entry.amount;
+  }
+  return net;
 }
 
 /// Combined view state for the Finance screen (SPEC-003, Deliverable 3).
@@ -236,10 +315,25 @@ class FinanceOverview {
   final Efficiency efficiency;
   final LedgerStatus ledgerStatus;
 
+  /// The full workspace-wide open ledger — may contain settlements between
+  /// two OTHER members. Kept available (not destroyed) for any future
+  /// household-wide ledger view; the personal Finance card must use
+  /// [myOpenSettlements] instead, never this directly.
   List<LedgerEntry> get ledger => ledgerStatus.entries;
 
   List<LedgerEntry> get openLedger =>
       ledger.where((e) => !e.settled).toList(growable: false);
+
+  /// Open settlements that actually involve the current member — the ONLY
+  /// entries safe to render on the personal Finance card (row text, net
+  /// balance, and the "Als bezahlt markieren" action all derive from this,
+  /// never from [openLedger] directly). A settlement between two other
+  /// members (e.g. "Alex owes Mia" while the current user is Julian) is a
+  /// legitimate part of the workspace-wide ledger but must never be
+  /// misrepresented as belonging to the current user.
+  List<LedgerEntry> get myOpenSettlements => openLedger
+      .where((e) => e.isRelevantTo(ledgerStatus.currentMemberId))
+      .toList(growable: false);
 
   FinanceOverview copyWith({LedgerStatus? ledgerStatus}) => FinanceOverview(
         status: status,

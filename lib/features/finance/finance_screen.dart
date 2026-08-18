@@ -118,7 +118,8 @@ class FinanceScreen extends ConsumerWidget {
                 _BudgetHero(status: overview.status),
                 const SizedBox(height: Spacing.md),
                 WgLedgerCard(
-                  openEntries: overview.openLedger,
+                  openEntries: overview.myOpenSettlements,
+                  currentMemberId: overview.ledgerStatus.currentMemberId,
                   onSettle: (entry) => _settle(context, ref, entry),
                 ),
                 const SizedBox(height: Spacing.md),
