@@ -6,16 +6,27 @@ import '../models/inventory_models.dart';
 
 /// Repository for the Kitchen / Inventory domain.
 ///
-/// Endpoints (`savvy/api/v1/routers/inventory.py`, `routers/ai.py`):
+/// Endpoints (`savvy/domain/inventory/router.py`, `routers/ai.py`):
 ///  * `GET    /inventory/{ws}`                  (soonest expiry first)
 ///  * `GET    /inventory/{ws}?owner=<id|household>`  (ownership filter)
 ///  * `GET    /inventory/{ws}/expiry-radar`     (critical items)
 ///  * `POST   /inventory/{ws}`                  (create)
 ///  * `PATCH  /inventory/{ws}/{id}`             (edit — SPEC-005 Goal 4)
-///  * `DELETE /inventory/{ws}/{id}`             (remove without booking waste)
+///  * `DELETE /inventory/{ws}/{id}`             (remove; no side effects)
 ///  * `POST   /inventory/{ws}/{id}/consume`     body: `{amount}`
-///  * `POST   /inventory/{ws}/{id}/discard`     body: `{as_waste}`
+///  * `POST   /inventory/{ws}/{id}/discard`     body: `{as_waste}` (backend
+///    also accepts an optional `amount` for a partial discard; this client
+///    does not currently send one — see [discard] below)
 ///  * `POST   /ai/{ws}/chat`                    (Kitchen Audit input)
+///
+/// Note on side effects: neither `consume` nor `discard` currently writes
+/// to any Finance/budget or waste-history table on the backend — no such
+/// canonical table exists yet in the active schema. Both only mutate the
+/// item's persisted quantity (and delete the row once it reaches exactly
+/// zero). `discard`'s `loss_eur` in the response is a real-time value
+/// computed from the amount actually removed × its price, not a persisted
+/// record. See `savvy/domain/inventory/service.py`'s module docstring on
+/// the backend for the full rationale.
 class InventoryRepository {
   const InventoryRepository(this._client);
 
@@ -45,9 +56,13 @@ class InventoryRepository {
         .toList();
   }
 
-  /// Consumes [amount] of an item — the moment the backend debits the budget
-  /// (Asset-vs-Consumption engine). Returns the item snapshot with the
-  /// updated residual amount.
+  /// Consumes [amount] of an item, reducing its persisted quantity by
+  /// exactly that much (the item is removed once its quantity reaches
+  /// zero). Returns the item snapshot with the updated residual amount.
+  ///
+  /// This does not currently debit any budget or write to any Finance
+  /// table — no canonical table for that exists in the active backend
+  /// schema yet. It is a pure inventory-quantity mutation.
   Future<InventoryItem> consume(
       String workspaceId, int itemId, double amount) async {
     final json = await _client.postObject(
@@ -57,8 +72,16 @@ class InventoryRepository {
     return InventoryItem.fromJson(json);
   }
 
-  /// Discards an item. With [asWaste] the residual value is synchronously
-  /// logged as a loss in the Finance waste engine (Principle 3).
+  /// Discards an item's entire remaining quantity, removing the row.
+  /// With [asWaste] true, the response's `loss_eur` is a real-time value —
+  /// the discarded amount × its price — computed at the moment of removal.
+  ///
+  /// This is NOT written to any Finance/waste-history table: no such
+  /// canonical table exists in the active backend schema yet, so
+  /// `loss_eur` is informational only and is not persisted anywhere the
+  /// Finance screen reads from. (The backend also supports an optional
+  /// partial `amount` on this endpoint; this method always discards the
+  /// full remaining quantity, matching current Kitchen UX.)
   Future<DiscardResult> discard(String workspaceId, int itemId,
       {bool asWaste = true}) async {
     final json = await _client.postObject(
@@ -122,10 +145,12 @@ class InventoryRepository {
     return InventoryItem.fromJson(json);
   }
 
-  /// Removes an item **without** booking waste.
+  /// Removes an item outright, with no `loss_eur` figure returned.
   ///
-  /// Deliberately distinct from [discard]: correcting a typo must not show
-  /// up in the waste statistics or debit the budget.
+  /// Deliberately distinct from [discard]: this is for correcting a typo
+  /// or a mistaken entry, not a real-world "used up" or "thrown away"
+  /// event — semantically different even though neither currently writes
+  /// to a Finance/waste table on the backend.
   Future<void> deleteItem(String workspaceId, int itemId) =>
       _client.delete('/inventory/$workspaceId/$itemId');
 
