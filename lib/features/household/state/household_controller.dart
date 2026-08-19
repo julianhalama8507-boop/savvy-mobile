@@ -38,14 +38,14 @@ class HouseholdController extends AsyncNotifier<Household> {
     await refresh();
   }
 
-  Future<void> renameMember(int memberId, String name) async {
+  Future<void> renameMember(String memberId, String name) async {
     await ref
         .read(householdRepositoryProvider)
         .updateMember(ref.read(activeWorkspaceIdProvider), memberId, name: name);
     await refresh();
   }
 
-  Future<void> setMemberActive(int memberId, bool isActive) async {
+  Future<void> setMemberActive(String memberId, bool isActive) async {
     await ref
         .read(householdRepositoryProvider)
         .updateMember(ref.read(activeWorkspaceIdProvider), memberId, isActive: isActive);

@@ -120,8 +120,9 @@ class HouseholdMember {
     required this.isMe,
   });
 
-  /// Roommate row id — the id the ledger settles against.
-  final int id;
+  /// `WorkspaceMember.id` — a UUID string, the id the ledger settles
+  /// against. Matches `LedgerEntry.fromMemberId`/`toMemberId`.
+  final String id;
 
   /// Linked account, or `null` for a flatmate without their own login yet.
   final int? userId;
@@ -137,7 +138,7 @@ class HouseholdMember {
 
   factory HouseholdMember.fromJson(Map<String, dynamic> json) =>
       HouseholdMember(
-        id: _asInt(json['id']),
+        id: json['id'] as String? ?? '',
         userId: json['user_id'] == null ? null : _asInt(json['user_id']),
         name: json['name'] as String? ?? '',
         isActive: json['is_active'] as bool? ?? true,
@@ -159,7 +160,10 @@ class Household {
   final String workspaceId;
   final HouseholdMode mode;
   final int currentUserId;
-  final int currentMemberId;
+
+  /// `WorkspaceMember.id` — a UUID string. Matches
+  /// `LedgerStatus.currentMemberId`.
+  final String currentMemberId;
   final List<HouseholdMember> members;
 
   bool get isShared => mode.isShared;
@@ -186,7 +190,7 @@ class Household {
         workspaceId: workspaceId,
         mode: HouseholdMode.single,
         currentUserId: userId,
-        currentMemberId: 0,
+        currentMemberId: '',
         members: const [],
       );
 
@@ -194,7 +198,7 @@ class Household {
         workspaceId: json['workspace_id'] as String? ?? '',
         mode: HouseholdMode.fromApi(json['mode'] as String?),
         currentUserId: _asInt(json['current_user_id']),
-        currentMemberId: _asInt(json['current_member_id']),
+        currentMemberId: json['current_member_id'] as String? ?? '',
         members: (json['members'] as List<dynamic>? ?? const [])
             .map((m) => HouseholdMember.fromJson(m as Map<String, dynamic>))
             .toList(),

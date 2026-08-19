@@ -55,7 +55,7 @@ class HouseholdRepository {
   /// backend with 422 — settle first. The message is surfaced verbatim.
   Future<HouseholdMember> updateMember(
     String workspaceId,
-    int memberId, {
+    String memberId, {
     String? name,
     bool? isActive,
   }) async {
