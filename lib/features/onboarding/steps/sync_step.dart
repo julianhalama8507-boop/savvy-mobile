@@ -11,14 +11,17 @@ import '../widgets/onboarding_step_scaffold.dart';
 /// one. This is the one sub-step SPEC-004 explicitly allows skipping
 /// ("Invite link generation (or skip)") — the funnel itself stays
 /// mandatory, only this one optional action inside it is skippable.
+/// Step 3 — "Sync": household invite links are not available yet (see
+/// `OnboardingRepository`'s class doc comment — no invite/redemption
+/// domain exists anywhere in the current app). This step therefore issues
+/// no network request at all; it honestly says so and lets the user move
+/// on, exactly like SPEC-004's "or skip" always allowed.
 class SyncStep extends ConsumerWidget {
   const SyncStep({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(onboardingFlowProvider);
-    final draft = state.draft;
-    final controller = ref.read(onboardingFlowProvider.notifier);
+    final draft = ref.watch(onboardingFlowProvider).draft;
     final theme = Theme.of(context);
 
     return OnboardingStepScaffold(
@@ -50,19 +53,34 @@ class SyncStep extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 20),
+        // SPEC-011F: honestly unavailable, not a button that promises an
+        // action nothing on the backend can fulfill. `draft.inviteGenerated`
+        // can never become true anymore (nothing sets it) — this branch is
+        // dead in practice but kept so an already-cached local draft from
+        // before this fix can't render a stale, now-meaningless link.
         if (draft.inviteGenerated && draft.inviteUrl != null && draft.inviteUrl!.isNotEmpty)
           _InviteLinkCard(url: draft.inviteUrl!)
         else
-          FilledButton.icon(
-            onPressed: state.isGeneratingInvite ? null : controller.generateInvite,
-            icon: state.isGeneratingInvite
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                  )
-                : const Icon(Icons.add_link_rounded),
-            label: Text(state.isGeneratingInvite ? 'Wird erstellt …' : 'Einladungslink erstellen'),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              color: AppColors.surface,
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.link_off_rounded, size: 20, color: AppColors.textMuted),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Einladungslinks sind noch nicht verfügbar.',
+                    style: theme.textTheme.bodyMedium?.copyWith(color: AppColors.textMuted),
+                  ),
+                ),
+              ],
+            ),
           ),
         const SizedBox(height: 12),
         Center(

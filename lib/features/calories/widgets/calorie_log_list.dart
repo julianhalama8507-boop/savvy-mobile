@@ -82,9 +82,11 @@ class _LogRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // SPEC-011F: the real Nutrition contract has no `grams` column — a
+    // logged entry's quantity-in-grams is never round-tripped from the
+    // backend, so it is never shown here either (never fabricated).
     final subtitleParts = <String>[
       '${entry.calories.toStringAsFixed(0)} kcal',
-      if (entry.grams != null) '${entry.grams!.toStringAsFixed(0)} g',
     ];
 
     return AnimatedOpacity(

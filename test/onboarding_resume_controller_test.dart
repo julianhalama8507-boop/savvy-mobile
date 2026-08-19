@@ -18,6 +18,11 @@ import 'support/fake_session_controller.dart';
 /// would fail to *compile* against the old signature, not just fail at
 /// runtime — exactly the kind of stale-interface breakage the CTO review
 /// flagged (finding 5).
+///
+/// SPEC-011F: `generateInviteLink` was removed from the real repository
+/// entirely (no invite/redemption domain exists anywhere in the app — see
+/// that class's doc comment), so this fake drops the matching
+/// `@override` for the same stale-interface-breakage reason.
 class FakeOnboardingRepository implements OnboardingRepository {
   int completeCallCount = 0;
   int resetCallCount = 0;
@@ -35,10 +40,6 @@ class FakeOnboardingRepository implements OnboardingRepository {
     }
     return const OnboardingStatus(hasCompletedOnboarding: true);
   }
-
-  @override
-  Future<String> generateInviteLink(String workspaceId) async =>
-      'https://savvy.app/join/test';
 
   @override
   Future<void> resetDevState(String workspaceId) async {

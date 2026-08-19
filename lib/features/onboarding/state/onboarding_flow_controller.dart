@@ -30,7 +30,6 @@ class OnboardingFlowState {
   const OnboardingFlowState({
     required this.step,
     required this.draft,
-    this.isGeneratingInvite = false,
     this.isAdvancing = false,
     this.isCalculatingBaseline = false,
     this.isConfirmingBaseline = false,
@@ -41,7 +40,6 @@ class OnboardingFlowState {
 
   final OnboardingStep step;
   final OnboardingDraft draft;
-  final bool isGeneratingInvite;
 
   /// True while `goNext()` is persisting the current step's canonical
   /// record (body profile / dietary profile / budget) to the backend.
@@ -122,7 +120,6 @@ class OnboardingFlowState {
   OnboardingFlowState copyWith({
     OnboardingStep? step,
     OnboardingDraft? draft,
-    bool? isGeneratingInvite,
     bool? isAdvancing,
     bool? isCalculatingBaseline,
     bool? isConfirmingBaseline,
@@ -135,7 +132,6 @@ class OnboardingFlowState {
     return OnboardingFlowState(
       step: step ?? this.step,
       draft: draft ?? this.draft,
-      isGeneratingInvite: isGeneratingInvite ?? this.isGeneratingInvite,
       isAdvancing: isAdvancing ?? this.isAdvancing,
       isCalculatingBaseline: isCalculatingBaseline ?? this.isCalculatingBaseline,
       isConfirmingBaseline: isConfirmingBaseline ?? this.isConfirmingBaseline,
@@ -359,26 +355,10 @@ class OnboardingFlowController extends AutoDisposeNotifier<OnboardingFlowState> 
   }
 
   // --- Step: Sync (invite) ----------------------------------------------------
-
-  Future<void> generateInvite() async {
-    state = state.copyWith(isGeneratingInvite: true);
-    try {
-      final url = await ref
-          .read(onboardingRepositoryProvider)
-          .generateInviteLink(_workspaceId);
-      state = state.copyWith(
-        isGeneratingInvite: false,
-        draft: state.draft.copyWith(inviteGenerated: true, inviteUrl: url),
-      );
-      _persistCache();
-    } catch (_) {
-      // Sync is explicitly optional ("or skip") — a failed invite must not
-      // block the funnel. See OnboardingRepository.generateInviteLink's
-      // doc comment: this endpoint does not currently exist on the
-      // backend, and that gap is reported separately, not papered over.
-      state = state.copyWith(isGeneratingInvite: false);
-    }
-  }
+  //
+  // SPEC-011F: no invite/redemption domain exists end to end (see
+  // OnboardingRepository's class doc comment) — there is no method here to
+  // call, and SyncStep no longer offers an action that would need one.
 
   // --- Step: Kickstart ---------------------------------------------------------
 

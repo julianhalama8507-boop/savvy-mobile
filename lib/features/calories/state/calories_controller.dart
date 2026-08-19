@@ -52,7 +52,7 @@ class CaloriesLogController
   /// Deletes one entry, then refreshes both this list and Today. Errors
   /// propagate to the caller so the row can show a real failure instead of
   /// silently reappearing.
-  Future<void> deleteLog(int logId) async {
+  Future<void> deleteLog(String logId) async {
     await ref
         .read(caloriesRepositoryProvider)
         .deleteLog(ref.read(activeWorkspaceIdProvider), logId);
@@ -82,14 +82,14 @@ class CaloriesUiState {
   });
 
   final bool isSubmitting;
-  final int? deletingLogId;
+  final String? deletingLogId;
   final String? submitError;
 
-  bool isDeleting(int logId) => deletingLogId == logId;
+  bool isDeleting(String logId) => deletingLogId == logId;
 
   CaloriesUiState copyWith({
     bool? isSubmitting,
-    int? deletingLogId,
+    String? deletingLogId,
     bool clearDeletingLogId = false,
     String? submitError,
     bool clearSubmitError = false,
@@ -130,7 +130,7 @@ class CaloriesUiController extends AutoDisposeNotifier<CaloriesUiState> {
 
   /// Deletes a log entry. Guards against double-tap by ignoring a second
   /// delete while one for the same (or any) row is already in flight.
-  Future<bool> deleteLog(int logId) async {
+  Future<bool> deleteLog(String logId) async {
     if (state.deletingLogId != null) return false;
     state = state.copyWith(deletingLogId: logId, clearSubmitError: true);
     try {

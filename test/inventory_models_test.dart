@@ -133,4 +133,146 @@ void main() {
       expect(result.lossEur, 3.0);
     });
   });
+
+  // SPEC-011F correction round: InventoryItem.expirationDate became
+  // DateTime? (Shopping transfers may truthfully have unknown expiry —
+  // see `savvy/domain/shopping/service.py`'s module docstring). This
+  // group proves the nullable value propagates correctly through
+  // InventoryItemDraft's parsing, copyWith, and PATCH serialization
+  // without ever inventing a date.
+  group('nullable expiration_date (SPEC-011F correction)', () {
+    Map<String, dynamic> _payload({Object? expirationDate = '2026-08-25'}) => {
+          'id': 50,
+          'workspace_id': 'user-7-workspace',
+          'user_id': 7,
+          'item_name': 'Wein',
+          'category': '📦 Sonstiges',
+          'expiration_date': expirationDate,
+          'amount': 1.0,
+          'price_per_unit': 8.0,
+          'icon': '📦',
+          'unit': 'L',
+          'source': 'shopping',
+          'storage_location': 'fridge',
+          'is_meal_prep': false,
+          'owner_id': 7,
+          'owner_name': null,
+          'visibility_tag': 'household',
+        };
+
+    test('(1) InventoryItem.fromJson parses a null expiration_date without crashing', () {
+      final item = InventoryItem.fromJson(_payload(expirationDate: null));
+
+      expect(item.expirationDate, isNull);
+      expect(item.hasKnownExpiry, isFalse);
+      expect(item.daysUntilExpiry, isNull);
+      expect(item.isExpired, isFalse);
+      expect(item.isCritical, isFalse);
+    });
+
+    test('(2) InventoryItemDraft.fromItem carries a null expiration_date through '
+        'without a DateTime?->DateTime assignment error', () {
+      final item = InventoryItem.fromJson(_payload(expirationDate: null));
+      final draft = InventoryItemDraft.fromItem(item);
+
+      expect(draft.expirationDate, isNull);
+    });
+
+    test('(3) a known expiry is preserved through fromItem', () {
+      final item = InventoryItem.fromJson(_payload());
+      final draft = InventoryItemDraft.fromItem(item);
+
+      expect(draft.expirationDate, DateTime(2026, 8, 25));
+    });
+
+    test('(4) toRequestJson omits expiration_date entirely when unknown -- '
+        'never sends a fabricated date', () {
+      final item = InventoryItem.fromJson(_payload(expirationDate: null));
+      final draft = InventoryItemDraft.fromItem(item);
+
+      final json = draft.toRequestJson();
+
+      expect(json.containsKey('expiration_date'), isFalse);
+    });
+
+    test('(4b) toRequestJson includes the real date when known', () {
+      final item = InventoryItem.fromJson(_payload());
+      final draft = InventoryItemDraft.fromItem(item);
+
+      final json = draft.toRequestJson();
+
+      expect(json['expiration_date'], '2026-08-25');
+    });
+
+    test('(5) editing an unknown-expiry item without touching the date keeps '
+        'it null -- no fake date is required to save other fields', () {
+      final item = InventoryItem.fromJson(_payload(expirationDate: null));
+      final draft = InventoryItemDraft.fromItem(item);
+
+      // Mirrors _ItemEditSheetState._submit(): edits other fields, never
+      // passes expirationDate at all.
+      final edited = draft.copyWith(itemName: 'Wein (Rotwein)', amount: 2.0);
+
+      expect(edited.expirationDate, isNull);
+      expect(edited.toRequestJson().containsKey('expiration_date'), isFalse);
+    });
+
+    test('(6a) copyWith with a new date sets it', () {
+      const draft = InventoryItemDraft(
+        itemName: 'Wein',
+        category: '📦 Sonstiges',
+        expirationDate: null,
+        amount: 1.0,
+        unit: 'L',
+        pricePerUnit: 8.0,
+        location: StorageLocation.fridge,
+        isPreparedMeal: false,
+        ownership: ItemOwnership(),
+      );
+
+      final picked = DateTime(2026, 9, 1);
+      final updated = draft.copyWith(expirationDate: picked);
+
+      expect(updated.expirationDate, picked);
+    });
+
+    test('(6b) copyWith with no expirationDate argument leaves an existing '
+        'date unchanged -- not silently cleared', () {
+      final existing = DateTime(2026, 9, 1);
+      final draft = InventoryItemDraft(
+        itemName: 'Wein',
+        category: '📦 Sonstiges',
+        expirationDate: existing,
+        amount: 1.0,
+        unit: 'L',
+        pricePerUnit: 8.0,
+        location: StorageLocation.fridge,
+        isPreparedMeal: false,
+        ownership: const ItemOwnership(),
+      );
+
+      final updated = draft.copyWith(itemName: 'Wein (Rotwein)');
+
+      expect(updated.expirationDate, existing);
+    });
+
+    test('(6c) copyWith(clearExpirationDate: true) explicitly clears a known '
+        'date -- the sentinel flag, not a bare null argument, drives this', () {
+      final draft = InventoryItemDraft(
+        itemName: 'Wein',
+        category: '📦 Sonstiges',
+        expirationDate: DateTime(2026, 9, 1),
+        amount: 1.0,
+        unit: 'L',
+        pricePerUnit: 8.0,
+        location: StorageLocation.fridge,
+        isPreparedMeal: false,
+        ownership: const ItemOwnership(),
+      );
+
+      final cleared = draft.copyWith(clearExpirationDate: true);
+
+      expect(cleared.expirationDate, isNull);
+    });
+  });
 }

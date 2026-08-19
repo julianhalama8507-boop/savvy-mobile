@@ -93,9 +93,13 @@ class _ItemEditSheetState extends ConsumerState<_ItemEditSheet> {
   }
 
   Future<void> _pickDate() async {
+    // A temporary UI-only default for the calendar's initial view when no
+    // date is known yet — this is never itself persisted; only an actual
+    // tap-to-select below writes into the draft (see the `picked != null`
+    // guard). Never invents "today + N days" or any other heuristic.
     final picked = await showDatePicker(
       context: context,
-      initialDate: _draft.expirationDate,
+      initialDate: _draft.expirationDate ?? DateTime.now(),
       firstDate: DateTime.now().subtract(const Duration(days: 365)),
       lastDate: DateTime.now().add(const Duration(days: 365 * 5)),
     );
@@ -252,9 +256,11 @@ class _ItemEditSheetState extends ConsumerState<_ItemEditSheet> {
       ? value.toStringAsFixed(0)
       : value.toStringAsFixed(2);
 
-  static String _formatDate(DateTime d) =>
-      '${d.day.toString().padLeft(2, '0')}.'
-      '${d.month.toString().padLeft(2, '0')}.${d.year}';
+  static String _formatDate(DateTime? d) {
+    if (d == null) return 'MHD unbekannt';
+    return '${d.day.toString().padLeft(2, '0')}.'
+        '${d.month.toString().padLeft(2, '0')}.${d.year}';
+  }
 }
 
 /// Owner + visibility picker, shared by the fridge and the shopping list.

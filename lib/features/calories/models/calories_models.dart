@@ -1,23 +1,35 @@
-/// Dart models for the SPEC-011B Phase 1 calories router
-/// (`savvy/api/v1/routers/calories.py`):
+/// Dart models for the Nutrition/Calories world.
 ///
-///  * `POST   /calories/{workspace_id}/log`           <- [FoodLogRequest.toJson]
-///  * `GET    /calories/{workspace_id}/logs`           -> List<[CalorieLogEntry]>
-///  * `DELETE /calories/{workspace_id}/logs/{log_id}`
-///  * `GET    /calories/{workspace_id}/recent`         -> List<[RecentLoggableProduct]>
+/// SPEC-011F root-cause fix: this feature previously called a stale
+/// `/calories/{workspace_id}/...` contract that never existed on the
+/// active backend (see the previous revision of this file's docstring —
+/// it pointed at `savvy/api/v1/routers/calories.py`, which is only ever
+/// mounted on the separate, legacy, unauthenticated `main.py` entrypoint,
+/// never on `savvy.main:app`). The real, already-working, current-
+/// architecture domain is `savvy/domain/nutrition/router.py`:
 ///
-/// This feature intentionally owns none of the *daily aggregate* — that is
-/// `MacroSummary` in `features/today/models/today_models.dart`, read from the
-/// canonical `GET /today/{workspace_id}`. These models only ever describe
-/// individual log rows ("what did I log"), never a computed total.
+///  * `POST   /nutrition/{workspace_id}/log`
+///  * `GET    /nutrition/{workspace_id}/log?date=YYYY-MM-DD`
+///  * `DELETE /nutrition/{workspace_id}/log/{entry_id}`
+///
+/// Two real shape differences from the old (dead) contract, both reflected
+/// here:
+///  * `id` is a UUID string on this domain, not a SQL int.
+///  * The backend's `NutritionLogEntry.protein_g/carbs_g/fat_g` columns
+///    are `NOT NULL` — there is no `grams`/`kcal_per_100` column at all.
+///    A macro the person left blank is sent as `0.0` (an explicit "no
+///    macro data provided" under this contract's numeric-only shape), and
+///    is never displayed or treated as "confirmed zero nutrition" — see
+///    [CalorieLogEntry.hasMacros].
+///
+/// This feature still owns none of the *daily aggregate* — that remains
+/// `MacroSummary` in `features/today/models/today_models.dart`, read from
+/// the canonical `GET /today/{workspace_id}`.
 library;
 
-double? _asDoubleOrNull(dynamic v) => v == null ? null : (v as num).toDouble();
+double _asDouble(dynamic v) => v == null ? 0 : (v as num).toDouble();
 
-/// Mirrors `CalorieLogOut`. `id` is a plain SQL integer primary key on
-/// `calorie_logs` (no UUID column on this table — see SPEC-011B Phase 1
-/// notes), so this stays `int`, unlike ids on rows already migrated to
-/// UUIDs elsewhere in the app.
+/// Mirrors `NutritionLogEntryOut`.
 class CalorieLogEntry {
   const CalorieLogEntry({
     required this.id,
@@ -25,82 +37,52 @@ class CalorieLogEntry {
     required this.calories,
     required this.date,
     required this.source,
-    this.grams,
     this.carbsG,
     this.proteinG,
     this.fatG,
   });
 
-  final int id;
+  final String id;
   final String itemName;
   final double calories;
   final DateTime date;
   final String source;
-  final double? grams;
   final double? carbsG;
   final double? proteinG;
   final double? fatG;
 
-  /// True when the backend has real macro numbers for this entry (manual
-  /// entries may omit them — this client never fabricates a substitute).
-  bool get hasMacros => carbsG != null || proteinG != null || fatG != null;
+  /// True when at least one macro is a real, nonzero figure. The backend
+  /// contract has no "macro not provided" state (the columns are
+  /// non-nullable) — a person who left every macro field blank has all
+  /// three stored as `0.0`. That is genuinely indistinguishable, under
+  /// this contract, from consciously logging zero of each — this getter
+  /// therefore only tells the UI "is there something worth showing",
+  /// never "the person confirmed zero nutrition".
+  bool get hasMacros =>
+      (carbsG ?? 0) > 0 || (proteinG ?? 0) > 0 || (fatG ?? 0) > 0;
 
   factory CalorieLogEntry.fromJson(Map<String, dynamic> json) => CalorieLogEntry(
-        id: json['id'] as int,
-        itemName: json['item_name'] as String? ?? '',
-        calories: (json['calories'] as num?)?.toDouble() ?? 0,
-        date: DateTime.parse(json['date'] as String),
+        id: json['id'] as String? ?? '',
+        itemName: json['description'] as String? ?? '',
+        calories: _asDouble(json['kcal']),
+        date: DateTime.parse(json['logged_at'] as String),
         source: json['source'] as String? ?? 'manual',
-        grams: _asDoubleOrNull(json['grams']),
-        carbsG: _asDoubleOrNull(json['carbs_g']),
-        proteinG: _asDoubleOrNull(json['protein_g']),
-        fatG: _asDoubleOrNull(json['fat_g']),
+        carbsG: _asDouble(json['carbs_g']),
+        proteinG: _asDouble(json['protein_g']),
+        fatG: _asDouble(json['fat_g']),
       );
 }
 
-/// Mirrors `RecentLoggableProductOut` — a re-loggable *product*, not an
-/// individual log row (no `id`/`date`). Fetched now so the scan/1-tap-relog
-/// flow (a later phase) has a repository method ready; not yet rendered by
-/// any Phase 1 UI.
-class RecentLoggableProduct {
-  const RecentLoggableProduct({
-    required this.name,
-    required this.calories,
-    required this.source,
-    this.grams,
-    this.kcalPer100,
-    this.carbsG,
-    this.proteinG,
-    this.fatG,
-  });
-
-  final String name;
-  final double calories;
-  final String source;
-  final double? grams;
-  final double? kcalPer100;
-  final double? carbsG;
-  final double? proteinG;
-  final double? fatG;
-
-  factory RecentLoggableProduct.fromJson(Map<String, dynamic> json) =>
-      RecentLoggableProduct(
-        name: json['name'] as String? ?? '',
-        calories: (json['calories'] as num?)?.toDouble() ?? 0,
-        source: json['source'] as String? ?? 'manual',
-        grams: _asDoubleOrNull(json['grams']),
-        kcalPer100: _asDoubleOrNull(json['kcal_per_100']),
-        carbsG: _asDoubleOrNull(json['carbs_g']),
-        proteinG: _asDoubleOrNull(json['protein_g']),
-        fatG: _asDoubleOrNull(json['fat_g']),
-      );
-}
-
-/// The outgoing payload for a manual log entry — mirrors `FoodLogCreate`.
+/// The outgoing payload for a manual (or scan-confirmed) log entry —
+/// mirrors `NutritionLogEntryCreate`.
 ///
-/// Every nutrition field here is exactly what the user typed. Nothing is
-/// derived or estimated client-side: if they leave macros blank, `null` is
-/// sent, and the backend stores `NULL` rather than a guessed value.
+/// [grams] / [kcalPer100] are kept as fields so the scan flow can still
+/// prefill and locally reason about "menge (g)" / the reported per-100g
+/// basis exactly as before — but neither is part of the wire contract (the
+/// backend has no column for either), so [toJson] never sends them. `kcal`
+/// itself is always the direct, already-confirmed absolute calorie figure
+/// the person sees and can edit on the confirmation screen — nothing is
+/// computed from [grams]/[kcalPer100] on the way out.
 class FoodLogRequest {
   const FoodLogRequest({
     required this.name,
@@ -123,13 +105,15 @@ class FoodLogRequest {
   final double? fatG;
 
   Map<String, dynamic> toJson() => {
-        'name': name,
+        'description': name,
         'kcal': kcal,
-        if (grams != null) 'grams': grams,
-        if (kcalPer100 != null) 'kcal_per_100': kcalPer100,
+        // The backend's protein_g/carbs_g/fat_g columns are NOT NULL —
+        // a macro the person left blank is sent as 0.0, an explicit "no
+        // macro data" under this numeric-only contract, never a fabricated
+        // measurement (see CalorieLogEntry.hasMacros).
+        'protein_g': proteinG ?? 0.0,
+        'carbs_g': carbsG ?? 0.0,
+        'fat_g': fatG ?? 0.0,
         'source': source,
-        if (carbsG != null) 'carbs_g': carbsG,
-        if (proteinG != null) 'protein_g': proteinG,
-        if (fatG != null) 'fat_g': fatG,
       };
 }

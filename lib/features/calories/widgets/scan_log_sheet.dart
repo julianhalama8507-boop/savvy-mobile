@@ -152,7 +152,10 @@ class _ScanLogFlowState extends ConsumerState<_ScanLogFlow> {
       // per-100g would silently corrupt any later recompute.
       kcalPer100:
           _result?.nutritionBasis == NutritionBasis.per100g ? _result?.kcal : null,
-      source: 'barcode',
+      // Mirrors the backend's `NutritionLogSource.barcode_scan` enum value
+      // exactly (SPEC-011F) — 'barcode' alone is not a valid member and
+      // would 422.
+      source: 'barcode_scan',
       carbsG: _parse(_carbs.text),
       proteinG: _parse(_protein.text),
       fatG: _parse(_fat.text),

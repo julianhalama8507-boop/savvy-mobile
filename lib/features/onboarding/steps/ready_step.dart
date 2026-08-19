@@ -23,13 +23,19 @@ import '../state/onboarding_flow_controller.dart';
 ///    in the fridge was false.
 ///
 /// Genuinely persisted data — the confirmed nutrition baseline (`POST
-/// .../nutrition-baseline/confirm`), the budget (`PATCH
-/// .../finance/{ws}/budget`), and, when present, a real invite link
-/// (`POST .../onboarding/{ws}/invite`, on success only) — keep the
-/// confident "done" framing (green check). Everything else is shown with a
-/// neutral marker and copy that says "ausgewählt"/"vorgemerkt" (selected /
-/// noted), never "gespeichert"/"vorbereitet" (saved / prepared), so
-/// nothing on this screen claims a persistence that didn't happen.
+/// .../nutrition-baseline/confirm`) and the budget (`PATCH
+/// .../finance/{ws}/budget`) — keep the confident "done" framing (green
+/// check). Everything else is shown with a neutral marker and copy that
+/// says "ausgewählt"/"vorgemerkt" (selected / noted), never
+/// "gespeichert"/"vorbereitet" (saved / prepared), so nothing on this
+/// screen claims a persistence that didn't happen.
+///
+/// SPEC-011F: the invite-link row below is now permanently unreachable —
+/// `draft.inviteGenerated` can never become true anymore, since
+/// `SyncStep` no longer offers an action that sets it (no invite domain
+/// exists end to end; see `OnboardingRepository`'s doc comment). Kept only
+/// so an already-cached local draft from before this fix can't surface a
+/// stale, now-meaningless link here either.
 class ReadyStep extends ConsumerWidget {
   const ReadyStep({super.key});
 
@@ -78,9 +84,10 @@ class ReadyStep extends ConsumerWidget {
       if (draft.inviteGenerated && (draft.inviteUrl?.isNotEmpty ?? false))
         _SummaryRowData(
           icon: Icons.link_rounded,
-          // inviteGenerated only ever becomes true after a real backend
-          // success (see OnboardingFlowController.generateInvite) — this
-          // claim is genuinely true whenever this row is shown.
+          // Unreachable in practice (see class doc comment) — nothing
+          // sets inviteGenerated anymore. persisted: true would still be
+          // accurate if it somehow were true, since the old success path
+          // only ever set it after a real backend 2xx.
           persisted: true,
           text: 'Einladungslink für deinen Haushalt erstellt',
         ),

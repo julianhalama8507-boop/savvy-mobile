@@ -3,13 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
 import '../models/calories_models.dart';
 
-/// Repository for the SPEC-011B Phase 1 calories domain.
+/// Repository for today's individual calorie-log rows.
 ///
-/// Endpoints, as implemented by `savvy/api/v1/routers/calories.py`:
-///  * `POST   /calories/{workspace_id}/log`
-///  * `GET    /calories/{workspace_id}/logs`
-///  * `DELETE /calories/{workspace_id}/logs/{log_id}`
-///  * `GET    /calories/{workspace_id}/recent`
+/// SPEC-011F root-cause fix: the previous revision of this repository
+/// called `/calories/{workspace_id}/...`, a contract that never existed on
+/// the active backend — see `savvy/domain/nutrition/router.py`'s module
+/// docstring for the full analysis. The real, already-working endpoints:
+///
+///  * `POST   /nutrition/{workspace_id}/log`
+///  * `GET    /nutrition/{workspace_id}/log?date=YYYY-MM-DD`
+///  * `DELETE /nutrition/{workspace_id}/log/{entry_id}`
 ///
 /// This repository owns *individual log rows* only. The daily calorie/macro
 /// aggregate stays the responsibility of `TodayRepository.fetchToday` — see
@@ -20,7 +23,14 @@ class CaloriesRepository {
   final ApiClient _client;
 
   Future<List<CalorieLogEntry>> fetchTodayLogs(String workspaceId) async {
-    final json = await _client.getList('/calories/$workspaceId/logs');
+    final today = DateTime.now();
+    final dateParam = '${today.year.toString().padLeft(4, '0')}-'
+        '${today.month.toString().padLeft(2, '0')}-'
+        '${today.day.toString().padLeft(2, '0')}';
+    final json = await _client.getList(
+      '/nutrition/$workspaceId/log',
+      query: {'date': dateParam},
+    );
     return json
         .map((e) => CalorieLogEntry.fromJson(e as Map<String, dynamic>))
         .toList(growable: false);
@@ -31,31 +41,14 @@ class CaloriesRepository {
     FoodLogRequest request,
   ) async {
     final json = await _client.postObject(
-      '/calories/$workspaceId/log',
+      '/nutrition/$workspaceId/log',
       body: request.toJson(),
     );
     return CalorieLogEntry.fromJson(json);
   }
 
-  Future<void> deleteLog(String workspaceId, int logId) =>
-      _client.delete('/calories/$workspaceId/logs/$logId');
-
-  /// Recently logged, quickly re-loggable products. Not yet used by any
-  /// Phase 1 screen — the repository method exists so the scan / 1-tap
-  /// relog flow (a later phase) doesn't need a new round of backend/client
-  /// wiring on top of this one.
-  Future<List<RecentLoggableProduct>> fetchRecent(
-    String workspaceId, {
-    int limit = 8,
-  }) async {
-    final json = await _client.getList(
-      '/calories/$workspaceId/recent',
-      query: {'limit': limit},
-    );
-    return json
-        .map((e) => RecentLoggableProduct.fromJson(e as Map<String, dynamic>))
-        .toList(growable: false);
-  }
+  Future<void> deleteLog(String workspaceId, String logId) =>
+      _client.delete('/nutrition/$workspaceId/log/$logId');
 }
 
 final caloriesRepositoryProvider = Provider<CaloriesRepository>(

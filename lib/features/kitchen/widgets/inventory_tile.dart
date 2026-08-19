@@ -60,11 +60,15 @@ class InventoryTile extends StatelessWidget {
         : item.isCritical
             ? AppColors.warning
             : AppColors.textMuted;
-    final String expiryLabel = item.isExpired
-        ? 'abgelaufen'
-        : item.daysUntilExpiry == 0
-            ? 'läuft heute ab'
-            : 'noch ${item.daysUntilExpiry} Tg.';
+    // SPEC-011F: an item with no known expiry (e.g. transferred in from
+    // Shopping) has an honest neutral label rather than a fabricated one.
+    final String expiryLabel = !item.hasKnownExpiry
+        ? 'kein Ablaufdatum'
+        : item.isExpired
+            ? 'abgelaufen'
+            : item.daysUntilExpiry == 0
+                ? 'läuft heute ab'
+                : 'noch ${item.daysUntilExpiry} Tg.';
 
     return Dismissible(
       key: ValueKey('inventory-${item.id}'),

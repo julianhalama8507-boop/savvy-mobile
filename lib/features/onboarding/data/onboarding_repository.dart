@@ -23,11 +23,15 @@ import '../models/onboarding_models.dart';
 /// POST — sending a body it silently discards would only invite the next
 /// engineer to assume it does something it never did.
 ///
-/// There is no `/onboarding/{workspace_id}/invite` route on the current
-/// backend (`savvy/domain/onboarding/router.py` has no `invite` endpoint)
-/// — that call was already dead against the real API before this SPEC and
-/// remains out of scope here; SPEC-011C only covers the Auth → Onboarding
-/// → Dashboard path, not household invites.
+/// SPEC-011F: there is no `POST /onboarding/{workspace_id}/invite` route,
+/// and no invite/redemption domain exists anywhere in the current backend
+/// or Flutter app at all — no persisted invite token, and (checked
+/// exhaustively across `lib/`) no screen or deep link that could ever
+/// *redeem* a link even if one were generated. That is not a partially-
+/// wired feature; it is a UI stub for a feature that does not exist end to
+/// end. Per the SPEC-011F correction, this repository no longer exposes a
+/// method for it at all — see `SyncStep` for the honest "not yet
+/// available" UI this replaced, which issues no network request.
 class OnboardingRepository {
   const OnboardingRepository(this._client);
 
@@ -56,21 +60,6 @@ class OnboardingRepository {
   /// can re-run the funnel from scratch.
   Future<void> resetDevState(String workspaceId) async {
     await _client.postObject('/dev/$workspaceId/reset-state');
-  }
-
-  /// `POST /onboarding/{workspace_id}/invite` — kept for call-site
-  /// compatibility with `OnboardingFlowController.generateInvite()` /
-  /// `SyncStep`, but this route does not exist on the current backend
-  /// (`savvy/domain/onboarding/router.py` declares no `invite` endpoint).
-  /// It already 404s today and that failure is already caught and
-  /// swallowed by the caller (Sync is explicitly optional in the funnel).
-  /// SPEC-011C's scope is the Auth → Onboarding → Dashboard completion
-  /// path, which does not require an invite link — fixing this dead route
-  /// is a genuine, separate remaining blocker, reported at the end of this
-  /// response, not silently patched over here.
-  Future<String> generateInviteLink(String workspaceId) async {
-    final json = await _client.postObject('/onboarding/$workspaceId/invite');
-    return json['invite_url'] as String? ?? '';
   }
 }
 

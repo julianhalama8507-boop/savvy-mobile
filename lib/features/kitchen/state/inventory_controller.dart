@@ -97,9 +97,15 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
 
   /// Swipe right → consumes the item's full remaining amount.
   ///
-  /// `POST /inventory/{ws}/{id}/consume` debits the budget on the backend;
-  /// afterwards every domain controller is refreshed (Principle 3).
-  /// Throws [ApiException] on failure — the caller shows the snackbar.
+  /// `POST /inventory/{ws}/{id}/consume` is a pure inventory-quantity
+  /// mutation — it does NOT debit any budget or write to any Finance
+  /// table; no canonical table for that exists in the active backend
+  /// schema (see `InventoryRepository.consume`'s doc comment for the full
+  /// rationale). Afterwards every domain controller is still refreshed
+  /// (Principle 3), since the corrected stock affects what Finance/Today/
+  /// the shopping planner display even without a financial side effect
+  /// here. Throws [ApiException] on failure — the caller shows the
+  /// snackbar.
   Future<InventoryItem> consume(InventoryItem item) async {
     final result = await ref
         .read(inventoryRepositoryProvider)
@@ -110,8 +116,12 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
 
   /// Swipe left → discards the item as waste.
   ///
-  /// The backend synchronously books the residual value as a loss in the
-  /// Finance waste engine; afterwards all domains are refreshed.
+  /// `POST /inventory/{ws}/{id}/discard` does NOT write to any Finance
+  /// waste-history engine — no such canonical table exists in the active
+  /// backend schema. Its `loss_eur` is a real-time, computed-not-persisted
+  /// figure (see `InventoryRepository.discard`'s doc comment). All domains
+  /// are still refreshed afterward so the reduced stock is reflected
+  /// everywhere.
   Future<DiscardResult> discard(InventoryItem item) async {
     final result = await ref
         .read(inventoryRepositoryProvider)
@@ -199,11 +209,23 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
     );
 
     if (previous != null) {
+      // Unknown-expiry items (expirationDate == null) sort last — same
+      // ordering the backend's list_inventory uses (SPEC-011F).
       final items = [...previous.items, temp]
-        ..sort((a, b) => a.expirationDate.compareTo(b.expirationDate));
+        ..sort((a, b) {
+          final ad = a.expirationDate;
+          final bd = b.expirationDate;
+          if (ad == null && bd == null) return 0;
+          if (ad == null) return 1;
+          if (bd == null) return -1;
+          return ad.compareTo(bd);
+        });
       final radar = [...previous.radar];
       final days = temp.daysUntilExpiry;
-      if (days <= 2) {
+      // A newly-added item without a known expiry (not possible from this
+      // manual-add form today, but the field is nullable) has nothing
+      // honest to report on the radar — it is simply skipped, not guessed.
+      if (days != null && days <= 2) {
         radar
           ..add(ExpiryRadarItem(
             id: temp.id,

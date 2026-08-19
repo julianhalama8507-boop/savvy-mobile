@@ -116,7 +116,14 @@ class InventoryItem {
   final int userId;
   final String itemName;
   final String category;
-  final DateTime expirationDate;
+
+  /// SPEC-011F: nullable. `null` means genuinely unknown expiry — most
+  /// commonly an item that came from Shopping, which tracks no expiry data
+  /// at all. Never a value this client (or the backend) invents; a manual
+  /// Kitchen add/edit still always collects and sends a real date via
+  /// [InventoryItemDraft], so this is additive, not a behavior change for
+  /// that flow.
+  final DateTime? expirationDate;
   final double amount;
   final double pricePerUnit;
   final String icon;
@@ -132,17 +139,30 @@ class InventoryItem {
   /// SPEC-005: who this item belongs to inside the household.
   final ItemOwnership ownership;
 
-  /// Whole days until expiry (negative = already expired).
-  int get daysUntilExpiry {
+  /// True when this item carries a real, known expiry date.
+  bool get hasKnownExpiry => expirationDate != null;
+
+  /// Whole days until expiry (negative = already expired). `null` when the
+  /// expiry itself is unknown — callers must check [hasKnownExpiry] first
+  /// rather than treating a missing date as "far away" or "today".
+  int? get daysUntilExpiry {
+    final expiry = expirationDate;
+    if (expiry == null) return null;
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final expiry = DateTime(
-        expirationDate.year, expirationDate.month, expirationDate.day);
-    return expiry.difference(today).inDays;
+    final expiryDay = DateTime(expiry.year, expiry.month, expiry.day);
+    return expiryDay.difference(today).inDays;
   }
 
-  bool get isExpired => daysUntilExpiry < 0;
-  bool get isCritical => daysUntilExpiry >= 0 && daysUntilExpiry <= 2;
+  bool get isExpired {
+    final days = daysUntilExpiry;
+    return days != null && days < 0;
+  }
+
+  bool get isCritical {
+    final days = daysUntilExpiry;
+    return days != null && days >= 0 && days <= 2;
+  }
 
   /// Total residual value of the item (amount × unit price).
   double get totalValue => amount * pricePerUnit;
@@ -184,7 +204,9 @@ class InventoryItem {
       userId: _asInt(json['user_id']),
       itemName: name,
       category: category,
-      expirationDate: DateTime.parse(json['expiration_date'] as String),
+      expirationDate: json['expiration_date'] == null
+          ? null
+          : DateTime.parse(json['expiration_date'] as String),
       amount: _asDouble(json['amount']),
       pricePerUnit: _asDouble(json['price_per_unit']),
       icon: json['icon'] as String? ?? '📦',
@@ -206,7 +228,7 @@ class InventoryItem {
         'item_name': itemName,
         'category': category,
         'expiration_date':
-            expirationDate.toIso8601String().split('T').first,
+            expirationDate?.toIso8601String().split('T').first,
         'amount': amount,
         'price_per_unit': pricePerUnit,
         'icon': icon,
@@ -237,7 +259,11 @@ class InventoryItemDraft {
 
   final String itemName;
   final String category;
-  final DateTime expirationDate;
+
+  /// SPEC-011F correction: nullable, matching [InventoryItem.expirationDate]
+  /// — an item transferred in from Shopping may genuinely have no known
+  /// expiry, and editing such an item must not require inventing one.
+  final DateTime? expirationDate;
   final double amount;
   final String unit;
   final double pricePerUnit;
@@ -258,10 +284,23 @@ class InventoryItemDraft {
         ownership: item.ownership,
       );
 
+  /// [clearExpirationDate]: a plain `expirationDate ?? this.expirationDate`
+  /// cannot distinguish "not provided, keep the current value" from
+  /// "explicitly clear it back to unknown" — both collapse to Dart `null`
+  /// as a parameter. This mirrors the same explicit-clear-flag convention
+  /// [ItemOwnership.copyWith] already uses for `clearOwner` elsewhere in
+  /// this codebase, so the model is internally correct even though no
+  /// current UI sets `clearExpirationDate: true` — the backend's PATCH
+  /// contract has no way to *act* on an explicit clear today (see
+  /// [toRequestJson]), so exposing a "clear expiry" affordance in the edit
+  /// sheet would be speculative UX with no real effect. If that contract
+  /// changes, only the edit sheet needs to change to use this flag — the
+  /// model already supports it correctly.
   InventoryItemDraft copyWith({
     String? itemName,
     String? category,
     DateTime? expirationDate,
+    bool clearExpirationDate = false,
     double? amount,
     String? unit,
     double? pricePerUnit,
@@ -272,7 +311,9 @@ class InventoryItemDraft {
       InventoryItemDraft(
         itemName: itemName ?? this.itemName,
         category: category ?? this.category,
-        expirationDate: expirationDate ?? this.expirationDate,
+        expirationDate: clearExpirationDate
+            ? null
+            : (expirationDate ?? this.expirationDate),
         amount: amount ?? this.amount,
         unit: unit ?? this.unit,
         pricePerUnit: pricePerUnit ?? this.pricePerUnit,
@@ -281,17 +322,30 @@ class InventoryItemDraft {
         ownership: ownership ?? this.ownership,
       );
 
-  Map<String, dynamic> toRequestJson() => {
-        'item_name': itemName,
-        'category': category,
-        'expiration_date': expirationDate.toIso8601String().split('T').first,
-        'amount': amount,
-        'unit': unit,
-        'price_per_unit': pricePerUnit,
-        'storage_location': location.apiValue,
-        'is_meal_prep': isPreparedMeal,
-        ...ownership.toRequestJson(),
-      };
+  /// PATCH body. `expiration_date` is included only when a real date is
+  /// known — never a fabricated one. This is also exactly what the
+  /// backend's PATCH contract already does with the key: `InventoryItemUpdate`
+  /// treats every field as "only write what's actually sent", and
+  /// `update_item` explicitly skips any field whose value is `None`
+  /// (`savvy/domain/inventory/service.py`) — so an omitted key and an
+  /// explicit `null` are already equivalent server-side today. Omitting is
+  /// the more honest wire representation of "nothing to say about expiry
+  /// here" and avoids implying a clear-semantics the backend doesn't
+  /// actually implement.
+  Map<String, dynamic> toRequestJson() {
+    final expiry = expirationDate;
+    return {
+      'item_name': itemName,
+      'category': category,
+      if (expiry != null) 'expiration_date': expiry.toIso8601String().split('T').first,
+      'amount': amount,
+      'unit': unit,
+      'price_per_unit': pricePerUnit,
+      'storage_location': location.apiValue,
+      'is_meal_prep': isPreparedMeal,
+      ...ownership.toRequestJson(),
+    };
+  }
 }
 
 /// Mirrors `ExpiryRadarEntry` — the critical expiry radar list.
