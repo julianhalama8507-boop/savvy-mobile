@@ -154,10 +154,15 @@ class MealPlanItem {
     required this.plannedKcal,
   });
 
-  final int id;
+  final String id;
   final DateTime date;
   final String slot;
-  final int? recipeId;
+  // SPEC-012A: the backend's MealPlanItem.id / recipe_id are UUID strings,
+  // not ints — this used to be typed `int?` from before any recipe domain
+  // existed, when recipe_id was hardcoded null and never actually parsed.
+  // Now that /meals lets a real recipe_id be set, keeping the old int type
+  // would throw at parse time the first time this field is non-null.
+  final String? recipeId;
   final String status;
   final int plannedKcal;
 
@@ -165,10 +170,10 @@ class MealPlanItem {
   bool get isDone => status == 'done';
 
   factory MealPlanItem.fromJson(Map<String, dynamic> json) => MealPlanItem(
-        id: _asInt(json['id']),
+        id: json['id'] as String? ?? '',
         date: DateTime.parse(json['date'] as String),
         slot: json['slot'] as String? ?? '',
-        recipeId: json['recipe_id'] == null ? null : _asInt(json['recipe_id']),
+        recipeId: json['recipe_id'] as String?,
         status: json['status'] as String? ?? '',
         plannedKcal: _asInt(json['planned_kcal']),
       );

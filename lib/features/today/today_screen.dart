@@ -74,9 +74,18 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                   child: MacroDonutCard(
                     macros: data.macros,
                     plan: data.plan,
+                    // SPEC-012A: MealPlanItem.recipeId is now the real
+                    // (UUID string) savvy.domain.recipes.Recipe id; the
+                    // recommendation's own `Recipe.id` is a separate,
+                    // still-unimplemented int-keyed concept (no recommendation
+                    // engine exists yet — recommendation.recipe is always
+                    // null in the current backend). Comparing as strings
+                    // keeps this correct once either side becomes real,
+                    // without assuming they share an id space.
                     recipeNameFor: (recipeId) =>
                         recipeId != null &&
-                                recipeId == data.recommendation.recipe?.id
+                                recipeId ==
+                                    data.recommendation.recipe?.id.toString()
                             ? data.recommendation.recipe?.name
                             : null,
                   ),

@@ -1,0 +1,112 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/network/api_client.dart';
+import '../models/recipe_models.dart';
+
+/// Repository for the SPEC-012A Recipe domain, plus the minimum meal-planning
+/// write call needed to link a Recipe to a `MealPlanItem`
+/// (`POST /meals/{ws}`, `savvy/domain/meals/router.py`).
+class RecipesRepository {
+  const RecipesRepository(this._client);
+
+  final ApiClient _client;
+
+  Future<List<Recipe>> fetchRecipes(String workspaceId) async {
+    final json = await _client.getList('/recipes/$workspaceId');
+    return json.map((r) => Recipe.fromJson(r as Map<String, dynamic>)).toList();
+  }
+
+  /// [nutrition], when provided, must carry all four values together — the
+  /// backend rejects a partial snapshot (SPEC-012 correction round: no
+  /// fabricated/partial nutrition, ever). [servings] is required — the
+  /// explicit batch size the ingredients below yield.
+  Future<Recipe> createRecipe(
+    String workspaceId, {
+    required String name,
+    required int servings,
+    required List<RecipeIngredientDraft> ingredients,
+    RecipeNutritionDraft? nutrition,
+  }) async {
+    final json = await _client.postObject(
+      '/recipes/$workspaceId',
+      body: {
+        'name': name,
+        'servings': servings,
+        'ingredients': ingredients.map((i) => i.toRequestJson()).toList(),
+        if (nutrition != null) ...nutrition.toRequestJson(),
+      },
+    );
+    return Recipe.fromJson(json);
+  }
+
+  Future<Recipe> updateRecipe(
+    String workspaceId,
+    String recipeId, {
+    String? name,
+    int? servings,
+    List<RecipeIngredientDraft>? ingredients,
+    RecipeNutritionDraft? nutrition,
+  }) async {
+    final json = await _client.patchObject(
+      '/recipes/$workspaceId/$recipeId',
+      body: {
+        if (name != null) 'name': name,
+        if (servings != null) 'servings': servings,
+        if (ingredients != null)
+          'ingredients': ingredients.map((i) => i.toRequestJson()).toList(),
+        if (nutrition != null) ...nutrition.toRequestJson(),
+      },
+    );
+    return Recipe.fromJson(json);
+  }
+
+  Future<void> deleteRecipe(String workspaceId, String recipeId) =>
+      _client.delete('/recipes/$workspaceId/$recipeId');
+
+  /// Creates a planned meal linked to [recipeId] — the minimum write path
+  /// (`POST /meals/{ws}`) that makes "select/link a Recipe when planning a
+  /// meal" reachable from the app.
+  ///
+  /// SPEC-012 serving-semantics correction: [servings] is the actual
+  /// source of truth for scaling — the backend recomputes
+  /// kcal/protein/carbs/fat from the recipe's per-serving snapshot *
+  /// [servings] itself and OVERRIDES whatever is sent in [kcal]/[proteinG]/
+  /// [carbsG]/[fatG] when the recipe has a nutrition snapshot (which this
+  /// flow requires before it's reachable at all — see
+  /// `recipes_screen.dart`). Those four values are still sent because the
+  /// backend's generic meal-creation schema requires them for meals with
+  /// no recipe too; here they only need to be a display-consistent
+  /// preview, computed the same simple way the backend will (`recipe
+  /// snapshot * servings`) — never a separate, divergent scaling rule.
+  Future<void> planMealForRecipe(
+    String workspaceId, {
+    required String recipeId,
+    required DateTime date,
+    required String slot,
+    required String name,
+    required int servings,
+    required double kcal,
+    required double proteinG,
+    required double carbsG,
+    required double fatG,
+  }) async {
+    await _client.postObject(
+      '/meals/$workspaceId',
+      body: {
+        'date': date.toIso8601String().split('T').first,
+        'slot': slot,
+        'name': name,
+        'kcal': kcal,
+        'protein_g': proteinG,
+        'carbs_g': carbsG,
+        'fat_g': fatG,
+        'recipe_id': recipeId,
+        'servings': servings,
+      },
+    );
+  }
+}
+
+final recipesRepositoryProvider = Provider<RecipesRepository>(
+  (ref) => RecipesRepository(ref.watch(apiClientProvider)),
+);

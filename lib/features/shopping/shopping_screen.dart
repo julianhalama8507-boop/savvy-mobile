@@ -12,6 +12,7 @@ import '../../core/widgets/world_hero.dart';
 import '../household/models/household_models.dart';
 import '../household/state/household_controller.dart';
 import '../quick_add/quick_add_sheet.dart';
+import '../recipes/recipes_screen.dart';
 import 'models/shopping_models.dart';
 import 'state/shopping_controller.dart';
 import 'widgets/scan_placeholder_sheet.dart';
@@ -38,6 +39,13 @@ class ShoppingScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Einkauf'),
         actions: [
+          IconButton(
+            tooltip: 'Rezepte',
+            icon: const Icon(Icons.menu_book_rounded),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const RecipesScreen()),
+            ),
+          ),
           IconButton(
             tooltip: 'Barcode scannen (ToGo)',
             icon: const Icon(Icons.qr_code_scanner_rounded),

@@ -30,7 +30,7 @@ class MacroDonutCard extends StatefulWidget {
   /// Resolves a recipe name for a plan entry (today's recommendation is the
   /// only recipe payload the backend delivers, so unknown ids fall back to
   /// the slot label).
-  final String? Function(int? recipeId) recipeNameFor;
+  final String? Function(String? recipeId) recipeNameFor;
 
   @override
   State<MacroDonutCard> createState() => _MacroDonutCardState();
@@ -323,7 +323,7 @@ class _MealTimeline extends StatelessWidget {
   const _MealTimeline({required this.plan, required this.recipeNameFor});
 
   final List<MealPlanItem> plan;
-  final String? Function(int? recipeId) recipeNameFor;
+  final String? Function(String? recipeId) recipeNameFor;
 
   static String _slotLabel(String slot) => switch (slot) {
         'breakfast' => 'Frühstück',

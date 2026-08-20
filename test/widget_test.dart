@@ -41,20 +41,25 @@ void main() {
         'protein_goal': 140,
         'fat_goal': 75,
       },
+      // SPEC-012A: MealPlanItem.id / .recipe_id are real backend UUID
+      // strings (savvy.domain.meals.schemas.MealPlanItemOut), not ints —
+      // this fixture used to encode a mismatched shape from before any
+      // recipe domain existed (recipe_id was always hardcoded null then, so
+      // the type never actually got exercised).
       'plan': [
         {
-          'id': 11,
+          'id': '11111111-1111-1111-1111-111111111111',
           'date': '2026-07-15',
           'slot': 'breakfast',
-          'recipe_id': 1,
+          'recipe_id': '33333333-3333-3333-3333-333333333333',
           'status': 'done',
           'planned_kcal': 450,
         },
         {
-          'id': 12,
+          'id': '22222222-2222-2222-2222-222222222222',
           'date': '2026-07-15',
           'slot': 'lunch',
-          'recipe_id': 3,
+          'recipe_id': '33333333-3333-3333-3333-333333333333',
           'status': 'pending',
           'planned_kcal': 620,
         },
