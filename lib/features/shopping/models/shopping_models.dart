@@ -37,6 +37,32 @@ enum ShoppingPriority {
   bool get isToday => this == ShoppingPriority.today;
 }
 
+/// SPEC-013: distinguishes an auto-generated row's buy quantity from a
+/// user's explicit correction — see `ShoppingItem.procurementMode`.
+/// `manual` = a plain row with no automatic procurement concept.
+enum ProcurementMode {
+  manual,
+  automatic,
+  override_;
+
+  static ProcurementMode fromApi(String? value) {
+    switch (value) {
+      case 'automatic':
+        return ProcurementMode.automatic;
+      case 'override':
+        return ProcurementMode.override_;
+      default:
+        return ProcurementMode.manual;
+    }
+  }
+
+  String get apiValue => switch (this) {
+        ProcurementMode.manual => 'manual',
+        ProcurementMode.automatic => 'automatic',
+        ProcurementMode.override_ => 'override',
+      };
+}
+
 /// Mirrors `ShoppingItemOut`.
 class ShoppingItem {
   const ShoppingItem({
@@ -53,6 +79,11 @@ class ShoppingItem {
     required this.checked,
     required this.ownership,
     this.priority = ShoppingPriority.unknown,
+    required this.requiredAmount,
+    this.packageSize,
+    this.packageUnit,
+    this.packagesToBuy,
+    this.procurementMode = ProcurementMode.manual,
   });
 
   final int id;
@@ -60,6 +91,10 @@ class ShoppingItem {
   final int userId;
   final String itemName;
   final String category;
+
+  /// The actual BUY quantity — what gets transferred into Inventory
+  /// verbatim. See [requiredAmount] for the raw, uncovered demand this row
+  /// represents (SPEC-013).
   final double amount;
   final String unit;
   final double estPrice;
@@ -74,6 +109,25 @@ class ShoppingItem {
   /// SPEC-006: urgency the backend computed (`/shopping/{ws}/prioritized`).
   /// `unknown` when this row came from the plain list endpoint.
   final ShoppingPriority priority;
+
+  /// SPEC-013: the raw demand this row represents. Equals [amount] for a
+  /// plain manually-created row (no independent demand concept).
+  final double requiredAmount;
+
+  /// SPEC-013: the known package this row's buy quantity was rounded
+  /// against — null when no trustworthy package size is known (never
+  /// guessed server-side).
+  final double? packageSize;
+  final String? packageUnit;
+  final int? packagesToBuy;
+
+  /// SPEC-013: whether [amount] is the current automatic recommendation or
+  /// a user override that must survive the next plan/apply.
+  final ProcurementMode procurementMode;
+
+  /// SPEC-013: true when Savvy knows a real package size for this row —
+  /// the UI can show "2 × 500 g" instead of "Packungsgröße unbekannt".
+  bool get hasKnownPackage => packageSize != null && packagesToBuy != null;
 
   /// SPEC-006: true when the backend flagged this as "heute nötig".
   bool get isNeededToday => priority.isToday;
@@ -109,6 +163,11 @@ class ShoppingItem {
         checked: checked ?? this.checked,
         ownership: ownership ?? this.ownership,
         priority: priority ?? this.priority,
+        requiredAmount: requiredAmount,
+        packageSize: packageSize,
+        packageUnit: packageUnit,
+        packagesToBuy: packagesToBuy,
+        procurementMode: procurementMode,
       );
 
   factory ShoppingItem.fromJson(Map<String, dynamic> json) => ShoppingItem(
@@ -125,6 +184,16 @@ class ShoppingItem {
         checked: json['checked'] as bool? ?? false,
         ownership: ItemOwnership.fromJson(json),
         priority: ShoppingPriority.fromApi(json['priority'] as String?),
+        requiredAmount: json['required_amount'] == null
+            ? _asDouble(json['amount'])
+            : _asDouble(json['required_amount']),
+        packageSize:
+            json['package_size'] == null ? null : _asDouble(json['package_size']),
+        packageUnit: json['package_unit'] as String?,
+        packagesToBuy: json['packages_to_buy'] == null
+            ? null
+            : _asInt(json['packages_to_buy']),
+        procurementMode: ProcurementMode.fromApi(json['procurement_mode'] as String?),
       );
 
   Map<String, dynamic> toJson() => {
@@ -143,6 +212,11 @@ class ShoppingItem {
         'owner_name': ownership.ownerName,
         'visibility_tag': ownership.visibility.apiValue,
         'priority': priority.apiValue,
+        'required_amount': requiredAmount,
+        'package_size': packageSize,
+        'package_unit': packageUnit,
+        'packages_to_buy': packagesToBuy,
+        'procurement_mode': procurementMode.apiValue,
       };
 }
 
@@ -159,14 +233,24 @@ class ShoppingItemDraft {
     required this.unit,
     required this.pricePerUnit,
     required this.ownership,
+    this.requiredAmount,
   });
 
   final String itemName;
   final String category;
+
+  /// The actual BUY quantity being edited. Editing this on an
+  /// auto-generated row is the SPEC-013 manual-override correction path —
+  /// the backend flips that row's `procurementMode` to `override` so a
+  /// later plan/apply does not silently overwrite it again.
   final double amount;
   final String unit;
   final double pricePerUnit;
   final ItemOwnership ownership;
+
+  /// SPEC-013: read-only context shown next to the editable [amount] field
+  /// ("Benötigt: X") — never sent back to the server.
+  final double? requiredAmount;
 
   /// Live preview of what the backend will compute.
   double get estimatedTotal => amount * pricePerUnit;
@@ -178,6 +262,7 @@ class ShoppingItemDraft {
         unit: item.unit,
         pricePerUnit: item.pricePerUnit,
         ownership: item.ownership,
+        requiredAmount: item.requiredAmount,
       );
 
   ShoppingItemDraft copyWith({
@@ -195,6 +280,7 @@ class ShoppingItemDraft {
         unit: unit ?? this.unit,
         pricePerUnit: pricePerUnit ?? this.pricePerUnit,
         ownership: ownership ?? this.ownership,
+        requiredAmount: requiredAmount,
       );
 
   Map<String, dynamic> toRequestJson() => {
@@ -221,12 +307,19 @@ class ShoppingPlanEntry {
     required this.meals,
     required this.reason,
     this.priority = ShoppingPriority.later,
+    required this.requiredAmount,
+    this.packageSize,
+    this.packageUnit,
+    this.packagesToBuy,
   });
 
   final String key;
   final String name;
   final String icon;
   final String cat;
+
+  /// SPEC-013: `amount`/`unit` remain the PROCUREMENT recommendation (the
+  /// buy quantity, package-rounded when a package size is known).
   final String unit;
   final double amount;
   final double est;
@@ -236,6 +329,15 @@ class ShoppingPlanEntry {
 
   /// SPEC-006: whether this plan line is also needed today.
   final ShoppingPriority priority;
+
+  /// SPEC-013: the raw SPEC-012 shortfall this line represents — always
+  /// preserved alongside [amount] so the UI can show both numbers.
+  final double requiredAmount;
+  final double? packageSize;
+  final String? packageUnit;
+  final int? packagesToBuy;
+
+  bool get hasKnownPackage => packageSize != null && packagesToBuy != null;
 
   factory ShoppingPlanEntry.fromJson(Map<String, dynamic> json) =>
       ShoppingPlanEntry(
@@ -252,6 +354,15 @@ class ShoppingPlanEntry {
         meals: _asInt(json['meals']),
         reason: json['reason'] as String? ?? '',
         priority: ShoppingPriority.fromApi(json['priority'] as String?),
+        requiredAmount: json['required_amount'] == null
+            ? _asDouble(json['amount'])
+            : _asDouble(json['required_amount']),
+        packageSize:
+            json['package_size'] == null ? null : _asDouble(json['package_size']),
+        packageUnit: json['package_unit'] as String?,
+        packagesToBuy: json['packages_to_buy'] == null
+            ? null
+            : _asInt(json['packages_to_buy']),
       );
 
   Map<String, dynamic> toJson() => {
@@ -266,6 +377,10 @@ class ShoppingPlanEntry {
         'meals': meals,
         'reason': reason,
         'priority': priority.apiValue,
+        'required_amount': requiredAmount,
+        'package_size': packageSize,
+        'package_unit': packageUnit,
+        'packages_to_buy': packagesToBuy,
       };
 }
 

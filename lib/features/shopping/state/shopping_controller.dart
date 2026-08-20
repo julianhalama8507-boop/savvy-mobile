@@ -110,6 +110,10 @@ class ShoppingController extends AutoDisposeAsyncNotifier<ShoppingData> {
       pricePerUnit: amount <= 0 ? estPrice : estPrice / amount,
       checked: false,
       ownership: ownership,
+      // A manually-created row has no independent SPEC-012 demand — the
+      // real value comes back on the server response and replaces this
+      // optimistic placeholder.
+      requiredAmount: amount,
     );
 
     if (previous != null) {
@@ -204,6 +208,38 @@ class ShoppingController extends AutoDisposeAsyncNotifier<ShoppingData> {
         .transferCheckedToFridge(ref.read(activeWorkspaceIdProvider));
     await syncAllDomains(ref);
     return result;
+  }
+
+  /// SPEC-013 — hands an auto-generated row's buy quantity back to
+  /// automatic recommendation control after the user previously overrode
+  /// it (see `ShoppingItemDraft.amount`'s doc).
+  Future<ShoppingItem> resetProcurement(ShoppingItem item) async {
+    final updated = await ref
+        .read(shoppingRepositoryProvider)
+        .resetProcurement(ref.read(activeWorkspaceIdProvider), item.id);
+    _replace(updated);
+    return updated;
+  }
+
+  /// SPEC-013 (reachable package confirmation) — confirms a package size
+  /// FROM this item. Persists a reusable, workspace-scoped
+  /// `ProcurementProfile` server-side and, when the item is in automatic
+  /// procurement mode, returns it with its buy quantity already
+  /// recomputed. Distinct from [editItem]: this teaches Savvy a REUSABLE
+  /// package size, not a one-off purchase-quantity correction.
+  Future<ShoppingItem> confirmPackageProfile(
+    ShoppingItem item, {
+    required double packageSize,
+    required String packageUnit,
+  }) async {
+    final updated = await ref.read(shoppingRepositoryProvider).confirmPackageProfile(
+          ref.read(activeWorkspaceIdProvider),
+          item.id,
+          packageSize: packageSize,
+          packageUnit: packageUnit,
+        );
+    _replace(updated);
+    return updated;
   }
 
   /// SPEC-006 Goal 3 — materialises the shown plan into concrete list rows.

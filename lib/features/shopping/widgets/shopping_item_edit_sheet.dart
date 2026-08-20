@@ -6,6 +6,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../household/models/household_models.dart';
 import '../../household/state/household_controller.dart';
 import '../models/shopping_models.dart';
+import '../state/shopping_controller.dart';
 
 /// SPEC-005 Goal 3 — the edit sheet for a shopping-list entry.
 ///
@@ -53,6 +54,18 @@ class _ShoppingItemEditSheetState
   late final TextEditingController _price =
       TextEditingController(text: _draft.pricePerUnit.toStringAsFixed(2));
 
+  // SPEC-013: the package-confirmation form is prefilled with the currently
+  // known package (if any) so re-confirming/updating it is just editing
+  // these two fields and tapping "Bestätigen" again.
+  late final TextEditingController _packageSize = TextEditingController(
+    text: widget.item.packageSize == null
+        ? ''
+        : _trim(widget.item.packageSize!),
+  );
+  late final TextEditingController _packageUnit =
+      TextEditingController(text: widget.item.packageUnit ?? widget.item.unit);
+  bool _confirmingPackage = false;
+
   String? _error;
 
   @override
@@ -71,6 +84,8 @@ class _ShoppingItemEditSheetState
     _amount.dispose();
     _unit.dispose();
     _price.dispose();
+    _packageSize.dispose();
+    _packageUnit.dispose();
     super.dispose();
   }
 
@@ -80,6 +95,64 @@ class _ShoppingItemEditSheetState
     if (amount == null || price == null) return;
     setState(() => _draft =
         _draft.copyWith(amount: amount, pricePerUnit: price));
+  }
+
+  Future<void> _resetProcurement() async {
+    try {
+      // The controller replaces this row's state directly (same pattern as
+      // a normal edit) — popping with `null` tells the caller there is no
+      // separate PATCH to send.
+      await ref
+          .read(shoppingControllerProvider.notifier)
+          .resetProcurement(widget.item);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = 'Konnte nicht zurückgesetzt werden.');
+    }
+  }
+
+  Future<void> _confirmPackage() async {
+    final size = double.tryParse(_packageSize.text.replaceAll(',', '.'));
+    final unit = _packageUnit.text.trim();
+    if (size == null || size <= 0) {
+      setState(() => _error = 'Packungsgröße muss größer als 0 sein.');
+      return;
+    }
+    if (unit.isEmpty) {
+      setState(() => _error = 'Einheit darf nicht leer sein.');
+      return;
+    }
+
+    setState(() {
+      _confirmingPackage = true;
+      _error = null;
+    });
+    try {
+      // Confirming reusable package knowledge is a DISTINCT action from
+      // editing "Menge" below — it teaches Savvy the package size for
+      // every future automatic row of this product, and only updates
+      // THIS row's own buy quantity when it is currently in automatic
+      // mode (see backend `confirm_item_package_profile`). The controller
+      // replaces this row's state directly, so closing the sheet here
+      // shows the recomputed "2 × 500 g / Kaufen: 1000 g" immediately.
+      await ref.read(shoppingControllerProvider.notifier).confirmPackageProfile(
+            widget.item,
+            packageSize: size,
+            packageUnit: unit,
+          );
+      if (!mounted) return;
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'Packungsgröße konnte nicht bestätigt werden — passt die '
+            'Einheit zur benötigten Menge?';
+      });
+    } finally {
+      if (mounted) setState(() => _confirmingPackage = false);
+    }
   }
 
   void _submit() {
@@ -137,6 +210,17 @@ class _ShoppingItemEditSheetState
               controller: _name,
               textCapitalization: TextCapitalization.sentences,
               decoration: const InputDecoration(labelText: 'Artikel'),
+            ),
+            const SizedBox(height: 12),
+            _PackageProfileSection(
+              item: widget.item,
+              packageSizeController: _packageSize,
+              packageUnitController: _packageUnit,
+              confirming: _confirmingPackage,
+              onConfirm: _confirmPackage,
+              onReset: widget.item.procurementMode == ProcurementMode.override_
+                  ? _resetProcurement
+                  : null,
             ),
             const SizedBox(height: 12),
             Row(
@@ -261,4 +345,116 @@ class _ShoppingItemEditSheetState
   static String _trim(double value) => value == value.roundToDouble()
       ? value.toStringAsFixed(0)
       : value.toStringAsFixed(2);
+}
+
+/// SPEC-013: the reachable package-confirmation section, shown for every
+/// item — "Benötigt: 750 g" + either "2 × 500 g / Kaufen: 1000 g" (known
+/// package) or "Packungsgröße unbekannt" (unknown), plus an inline
+/// size/unit form to enter/confirm/update the package. Editing "Menge"
+/// above this section (in the parent sheet) is a SEPARATE, one-off
+/// purchase-quantity correction — confirming here instead teaches Savvy a
+/// REUSABLE package size for every future automatic row of this product
+/// (see `ShoppingController.confirmPackageProfile`'s doc).
+class _PackageProfileSection extends StatelessWidget {
+  const _PackageProfileSection({
+    required this.item,
+    required this.packageSizeController,
+    required this.packageUnitController,
+    required this.confirming,
+    required this.onConfirm,
+    this.onReset,
+  });
+
+  final ShoppingItem item;
+  final TextEditingController packageSizeController;
+  final TextEditingController packageUnitController;
+  final bool confirming;
+  final VoidCallback onConfirm;
+  final VoidCallback? onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final required = _ShoppingItemEditSheetState._trim(item.requiredAmount);
+    final packageLine = item.hasKnownPackage
+        ? '${item.packagesToBuy} × ${_ShoppingItemEditSheetState._trim(item.packageSize!)} '
+            '${item.packageUnit} · Kaufen: ${_ShoppingItemEditSheetState._trim(item.amount)} ${item.unit}'
+        : 'Packungsgröße unbekannt';
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceVariant,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Benötigt: $required ${item.unit}',
+            style: theme.textTheme.bodySmall
+                ?.copyWith(color: AppColors.textMuted),
+          ),
+          Text(
+            packageLine,
+            style: theme.textTheme.bodySmall
+                ?.copyWith(color: AppColors.textMuted),
+          ),
+          if (item.procurementMode == ProcurementMode.override_)
+            Text(
+              'Menge manuell angepasst',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.textMuted,
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                flex: 2,
+                child: TextField(
+                  controller: packageSizeController,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                  ],
+                  decoration: const InputDecoration(
+                    labelText: 'Packungsgröße',
+                    isDense: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  controller: packageUnitController,
+                  decoration: const InputDecoration(
+                    labelText: 'Einheit',
+                    isDense: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.tonal(
+                onPressed: confirming ? null : onConfirm,
+                child: Text(item.hasKnownPackage ? 'Ändern' : 'Bestätigen'),
+              ),
+            ],
+          ),
+          if (onReset != null) ...[
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: onReset,
+                child: const Text('Menge automatisch neu berechnen'),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 }

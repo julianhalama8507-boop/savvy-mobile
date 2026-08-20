@@ -146,6 +146,36 @@ class ShoppingRepository {
         await _client.postObject('/shopping/$workspaceId/transfer-to-fridge');
     return TransferResult.fromJson(json);
   }
+
+  /// SPEC-013: hands an auto-generated row's buy quantity back to automatic
+  /// recommendation control after the user previously overrode it — the
+  /// next plan/apply will recompute it from the current shortfall +
+  /// package profile.
+  Future<ShoppingItem> resetProcurement(String workspaceId, int listId) async {
+    final json = await _client
+        .postObject('/shopping/$workspaceId/$listId/reset-procurement');
+    return ShoppingItem.fromJson(json);
+  }
+
+  /// SPEC-013 (reachable package confirmation): confirms a package size
+  /// FROM this Shopping item. The backend derives canonical product
+  /// identity itself — this call never sends a product key or dimension,
+  /// only what the user read off the packaging. Persists a reusable,
+  /// workspace-scoped `ProcurementProfile` and, when this item is in
+  /// automatic procurement mode, returns it with its buy quantity already
+  /// recomputed from the new package size.
+  Future<ShoppingItem> confirmPackageProfile(
+    String workspaceId,
+    int listId, {
+    required double packageSize,
+    required String packageUnit,
+  }) async {
+    final json = await _client.putObject(
+      '/shopping/$workspaceId/$listId/package-profile',
+      body: {'package_size': packageSize, 'package_unit': packageUnit},
+    );
+    return ShoppingItem.fromJson(json);
+  }
 }
 
 final shoppingRepositoryProvider = Provider<ShoppingRepository>(

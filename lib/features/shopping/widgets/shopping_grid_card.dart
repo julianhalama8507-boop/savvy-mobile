@@ -43,7 +43,7 @@ class ShoppingGridCard extends StatelessWidget {
       accent: accent,
       dimmed: item.checked,
       title: item.itemName,
-      quantity: '${_trim(item.amount)} ${item.unit} · ${item.category}',
+      quantity: '${_quantityLabel(item)} · ${item.category}',
       onTap: onEdit,
       onLongPress: onDelete,
       trailing: Align(
@@ -104,6 +104,15 @@ class ShoppingGridCard extends StatelessWidget {
   static String _trim(double value) => value == value.roundToDouble()
       ? value.toStringAsFixed(0)
       : value.toStringAsFixed(1);
+
+  /// SPEC-013: "1000 g (2 × 500 g)" for a known package, else just the
+  /// plain buy quantity — no "Packungsgröße unbekannt" clutter on the
+  /// compact card (that detail lives in the edit sheet).
+  static String _quantityLabel(ShoppingItem item) {
+    final base = '${_trim(item.amount)} ${item.unit}';
+    if (!item.hasKnownPackage) return base;
+    return '$base (${item.packagesToBuy} × ${_trim(item.packageSize!)} ${item.packageUnit})';
+  }
 
   /// A small, safe category → glyph map with a neutral cart fallback.
   static String _categoryGlyph(String category) {

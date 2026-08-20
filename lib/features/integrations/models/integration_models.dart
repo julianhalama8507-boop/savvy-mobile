@@ -63,6 +63,8 @@ class ProductLookupResult {
     this.fatG,
     this.servingSizeG,
     this.source,
+    this.packageQuantity,
+    this.packageUnit,
   });
 
   final bool found;
@@ -85,6 +87,15 @@ class ProductLookupResult {
   final double? servingSizeG;
   final String? source;
 
+  /// SPEC-013C: a deterministically-parsed package/net quantity for this
+  /// concrete barcode product (e.g. 500g) — a SUGGESTION only. Null
+  /// whenever the provider's raw quantity string was missing or ambiguous
+  /// (never guessed). Confirming this into reusable Shopping procurement
+  /// knowledge requires an explicit user action against the
+  /// procurement-profiles endpoint — it is never applied automatically.
+  final double? packageQuantity;
+  final String? packageUnit;
+
   factory ProductLookupResult.fromJson(Map<String, dynamic> json) =>
       ProductLookupResult(
         found: json['found'] as bool? ?? false,
@@ -98,6 +109,8 @@ class ProductLookupResult {
         fatG: _asDoubleOrNull(json['fat_g']),
         servingSizeG: _asDoubleOrNull(json['serving_size_g']),
         source: json['source'] as String?,
+        packageQuantity: _asDoubleOrNull(json['package_quantity']),
+        packageUnit: json['package_unit'] as String?,
       );
 
   /// The gram amount [kcal]/[proteinG]/[carbsG]/[fatG] are reported for,

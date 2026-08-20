@@ -383,7 +383,7 @@ class _PlanSuggestionRow extends StatelessWidget {
           ),
         ),
         Text(
-          '${_trim(entry.amount)} ${entry.unit} · ${entry.est.toStringAsFixed(2)} €',
+          '${_quantityLabel(entry)} · ${entry.est.toStringAsFixed(2)} €',
           style: theme.textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
         ),
       ],
@@ -393,6 +393,15 @@ class _PlanSuggestionRow extends StatelessWidget {
   static String _trim(double value) => value == value.roundToDouble()
       ? value.toStringAsFixed(0)
       : value.toStringAsFixed(1);
+
+  /// SPEC-013: "750 g → 1000 g" when procurement rounding changes the raw
+  /// requirement, else just the plain amount — plan preview shows both
+  /// numbers only when they actually differ.
+  static String _quantityLabel(ShoppingPlanEntry entry) {
+    final base = '${_trim(entry.amount)} ${entry.unit}';
+    if ((entry.requiredAmount - entry.amount).abs() < 0.005) return base;
+    return '${_trim(entry.requiredAmount)} ${entry.unit} → $base';
+  }
 }
 
 class _SummaryStat extends StatelessWidget {
@@ -617,7 +626,7 @@ class _ShoppingRow extends StatelessWidget {
                 ],
               ),
               subtitle: Text(
-                '${_trim(item.amount)} ${item.unit} · ${item.category}',
+                '${_quantityLabel(item)} · ${item.category}',
                 style: theme.textTheme.bodySmall
                     ?.copyWith(color: AppColors.textMuted),
               ),
@@ -659,6 +668,13 @@ class _ShoppingRow extends StatelessWidget {
   static String _trim(double value) => value == value.roundToDouble()
       ? value.toStringAsFixed(0)
       : value.toStringAsFixed(1);
+
+  /// SPEC-013: mirrors `ShoppingGridCard`'s package-aware quantity label.
+  static String _quantityLabel(ShoppingItem item) {
+    final base = '${_trim(item.amount)} ${item.unit}';
+    if (!item.hasKnownPackage) return base;
+    return '$base (${item.packagesToBuy} × ${_trim(item.packageSize!)} ${item.packageUnit})';
+  }
 }
 
 class _OwnerChip extends StatelessWidget {
