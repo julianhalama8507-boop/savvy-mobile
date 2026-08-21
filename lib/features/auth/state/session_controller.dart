@@ -1,25 +1,26 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/network/api_exception.dart';
 import '../data/auth_repository.dart';
 import '../data/token_storage.dart';
+import '../data/workspace_repository.dart';
 import '../models/auth_models.dart';
 
-export '../models/auth_models.dart' show SessionData;
+export '../models/auth_models.dart' show SessionData, WorkspaceSummary;
 
 /// The single source of truth for "who is logged in, on which workspace".
 ///
 /// `null` state means unauthenticated. Non-null means fully resolved: a
-/// live access token AND a workspace id that has been confirmed (via a real
-/// `GET /workspaces/{id}` call) to belong to that user. [AppGate] gates the
-/// entire app on this before anything workspace-scoped is ever built, so
-/// no other controller has to handle "not logged in yet" itself.
+/// live access token, the authoritative list of workspaces this user can
+/// access (`GET /workspaces/mine` — SPEC-014A), and a currently-selected
+/// workspace id drawn from that list. [AppGate] gates the entire app on
+/// this before anything workspace-scoped is ever built, so no other
+/// controller has to handle "not logged in yet" itself.
 ///
 /// Not `autoDispose`: exactly one session exists for the lifetime of the
 /// app process, and every workspace-scoped provider needs it kept alive.
 class SessionController extends AsyncNotifier<SessionData?> {
   /// App start: tries to resume a session from the stored refresh token.
-  /// No stored token, or a refresh/workspace-confirmation failure, both
+  /// No stored token, or a refresh/workspace-discovery failure, both
   /// resolve to `null` (unauthenticated) rather than throwing — a stale or
   /// revoked token is an expected, ordinary case (not an [AsyncError]),
   /// and must land the user cleanly on the login screen, not an error
@@ -101,40 +102,58 @@ class SessionController extends AsyncNotifier<SessionData?> {
     if (current == null) return; // Already signed out; nothing to do.
     try {
       final tokens = await ref.read(authRepositoryProvider).refresh(current.refreshToken);
-      state = AsyncData(await _resolveSession(tokens));
+      state = AsyncData(
+        await _resolveSession(tokens, preferredWorkspaceId: current.workspaceId),
+      );
     } catch (_) {
       await ref.read(tokenStorageProvider).clear();
       state = const AsyncData<SessionData?>(null);
     }
   }
 
-  /// Turns a fresh [AuthTokens] into a confirmed [SessionData]: derives the
-  /// deterministic default-workspace id from the authenticated user id
-  /// (matching the backend's own provisioning convention —
-  /// `_provision_default_workspace` in `savvy/auth/router.py`, which always
-  /// creates exactly `user-{id}-workspace` at registration) and then
-  /// confirms it with a real, bearer-authed call rather than trusting the
-  /// guess. Persists the refresh token on success.
-  Future<SessionData> _resolveSession(AuthTokens tokens) async {
+  /// Turns a fresh [AuthTokens] into a confirmed [SessionData].
+  ///
+  /// SPEC-014A: workspace membership is discovered from the real,
+  /// authoritative `GET /workspaces/mine` — never guessed. A user can now
+  /// belong to more than one workspace (their own personal default plus
+  /// any shared household they've been invited into and accepted), so this
+  /// also decides *which* of those accessible workspaces becomes the
+  /// initially-selected one — see [_selectWorkspaceId].
+  ///
+  /// [preferredWorkspaceId] carries the previously-selected workspace
+  /// across a silent token refresh ([handleUnauthorized]) so an explicit
+  /// in-session workspace switch survives that refresh instead of quietly
+  /// reverting to the default. It is intentionally *not* threaded through
+  /// on a cold app start ([build]) or a fresh [login]/[register] — there is
+  /// no prior in-memory selection to preserve in either case, so the
+  /// default-selection algorithm applies.
+  Future<SessionData> _resolveSession(
+    AuthTokens tokens, {
+    String? preferredWorkspaceId,
+  }) async {
     final authRepo = ref.read(authRepositoryProvider);
+    final workspaceRepo = ref.read(workspaceRepositoryProvider);
     final user = await authRepo.me(tokens.accessToken);
-    final workspaceId = 'user-${tokens.userId}-workspace';
+    final memberships = await workspaceRepo.listMine(tokens.accessToken);
 
-    try {
-      await authRepo.confirmWorkspace(workspaceId, tokens.accessToken);
-    } on ApiException catch (e) {
-      // The deterministic id didn't resolve to a workspace this user can
-      // access. This should not happen for a user who registered through
-      // this same backend (registration always provisions it), but if it
-      // does, this is exactly the "no authoritative source exists" case —
-      // fail loudly rather than inventing a fallback workspace id.
+    if (memberships.isEmpty) {
+      // Every account is provisioned a personal workspace at registration
+      // (`_provision_default_workspace` in `savvy/auth/router.py`), so a
+      // authenticated user with zero accessible workspaces is an
+      // inconsistent backend state, not a legitimate empty case — refusing
+      // to fabricate a workspace id here rather than papering over it.
       throw StateError(
-        'Could not confirm workspace "$workspaceId" for user ${tokens.userId}: '
-        '${e.message}. The backend has no other way for this client to '
-        'discover the user\'s workspace id (no "list my workspaces" '
-        'endpoint exists) — this is a backend gap, not a client bug.',
+        'Authenticated user ${tokens.userId} has zero accessible '
+        'workspaces. This should be impossible under current provisioning '
+        '— refusing to invent a fallback workspace id.',
       );
     }
+
+    final workspaceId = _selectWorkspaceId(
+      memberships: memberships,
+      preferredWorkspaceId: preferredWorkspaceId,
+      userId: tokens.userId,
+    );
 
     await ref.read(tokenStorageProvider).save(
           refreshToken: tokens.refreshToken,
@@ -146,8 +165,76 @@ class SessionController extends AsyncNotifier<SessionData?> {
       email: user.email,
       displayName: user.displayName,
       workspaceId: workspaceId,
+      workspaces: memberships,
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
+    );
+  }
+
+  /// Default-selection rule (SPEC-014A):
+  ///
+  ///  1. If [preferredWorkspaceId] is still in [memberships], keep it — an
+  ///     explicit in-session selection must survive a silent refresh.
+  ///  2. Otherwise prefer the deterministic personal workspace
+  ///     (`user-{userId}-workspace`, matching the backend's own
+  ///     `_provision_default_workspace` convention) if it's in the list.
+  ///  3. Otherwise fall back to the first workspace the backend returned —
+  ///     never a fabricated id; [memberships] is guaranteed non-empty by
+  ///     the caller.
+  static String _selectWorkspaceId({
+    required List<WorkspaceSummary> memberships,
+    required String? preferredWorkspaceId,
+    required int userId,
+  }) {
+    final ids = memberships.map((w) => w.id).toSet();
+    if (preferredWorkspaceId != null && ids.contains(preferredWorkspaceId)) {
+      return preferredWorkspaceId;
+    }
+    final personalWorkspaceId = 'user-$userId-workspace';
+    if (ids.contains(personalWorkspaceId)) return personalWorkspaceId;
+    return memberships.first.id;
+  }
+
+  /// Switches the in-session selected workspace (SPEC-014A).
+  ///
+  /// Flutter — not the backend — owns which of the user's accessible
+  /// workspaces is "current"; this is the one place that selection is
+  /// written. [workspaceId] must already be one of [SessionData.workspaces]
+  /// — selecting an id the backend hasn't confirmed membership for would
+  /// let the client grant itself access the server never approved, which
+  /// this deliberately cannot do (every workspace-scoped request is still
+  /// independently authorized server-side regardless of what's selected
+  /// here).
+  void selectWorkspace(String workspaceId) {
+    final current = state.valueOrNull;
+    if (current == null) return;
+    if (!current.workspaces.any((w) => w.id == workspaceId)) {
+      throw StateError(
+        'Cannot select workspace "$workspaceId": it is not in the '
+        'authoritative /workspaces/mine list for the current session.',
+      );
+    }
+    state = AsyncData(current.copyWith(workspaceId: workspaceId));
+  }
+
+  /// Re-fetches the authoritative workspace list and selects [workspaceId]
+  /// from it. Used right after a successful invitation acceptance: the
+  /// newly joined workspace won't appear in [SessionData.workspaces] until
+  /// `/workspaces/mine` is re-fetched, and it must be selected as the
+  /// current workspace once it does.
+  Future<void> refreshWorkspacesAndSelect(String workspaceId) async {
+    final current = state.valueOrNull;
+    if (current == null) return;
+    final memberships =
+        await ref.read(workspaceRepositoryProvider).listMine(current.accessToken);
+    if (!memberships.any((w) => w.id == workspaceId)) {
+      throw StateError(
+        'Expected workspace "$workspaceId" to appear in /workspaces/mine '
+        'after acceptance, but it did not.',
+      );
+    }
+    state = AsyncData(
+      current.copyWith(workspaces: memberships, workspaceId: workspaceId),
     );
   }
 }

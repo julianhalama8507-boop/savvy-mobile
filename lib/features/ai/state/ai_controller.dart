@@ -216,5 +216,5 @@ final aiControllerProvider =
 /// it can never be confused with sending a prompt: this endpoint is free,
 /// `POST /chat` is not.
 final aiStatusProvider = FutureProvider<AiStatus>((ref) async {
-  return ref.watch(aiRepositoryProvider).fetchStatus(ref.read(activeWorkspaceIdProvider));
+  return ref.watch(aiRepositoryProvider).fetchStatus(ref.watch(activeWorkspaceIdProvider));
 });

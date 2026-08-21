@@ -108,9 +108,14 @@ class ApiClient {
   Future<List<dynamic>> getList(
     String path, {
     Map<String, dynamic>? query,
+    Map<String, String>? headers,
   }) async {
     final response = await _request<List<dynamic>>(
-      () => _dio.get<List<dynamic>>(path, queryParameters: query),
+      () => _dio.get<List<dynamic>>(
+        path,
+        queryParameters: query,
+        options: headers != null ? Options(headers: headers) : null,
+      ),
     );
     return response ?? const <dynamic>[];
   }

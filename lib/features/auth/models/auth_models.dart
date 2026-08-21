@@ -51,21 +51,53 @@ class AuthUser {
   final String displayName;
 }
 
+/// One entry in the authoritative `GET /workspaces/mine` list (SPEC-014A).
+///
+/// Mirrors the backend's `WorkspaceSummaryOut` exactly — see
+/// `savvy/domain/workspace/schemas.py`.
+class WorkspaceSummary {
+  const WorkspaceSummary({
+    required this.id,
+    required this.name,
+    required this.mode,
+    required this.memberId,
+    required this.isOwnerRole,
+  });
+
+  final String id;
+  final String name;
+  final String mode;
+  final String memberId;
+  final bool isOwnerRole;
+
+  factory WorkspaceSummary.fromJson(Map<String, dynamic> json) =>
+      WorkspaceSummary(
+        id: json['id'] as String,
+        name: json['name'] as String,
+        mode: json['mode'] as String,
+        memberId: json['member_id'] as String,
+        isOwnerRole: json['is_owner_role'] as bool,
+      );
+}
+
 /// The single, authoritative "who is acting and where" object every
 /// workspace-scoped provider in the app reads from.
 ///
-/// [workspaceId] is never a compile-time constant: it is derived from the
-/// authenticated [userId] (matching the backend's own deterministic
-/// provisioning convention — see `_provision_default_workspace` in
-/// `savvy/auth/router.py`) and then confirmed with a real, bearer-authed
-/// `GET /workspaces/{id}` call. If that call fails, session resolution
-/// fails loudly rather than falling back to a guess.
+/// SPEC-014A: the backend owns which workspaces a user can access
+/// ([workspaces], fetched from the real `GET /workspaces/mine` list —
+/// never guessed or fabricated); Flutter owns which of those accessible
+/// workspaces is currently selected ([workspaceId]). [workspaceId] is
+/// always a member of [workspaces] — enforced by
+/// [SessionController._selectWorkspaceId] and
+/// [SessionController.selectWorkspace], never assigned directly from
+/// outside this file.
 class SessionData {
   const SessionData({
     required this.userId,
     required this.email,
     required this.displayName,
     required this.workspaceId,
+    required this.workspaces,
     required this.accessToken,
     required this.refreshToken,
   });
@@ -74,10 +106,13 @@ class SessionData {
   final String email;
   final String displayName;
   final String workspaceId;
+  final List<WorkspaceSummary> workspaces;
   final String accessToken;
   final String refreshToken;
 
   SessionData copyWith({
+    String? workspaceId,
+    List<WorkspaceSummary>? workspaces,
     String? accessToken,
     String? refreshToken,
   }) {
@@ -85,7 +120,8 @@ class SessionData {
       userId: userId,
       email: email,
       displayName: displayName,
-      workspaceId: workspaceId,
+      workspaceId: workspaceId ?? this.workspaceId,
+      workspaces: workspaces ?? this.workspaces,
       accessToken: accessToken ?? this.accessToken,
       refreshToken: refreshToken ?? this.refreshToken,
     );

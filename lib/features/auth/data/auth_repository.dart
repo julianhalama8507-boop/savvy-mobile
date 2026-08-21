@@ -73,18 +73,6 @@ class AuthRepository {
     );
     return AuthUser.fromJson(json);
   }
-
-  /// Confirms [workspaceId] is real and the token's owner is an active
-  /// member of it, returning nothing beyond the confirmation itself — the
-  /// caller only needs "did this succeed", not the full workspace payload.
-  /// Throws [ApiException] (403/404) if the id is wrong, rather than the
-  /// client silently accepting an unverified guess.
-  Future<void> confirmWorkspace(String workspaceId, String accessToken) async {
-    await _client.getObject(
-      '/workspaces/$workspaceId',
-      headers: {'Authorization': 'Bearer $accessToken'},
-    );
-  }
 }
 
 final authRepositoryProvider = Provider<AuthRepository>(

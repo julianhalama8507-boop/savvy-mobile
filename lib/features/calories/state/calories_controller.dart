@@ -21,7 +21,7 @@ class CaloriesLogController
   Future<List<CalorieLogEntry>> build() {
     return ref
         .watch(caloriesRepositoryProvider)
-        .fetchTodayLogs(ref.read(activeWorkspaceIdProvider));
+        .fetchTodayLogs(ref.watch(activeWorkspaceIdProvider));
   }
 
   Future<void> refresh() async {

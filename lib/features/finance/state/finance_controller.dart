@@ -18,10 +18,11 @@ class FinanceController extends AutoDisposeAsyncNotifier<FinanceOverview> {
   @override
   Future<FinanceOverview> build() async {
     final repo = ref.watch(financeRepositoryProvider);
+    final workspaceId = ref.watch(activeWorkspaceIdProvider);
     final results = await Future.wait<dynamic>([
-      repo.fetchStatus(ref.read(activeWorkspaceIdProvider)),
-      repo.fetchEfficiency(ref.read(activeWorkspaceIdProvider)),
-      repo.fetchLedger(ref.read(activeWorkspaceIdProvider)),
+      repo.fetchStatus(workspaceId),
+      repo.fetchEfficiency(workspaceId),
+      repo.fetchLedger(workspaceId),
     ]);
     return FinanceOverview(
       status: results[0] as FinanceStatus,

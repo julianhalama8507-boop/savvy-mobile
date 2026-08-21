@@ -54,11 +54,12 @@ class ShoppingController extends AutoDisposeAsyncNotifier<ShoppingData> {
   @override
   Future<ShoppingData> build() async {
     final repo = ref.watch(shoppingRepositoryProvider);
+    final workspaceId = ref.watch(activeWorkspaceIdProvider);
     final results = await Future.wait<dynamic>([
       // SPEC-006: the prioritized list carries per-row urgency tags in one
       // round trip, so "heute nötig" is backend-derived, not a client guess.
-      repo.fetchPrioritized(ref.read(activeWorkspaceIdProvider)),
-      repo.fetchPlan(ref.read(activeWorkspaceIdProvider), days: 7),
+      repo.fetchPrioritized(workspaceId),
+      repo.fetchPlan(workspaceId, days: 7),
     ]);
     return ShoppingData(
       items: results[0] as List<ShoppingItem>,

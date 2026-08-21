@@ -11,7 +11,7 @@ class RecipesController extends AutoDisposeAsyncNotifier<List<Recipe>> {
   @override
   Future<List<Recipe>> build() =>
       ref.watch(recipesRepositoryProvider).fetchRecipes(
-            ref.read(activeWorkspaceIdProvider),
+            ref.watch(activeWorkspaceIdProvider),
           );
 
   Future<void> refresh() async {

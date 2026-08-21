@@ -14,7 +14,7 @@ import '../models/today_models.dart';
 class TodayController extends AutoDisposeAsyncNotifier<TodayResponse> {
   @override
   Future<TodayResponse> build() {
-    return ref.watch(todayRepositoryProvider).fetchToday(ref.read(activeWorkspaceIdProvider));
+    return ref.watch(todayRepositoryProvider).fetchToday(ref.watch(activeWorkspaceIdProvider));
   }
 
   /// Re-fetches the Today payload (pull-to-refresh, retry, cross-domain sync).

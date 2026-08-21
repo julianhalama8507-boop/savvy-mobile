@@ -79,10 +79,11 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
   Future<KitchenData> build() async {
     final repo = ref.watch(inventoryRepositoryProvider);
     final filter = ref.watch(ownerFilterProvider);
+    final workspaceId = ref.watch(activeWorkspaceIdProvider);
     final results = await Future.wait<dynamic>([
-      repo.fetchInventory(ref.read(activeWorkspaceIdProvider),
+      repo.fetchInventory(workspaceId,
           ownerFilter: filter.toQuery(ref.read(activeUserIdProvider))),
-      repo.fetchExpiryRadar(ref.read(activeWorkspaceIdProvider), daysAhead: 2),
+      repo.fetchExpiryRadar(workspaceId, daysAhead: 2),
     ]);
     return KitchenData(
       items: results[0] as List<InventoryItem>,

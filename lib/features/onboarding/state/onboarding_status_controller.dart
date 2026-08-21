@@ -19,6 +19,14 @@ class OnboardingStatusController extends AsyncNotifier<bool> {
   /// A failure here propagates as [AsyncError] — [AppGate] renders the
   /// error state with its retry CTA rather than silently assuming "not
   /// onboarded" and wiping the user back into the funnel.
+  ///
+  /// Deliberately `ref.read`, not `ref.watch`, on [activeWorkspaceIdProvider]:
+  /// `has_completed_onboarding` is keyed by `user_id` server-side
+  /// (`savvy/domain/onboarding/models.py`), not by workspace — the
+  /// `{workspace_id}` path segment is kept only for backward-compatible URL
+  /// shape and doesn't affect the result. Reacting to a workspace switch
+  /// here would refetch a value that cannot have changed, and worse, could
+  /// spuriously re-run [AppGate]'s onboarding/dashboard gate for no reason.
   @override
   Future<bool> build() async {
     final status = await ref

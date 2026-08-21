@@ -2,11 +2,18 @@
 /// `HouseholdMemberOut` and the ownership pair carried by every ownable row
 /// (`owner_id` / `owner_name` / `visibility_tag`).
 ///
-/// Backend contract (`savvy/api/v1/routers/household.py`):
-///  * `GET   /household/{ws}`                     -> [Household]
-///  * `PATCH /household/{ws}`                     <- `{mode}`
-///  * `POST  /household/{ws}/members`             <- `{name, link_user_id?}`
-///  * `PATCH /household/{ws}/members/{member_id}` <- `{name?, is_active?}`
+/// Backend contract (`savvy/domain/household/router.py`):
+///  * `GET    /household/{ws}`                     -> [Household]
+///  * `PATCH  /household/{ws}`                     <- `{mode}`
+///  * `POST   /household/{ws}/members`             <- `{name}` (account-less only — see SPEC-014A)
+///  * `PATCH  /household/{ws}/members/{member_id}` <- `{name?, is_active?}`
+///
+/// SPEC-014A invitation contract (real account membership):
+///  * `POST   /household/{ws}/invitations`             -> [InvitationCreateResult]
+///  * `GET    /household/{ws}/invitations`              -> `List<Invitation>`
+///  * `DELETE /household/{ws}/invitations/{id}`         -> 204
+///  * `POST   /household/invitations/preview` <- `{token}` -> [InvitationPreview]
+///  * `POST   /household/invitations/accept`  <- `{token}` -> [InvitationAcceptResult]
 library;
 
 double _asDouble(dynamic v) => v == null ? 0 : (v as num).toDouble();
@@ -202,5 +209,117 @@ class Household {
         members: (json['members'] as List<dynamic>? ?? const [])
             .map((m) => HouseholdMember.fromJson(m as Map<String, dynamic>))
             .toList(),
+      );
+}
+
+/// SPEC-014A: derived invitation lifecycle state, mirroring the backend's
+/// `InvitationState` exactly (`savvy/domain/household/models.py`).
+enum InvitationState {
+  pending('pending', 'Ausstehend'),
+  accepted('accepted', 'Angenommen'),
+  expired('expired', 'Abgelaufen'),
+  revoked('revoked', 'Widerrufen');
+
+  const InvitationState(this.apiValue, this.label);
+
+  final String apiValue;
+  final String label;
+
+  static InvitationState fromApi(String? value) => InvitationState.values.firstWhere(
+        (s) => s.apiValue == value,
+        orElse: () => InvitationState.pending,
+      );
+}
+
+/// Mirrors `InvitationCreateOut` — returned exactly once, at creation. This
+/// is the only response that ever carries the raw [token]; nothing else in
+/// the app persists or re-displays it after this screen closes.
+class InvitationCreateResult {
+  const InvitationCreateResult({
+    required this.id,
+    required this.token,
+    required this.workspaceId,
+    required this.expiresAt,
+  });
+
+  final String id;
+  final String token;
+  final String workspaceId;
+  final DateTime expiresAt;
+
+  factory InvitationCreateResult.fromJson(Map<String, dynamic> json) =>
+      InvitationCreateResult(
+        id: json['id'] as String,
+        token: json['token'] as String,
+        workspaceId: json['workspace_id'] as String,
+        expiresAt: DateTime.parse(json['expires_at'] as String),
+      );
+}
+
+/// Mirrors `InvitationOut` — safe metadata for the owner's list view. Never
+/// carries the raw token or its hash.
+class Invitation {
+  const Invitation({
+    required this.id,
+    required this.createdAt,
+    required this.expiresAt,
+    required this.state,
+  });
+
+  final String id;
+  final DateTime createdAt;
+  final DateTime expiresAt;
+  final InvitationState state;
+
+  factory Invitation.fromJson(Map<String, dynamic> json) => Invitation(
+        id: json['id'] as String,
+        createdAt: DateTime.parse(json['created_at'] as String),
+        expiresAt: DateTime.parse(json['expires_at'] as String),
+        state: InvitationState.fromApi(json['state'] as String?),
+      );
+}
+
+/// Mirrors `InvitationPreviewOut` — deliberately minimal (no member list,
+/// no balances, no other workspace data) so a still-undecided invitee never
+/// sees anything beyond what's needed to decide whether to accept.
+class InvitationPreview {
+  const InvitationPreview({
+    required this.id,
+    required this.workspaceName,
+    required this.expiresAt,
+    required this.state,
+  });
+
+  final String id;
+  final String workspaceName;
+  final DateTime expiresAt;
+  final InvitationState state;
+
+  factory InvitationPreview.fromJson(Map<String, dynamic> json) => InvitationPreview(
+        id: json['id'] as String,
+        workspaceName: json['workspace_name'] as String,
+        expiresAt: DateTime.parse(json['expires_at'] as String),
+        state: InvitationState.fromApi(json['state'] as String?),
+      );
+}
+
+/// Mirrors `InvitationAcceptOut` — everything Flutter needs to select the
+/// newly joined workspace and show the resulting membership.
+class InvitationAcceptResult {
+  const InvitationAcceptResult({
+    required this.workspaceId,
+    required this.workspaceName,
+    required this.member,
+  });
+
+  final String workspaceId;
+  final String workspaceName;
+  final HouseholdMember member;
+
+  factory InvitationAcceptResult.fromJson(Map<String, dynamic> json) =>
+      InvitationAcceptResult(
+        workspaceId: json['workspace_id'] as String,
+        workspaceName: json['workspace_name'] as String,
+        member: HouseholdMember.fromJson(json['member'] as Map<String, dynamic>),
       );
 }

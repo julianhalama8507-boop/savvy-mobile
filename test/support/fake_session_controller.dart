@@ -24,6 +24,15 @@ class FakeSessionController extends SessionController {
         email: 'test@example.com',
         displayName: 'Test User',
         workspaceId: 'test-workspace',
+        workspaces: [
+          WorkspaceSummary(
+            id: 'test-workspace',
+            name: 'Test Workspace',
+            mode: 'single',
+            memberId: 'test-member',
+            isOwnerRole: true,
+          ),
+        ],
         accessToken: 'fake-access-token',
         refreshToken: 'fake-refresh-token',
       );

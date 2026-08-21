@@ -14,7 +14,7 @@ class HouseholdController extends AsyncNotifier<Household> {
   Future<Household> build() async {
     return ref
         .watch(householdRepositoryProvider)
-        .fetchHousehold(ref.read(activeWorkspaceIdProvider));
+        .fetchHousehold(ref.watch(activeWorkspaceIdProvider));
   }
 
   Future<void> refresh() async {
@@ -31,10 +31,10 @@ class HouseholdController extends AsyncNotifier<Household> {
     state = AsyncData(updated);
   }
 
-  Future<void> addMember(String name, {int? linkUserId}) async {
+  Future<void> addMember(String name) async {
     await ref
         .read(householdRepositoryProvider)
-        .addMember(ref.read(activeWorkspaceIdProvider), name: name, linkUserId: linkUserId);
+        .addMember(ref.read(activeWorkspaceIdProvider), name: name);
     await refresh();
   }
 
