@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:savvy/features/calories/data/calories_repository.dart';
 import 'package:savvy/features/calories/models/calories_models.dart';
+import 'package:savvy/features/calories/models/food_search_models.dart';
 import 'package:savvy/features/calories/state/calories_controller.dart';
 import 'package:savvy/features/today/data/today_repository.dart';
 import 'package:savvy/features/today/models/today_models.dart';
@@ -11,8 +12,16 @@ import 'package:savvy/features/auth/state/session_controller.dart';
 
 import 'support/fake_session_controller.dart';
 
-/// SPEC-011B Phase 1 — no network: fake repositories are injected via
-/// provider overrides, mirroring the pattern in `test/ai_controller_test.dart`.
+/// SPEC-011B Phase 1 / SPEC-015C — no network: fake repositories are
+/// injected via provider overrides, mirroring the pattern in
+/// `test/ai_controller_test.dart`.
+///
+/// Rewritten for SPEC-015C against the CURRENT real contract
+/// (`calories_repository.dart` / `calories_models.dart`) — the previous
+/// revision of this file predated the SPEC-011F rewrite and used a
+/// nonexistent `RecentLoggableProduct` class, an int `id`, and an int
+/// `deleteLog` signature that never matched the live `CaloriesRepository`
+/// interface. See `calories_models_test.dart`'s header for the same note.
 
 Map<String, dynamic> _todayJson({double total = 0}) => {
       'workspace_id': 'default-workspace',
@@ -71,11 +80,13 @@ class FakeTodayRepository implements TodayRepository {
 
 class FakeCaloriesRepository implements CaloriesRepository {
   int logCallCount = 0;
+  int logFromFoodCallCount = 0;
   int deleteCallCount = 0;
   int listCallCount = 0;
   final List<CalorieLogEntry> logs = [];
   Object? failLogWith;
   Object? failDeleteWith;
+  int _nextId = 1;
 
   @override
   Future<List<CalorieLogEntry>> fetchTodayLogs(String workspaceId) async {
@@ -84,18 +95,16 @@ class FakeCaloriesRepository implements CaloriesRepository {
   }
 
   @override
-  Future<CalorieLogEntry> logFood(
-      String workspaceId, FoodLogRequest request) async {
+  Future<CalorieLogEntry> logFood(String workspaceId, FoodLogRequest request) async {
     logCallCount++;
     final err = failLogWith;
     if (err != null) throw err;
     final entry = CalorieLogEntry(
-      id: logs.length + 1,
+      id: '${_nextId++}',
       itemName: request.name,
       calories: request.kcal,
       date: DateTime(2026, 8, 7),
       source: request.source,
-      grams: request.grams,
       carbsG: request.carbsG,
       proteinG: request.proteinG,
       fatG: request.fatG,
@@ -105,17 +114,32 @@ class FakeCaloriesRepository implements CaloriesRepository {
   }
 
   @override
-  Future<void> deleteLog(String workspaceId, int logId) async {
+  Future<CalorieLogEntry> logFromFood(String workspaceId, LogFromFoodRequest request) async {
+    logFromFoodCallCount++;
+    final err = failLogWith;
+    if (err != null) throw err;
+    final entry = CalorieLogEntry(
+      id: '${_nextId++}',
+      itemName: 'Catalog Food',
+      calories: 106.8,
+      date: DateTime(2026, 8, 7),
+      source: request.provider == 'usda' ? 'food_search' : 'barcode_scan',
+      provider: request.provider,
+      providerExternalId: request.externalId,
+      quantityValue: request.quantityValue,
+      quantityUnit: request.quantityUnit,
+    );
+    logs.insert(0, entry);
+    return entry;
+  }
+
+  @override
+  Future<void> deleteLog(String workspaceId, String logId) async {
     deleteCallCount++;
     final err = failDeleteWith;
     if (err != null) throw err;
     logs.removeWhere((e) => e.id == logId);
   }
-
-  @override
-  Future<List<RecentLoggableProduct>> fetchRecent(String workspaceId,
-          {int limit = 8}) async =>
-      const [];
 }
 
 Future<ProviderContainer> makeContainer(
@@ -191,6 +215,36 @@ void main() {
           reason: 'creating a log must refresh /today, not just the list');
     });
 
+    test('logFromFood (SPEC-015C) persists via the repository and refreshes '
+        'both the log list and Today, exactly like createLog', () async {
+      final caloriesRepo = FakeCaloriesRepository();
+      final todayRepo = FakeTodayRepository()..totalOnNextFetch = 0;
+      final container = await makeContainer(caloriesRepo, todayRepo);
+
+      await container.read(caloriesLogControllerProvider.future);
+      await container.read(todayControllerProvider.future);
+      todayRepo.totalOnNextFetch = 106.8;
+
+      await container.read(caloriesLogControllerProvider.notifier).logFromFood(
+            const LogFromFoodRequest(
+              provider: 'usda',
+              externalId: '1105073',
+              quantityValue: 120,
+            ),
+          );
+
+      expect(caloriesRepo.logFromFoodCallCount, 1);
+      final logs = container.read(caloriesLogControllerProvider).value!;
+      expect(logs, hasLength(1));
+      expect(logs.first.provider, 'usda');
+      expect(logs.first.providerExternalId, '1105073');
+
+      final today = container.read(todayControllerProvider).value!;
+      expect(today.macros.total, 106.8);
+      expect(todayRepo.fetchCount, 2,
+          reason: 'logFromFood must refresh /today, not just the list');
+    });
+
     test('deleteLog removes via the repository and refreshes both providers',
         () async {
       final caloriesRepo = FakeCaloriesRepository();
@@ -219,7 +273,7 @@ void main() {
         () async {
       final caloriesRepo = FakeCaloriesRepository()
         ..failLogWith = DioException(
-          requestOptions: RequestOptions(path: '/calories/ws/log'),
+          requestOptions: RequestOptions(path: '/nutrition/ws/log'),
         );
       final todayRepo = FakeTodayRepository();
       final container = await makeContainer(caloriesRepo, todayRepo);
@@ -237,7 +291,7 @@ void main() {
   });
 
   group('CaloriesUiController — double-submit / double-delete guards', () {
-    test('a second submit while one is in flight is ignored', () async {
+    test('a second manual submit while one is in flight is ignored', () async {
       final caloriesRepo = FakeCaloriesRepository();
       final todayRepo = FakeTodayRepository();
       final container = await makeContainer(caloriesRepo, todayRepo);
@@ -251,6 +305,23 @@ void main() {
       await Future.wait([first, second]);
       expect(caloriesRepo.logCallCount, 1,
           reason: 'the concurrent second submit must be dropped, not queued');
+    });
+
+    test('submitFromFood shares the same in-flight guard as submitManualLog',
+        () async {
+      final caloriesRepo = FakeCaloriesRepository();
+      final todayRepo = FakeTodayRepository();
+      final container = await makeContainer(caloriesRepo, todayRepo);
+      final ui = container.read(caloriesUiControllerProvider.notifier);
+
+      final first = ui.submitManualLog(const FoodLogRequest(name: 'A', kcal: 10));
+      final second = ui.submitFromFood(
+        const LogFromFoodRequest(provider: 'usda', externalId: '1', quantityValue: 100),
+      );
+
+      await Future.wait([first, second]);
+      expect(caloriesRepo.logCallCount + caloriesRepo.logFromFoodCallCount, 1,
+          reason: 'manual and catalog submit share one in-flight guard');
     });
 
     test('a second delete for the same row while one is in flight is ignored',
@@ -281,7 +352,7 @@ void main() {
       final id = container.read(caloriesLogControllerProvider).value!.first.id;
 
       caloriesRepo.failDeleteWith = DioException(
-        requestOptions: RequestOptions(path: '/calories/ws/logs/$id'),
+        requestOptions: RequestOptions(path: '/nutrition/ws/log/$id'),
       );
       final ui = container.read(caloriesUiControllerProvider.notifier);
 

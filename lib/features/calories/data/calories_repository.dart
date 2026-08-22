@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_client.dart';
 import '../models/calories_models.dart';
+import '../models/food_search_models.dart';
 
 /// Repository for today's individual calorie-log rows.
 ///
@@ -49,6 +50,22 @@ class CaloriesRepository {
 
   Future<void> deleteLog(String workspaceId, String logId) =>
       _client.delete('/nutrition/$workspaceId/log/$logId');
+
+  /// Catalog-based food logging (SPEC-015C) — `POST
+  /// /nutrition/{workspace_id}/logs/from-food`. Deliberately takes a
+  /// [LogFromFoodRequest], never kcal/macro fields: the backend re-resolves
+  /// `provider`/`externalId` and computes the persisted nutrition itself
+  /// (see that model's header for the hard source-of-truth rule).
+  Future<CalorieLogEntry> logFromFood(
+    String workspaceId,
+    LogFromFoodRequest request,
+  ) async {
+    final json = await _client.postObject(
+      '/nutrition/$workspaceId/logs/from-food',
+      body: request.toJson(),
+    );
+    return CalorieLogEntry.fromJson(json);
+  }
 }
 
 final caloriesRepositoryProvider = Provider<CaloriesRepository>(

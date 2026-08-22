@@ -11,6 +11,7 @@ import '../../../core/widgets/barcode_scanner_view.dart';
 import '../../integrations/data/integrations_repository.dart';
 import '../../integrations/models/integration_models.dart';
 import '../models/calories_models.dart';
+import '../models/food_search_models.dart';
 import '../state/calories_controller.dart';
 
 /// Opens the scan-to-log flow as a full-screen route (the camera needs the
@@ -21,13 +22,23 @@ import '../state/calories_controller.dart';
 /// No step is skipped, and no nutrition value is invented anywhere in this
 /// file — everything either comes from the backend response or from what
 /// the person typed themselves.
+///
+/// SPEC-015C upgrade: when OpenFoodFacts genuinely resolves the barcode to
+/// usable per-100g nutrition, submission goes through the same
+/// server-authoritative `POST /nutrition/{workspace_id}/logs/from-food`
+/// command the USDA search flow uses (`provider: 'openfoodfacts'`,
+/// `external_id: <barcode>`) — the scanned kcal/macros shown here are only
+/// ever a preview, never the value actually persisted. When the barcode is
+/// unrecognized (or the provider result can't be used for authoritative
+/// logging — e.g. a non-per-100g basis), the flow degrades to a manual
+/// entry, exactly as before, with `source: 'manual'`.
 Future<void> showScanLogSheet(BuildContext context) {
   return Navigator.of(context).push(
     MaterialPageRoute(fullscreenDialog: true, builder: (_) => const _ScanLogFlow()),
   );
 }
 
-enum _ScanStage { scanning, lookingUp, confirming, lookupFailed }
+enum _ScanStage { scanning, lookingUp, confirmingCatalog, confirmingManual, lookupFailed }
 
 class _ScanLogFlow extends ConsumerStatefulWidget {
   const _ScanLogFlow();
@@ -39,18 +50,26 @@ class _ScanLogFlow extends ConsumerStatefulWidget {
 class _ScanLogFlowState extends ConsumerState<_ScanLogFlow> {
   _ScanStage _stage = _ScanStage.scanning;
   String? _lookupError;
+  String? _barcode;
   ProductLookupResult? _result;
 
+  // Catalog (authoritative) path — quantity only, no macro fields, since
+  // the persisted values are always backend-computed for this path.
+  final _catalogGrams = TextEditingController(text: '100');
+  String? _catalogError;
+
+  // Manual-fallback path — identical shape to manual_log_sheet.dart.
   final _name = TextEditingController();
   final _kcal = TextEditingController();
   final _grams = TextEditingController();
   final _carbs = TextEditingController();
   final _protein = TextEditingController();
   final _fat = TextEditingController();
-  String? _formError;
+  String? _manualError;
 
   @override
   void dispose() {
+    _catalogGrams.dispose();
     _name.dispose();
     _kcal.dispose();
     _grams.dispose();
@@ -61,7 +80,10 @@ class _ScanLogFlowState extends ConsumerState<_ScanLogFlow> {
   }
 
   Future<void> _onDetect(String code) async {
-    setState(() => _stage = _ScanStage.lookingUp);
+    setState(() {
+      _stage = _ScanStage.lookingUp;
+      _barcode = code;
+    });
     try {
       final result = await ref
           .read(integrationsRepositoryProvider)
@@ -85,85 +107,93 @@ class _ScanLogFlowState extends ConsumerState<_ScanLogFlow> {
     }
   }
 
-  /// Pre-fills the confirmation form from the backend's answer only. A
-  /// `found: false` result is not an error — it just means nothing to
-  /// prefill, so the person fills in the name/calories themselves, exactly
-  /// like a manual entry (with `source: 'barcode'` preserved for tracking).
+  /// Branches on whether the result is genuinely usable for authoritative
+  /// catalog logging — per-100g basis with all four macros present, which
+  /// is what the backend's catalog-log command requires (see
+  /// `savvy/domain/nutrition/router.py::create_nutrition_log_from_food`).
+  /// A `found: false` result, or a found-but-unusable one, falls back to
+  /// manual entry exactly as before — never a guess at missing data.
   void _applyResult(ProductLookupResult result) {
     _result = result;
+    final usableForCatalog = result.found &&
+        result.nutritionBasis == NutritionBasis.per100g &&
+        result.kcal != null &&
+        result.proteinG != null &&
+        result.carbsG != null &&
+        result.fatG != null;
+
+    if (usableForCatalog) {
+      setState(() => _stage = _ScanStage.confirmingCatalog);
+      return;
+    }
+
+    // Manual fallback — prefill whatever partial data exists (e.g. a name
+    // without complete macros), the person fills in the rest themselves.
     if (result.found) {
       _name.text = result.productName ?? '';
-      // reportedBasisGrams is the gram amount kcal/macros are reported
-      // for (100g, or the backend's serving/package size) — null means
-      // the basis couldn't be determined safely, so nothing is prefilled
-      // rather than guessing.
-      final basisGrams = result.reportedBasisGrams;
-      if (basisGrams != null && basisGrams > 0) {
-        // Prefill "grams eaten" with the reported basis as a starting
-        // point the person adjusts — not a silently assumed total.
-        _grams.text = _trim(basisGrams);
-        if (result.kcal != null) _kcal.text = _trim(result.kcal!);
-        if (result.carbsG != null) _carbs.text = _trim(result.carbsG!);
-        if (result.proteinG != null) _protein.text = _trim(result.proteinG!);
-        if (result.fatG != null) _fat.text = _trim(result.fatG!);
-      }
-      // If basisGrams is null, every field above stays blank — an
-      // unrecognized nutrition basis must never be silently treated as
-      // per-100g.
+      if (result.kcal != null) _grams.text = '100';
     }
-    setState(() => _stage = _ScanStage.confirming);
+    setState(() => _stage = _ScanStage.confirmingManual);
   }
-
-  String _trim(double v) =>
-      v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
 
   double? _parse(String text) {
-    final trimmed = text.trim();
+    final trimmed = text.trim().replaceAll(',', '.');
     if (trimmed.isEmpty) return null;
-    return double.tryParse(trimmed.replaceAll(',', '.'));
+    return double.tryParse(trimmed);
   }
 
-  Future<void> _submit() async {
+  Future<void> _submitCatalog() async {
+    final barcode = _barcode;
+    if (barcode == null) return;
+    final grams = _parse(_catalogGrams.text);
+    if (grams == null || grams <= 0) {
+      setState(() => _catalogError = 'Bitte eine gültige Menge in Gramm eingeben.');
+      return;
+    }
+    setState(() => _catalogError = null);
+
+    final ok = await ref.read(caloriesUiControllerProvider.notifier).submitFromFood(
+          LogFromFoodRequest(
+            provider: 'openfoodfacts',
+            externalId: barcode,
+            quantityValue: grams,
+          ),
+        );
+    if (!mounted) return;
+    if (ok) Navigator.of(context).pop();
+  }
+
+  Future<void> _submitManual() async {
     final name = _name.text.trim();
     final kcal = _parse(_kcal.text);
 
     if (name.isEmpty) {
-      setState(() => _formError = 'Bitte einen Namen eingeben.');
+      setState(() => _manualError = 'Bitte einen Namen eingeben.');
       return;
     }
     if (kcal == null || kcal <= 0) {
-      setState(() => _formError = 'Bitte gültige Kalorien eingeben.');
+      setState(() => _manualError = 'Bitte gültige Kalorien eingeben.');
       return;
     }
     for (final field in [_grams, _carbs, _protein, _fat]) {
       if (field.text.trim().isNotEmpty && _parse(field.text) == null) {
-        setState(() => _formError = 'Bitte gültige Zahlen eingeben.');
+        setState(() => _manualError = 'Bitte gültige Zahlen eingeben.');
         return;
       }
     }
-    setState(() => _formError = null);
+    setState(() => _manualError = null);
 
     final request = FoodLogRequest(
       name: name,
       kcal: kcal,
       grams: _parse(_grams.text),
-      // Only a genuinely per-100g figure may be forwarded under this
-      // field's contract — a per-serving/per-package value mislabeled as
-      // per-100g would silently corrupt any later recompute.
-      kcalPer100:
-          _result?.nutritionBasis == NutritionBasis.per100g ? _result?.kcal : null,
-      // Mirrors the backend's `NutritionLogSource.barcode_scan` enum value
-      // exactly (SPEC-011F) — 'barcode' alone is not a valid member and
-      // would 422.
-      source: 'barcode_scan',
+      source: 'manual',
       carbsG: _parse(_carbs.text),
       proteinG: _parse(_protein.text),
       fatG: _parse(_fat.text),
     );
 
-    final ok = await ref
-        .read(caloriesUiControllerProvider.notifier)
-        .submitManualLog(request);
+    final ok = await ref.read(caloriesUiControllerProvider.notifier).submitManualLog(request);
     if (!mounted) return;
     if (ok) Navigator.of(context).pop();
   }
@@ -173,6 +203,7 @@ class _ScanLogFlowState extends ConsumerState<_ScanLogFlow> {
       _stage = _ScanStage.scanning;
       _lookupError = null;
       _result = null;
+      _barcode = null;
     });
   }
 
@@ -191,7 +222,14 @@ class _ScanLogFlowState extends ConsumerState<_ScanLogFlow> {
             onRetry: _retryScan,
             onCancel: () => Navigator.of(context).pop(),
           ),
-        _ScanStage.confirming => _ConfirmView(
+        _ScanStage.confirmingCatalog => _CatalogConfirmView(
+            result: _result!,
+            gramsController: _catalogGrams,
+            error: _catalogError,
+            onCancel: () => Navigator.of(context).pop(),
+            onSubmit: _submitCatalog,
+          ),
+        _ScanStage.confirmingManual => _ManualConfirmView(
             found: _result?.found ?? false,
             name: _name,
             kcal: _kcal,
@@ -199,9 +237,9 @@ class _ScanLogFlowState extends ConsumerState<_ScanLogFlow> {
             carbs: _carbs,
             protein: _protein,
             fat: _fat,
-            error: _formError,
+            error: _manualError,
             onCancel: () => Navigator.of(context).pop(),
-            onSubmit: _submit,
+            onSubmit: _submitManual,
           ),
       },
     );
@@ -279,8 +317,169 @@ class _LookupFailedView extends StatelessWidget {
   }
 }
 
-class _ConfirmView extends ConsumerWidget {
-  const _ConfirmView({
+/// The authoritative catalog path: a real OpenFoodFacts product was found
+/// with usable per-100g nutrition. Only quantity is entered here — the
+/// preview below is display-only (see this file's header); submit sends
+/// only `provider`/`external_id`/`quantity`, never the previewed numbers.
+class _CatalogConfirmView extends ConsumerWidget {
+  const _CatalogConfirmView({
+    required this.result,
+    required this.gramsController,
+    required this.error,
+    required this.onCancel,
+    required this.onSubmit,
+  });
+
+  final ProductLookupResult result;
+  final TextEditingController gramsController;
+  final String? error;
+  final VoidCallback onCancel;
+  final VoidCallback onSubmit;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final ui = ref.watch(caloriesUiControllerProvider);
+    final displayError = error ?? ui.submitError;
+
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(Spacing.xl),
+        child: ListView(
+          children: [
+            Row(
+              children: [
+                Icon(Icons.check_circle_rounded, color: AppColors.success),
+                const SizedBox(width: Spacing.sm),
+                Expanded(
+                  child: Text(result.productName ?? 'Produkt gefunden',
+                      style: theme.textTheme.titleMedium),
+                ),
+              ],
+            ),
+            if (result.brand != null) ...[
+              const SizedBox(height: Spacing.xs),
+              Text(result.brand!,
+                  style: theme.textTheme.bodyMedium?.copyWith(color: AppColors.textMuted)),
+            ],
+            const SizedBox(height: Spacing.lg),
+            TextField(
+              controller: gramsController,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
+              decoration: const InputDecoration(labelText: 'Menge (g)'),
+            ),
+            const SizedBox(height: Spacing.lg),
+            AnimatedBuilder(
+              animation: gramsController,
+              builder: (context, _) => _CatalogPreview(
+                result: result,
+                gramsText: gramsController.text,
+              ),
+            ),
+            if (displayError != null) ...[
+              const SizedBox(height: Spacing.md),
+              Text(displayError,
+                  style: theme.textTheme.bodySmall?.copyWith(color: AppColors.error)),
+            ],
+            const SizedBox(height: Spacing.xl),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(onPressed: onCancel, child: const Text('Abbrechen')),
+                ),
+                const SizedBox(width: Spacing.md),
+                Expanded(
+                  child: AnimatedSwitcher(
+                    duration: Motion.fast,
+                    child: FilledButton(
+                      key: ValueKey(ui.isSubmitting),
+                      onPressed: ui.isSubmitting ? null : onSubmit,
+                      child: ui.isSubmitting
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: Colors.white),
+                            )
+                          : const Text('Loggen'),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CatalogPreview extends StatelessWidget {
+  const _CatalogPreview({required this.result, required this.gramsText});
+
+  final ProductLookupResult result;
+  final String gramsText;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final grams = double.tryParse(gramsText.trim().replaceAll(',', '.'));
+    final factor = (grams != null && grams > 0) ? grams / 100 : null;
+    String scaled(double? per100g) =>
+        (factor == null || per100g == null) ? '—' : (per100g * factor).toStringAsFixed(1);
+
+    return Container(
+      padding: const EdgeInsets.all(Spacing.lg),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceElevated,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('VORSCHAU (UNVERBINDLICH)', style: theme.textTheme.labelMedium),
+          const SizedBox(height: Spacing.sm),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              _Stat(label: 'kcal', value: scaled(result.kcal)),
+              _Stat(label: 'Protein', value: '${scaled(result.proteinG)} g'),
+              _Stat(label: 'Carbs', value: '${scaled(result.carbsG)} g'),
+              _Stat(label: 'Fett', value: '${scaled(result.fatG)} g'),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Stat extends StatelessWidget {
+  const _Stat({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      children: [
+        Text(value, style: theme.textTheme.titleMedium),
+        Text(label, style: theme.textTheme.bodySmall?.copyWith(color: AppColors.textMuted)),
+      ],
+    );
+  }
+}
+
+/// Manual fallback — identical fields/shape to `manual_log_sheet.dart`,
+/// used whenever the barcode wasn't recognized or the provider result
+/// can't support authoritative catalog logging (see
+/// `_ScanLogFlowState._applyResult`).
+class _ManualConfirmView extends ConsumerWidget {
+  const _ManualConfirmView({
     required this.found,
     required this.name,
     required this.kcal,
@@ -336,7 +535,9 @@ class _ConfirmView extends ConsumerWidget {
                 const SizedBox(width: Spacing.sm),
                 Expanded(
                   child: Text(
-                    found ? 'Produkt gefunden' : 'Nicht gefunden — bitte manuell ausfüllen',
+                    found
+                        ? 'Produkt gefunden — bitte Nährwerte ergänzen'
+                        : 'Nicht gefunden — bitte manuell ausfüllen',
                     style: theme.textTheme.titleMedium,
                   ),
                 ),
@@ -358,8 +559,7 @@ class _ConfirmView extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: Spacing.md),
-            Text('MAKROS (OPTIONAL — NICHT VOM SCAN GELIEFERT)',
-                style: theme.textTheme.labelMedium),
+            Text('MAKROS (OPTIONAL)', style: theme.textTheme.labelMedium),
             const SizedBox(height: Spacing.sm),
             Row(
               children: [

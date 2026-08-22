@@ -105,15 +105,21 @@ class ApiClient {
   }
 
   /// GET returning a JSON array.
+  ///
+  /// [cancelToken] (SPEC-015C) lets a caller abort a superseded request —
+  /// used by the food-search debounce so a slower earlier response can
+  /// never overwrite a newer one.
   Future<List<dynamic>> getList(
     String path, {
     Map<String, dynamic>? query,
+    CancelToken? cancelToken,
     Map<String, String>? headers,
   }) async {
     final response = await _request<List<dynamic>>(
       () => _dio.get<List<dynamic>>(
         path,
         queryParameters: query,
+        cancelToken: cancelToken,
         options: headers != null ? Options(headers: headers) : null,
       ),
     );

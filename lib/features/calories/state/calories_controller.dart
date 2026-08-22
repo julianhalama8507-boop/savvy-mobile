@@ -5,6 +5,7 @@ import '../../../core/network/api_exception.dart';
 import '../../today/state/today_controller.dart';
 import '../data/calories_repository.dart';
 import '../models/calories_models.dart';
+import '../models/food_search_models.dart';
 
 /// Owns today's individual calorie-log rows ("what did I log").
 ///
@@ -43,6 +44,21 @@ class CaloriesLogController
     await ref
         .read(caloriesRepositoryProvider)
         .logFood(ref.read(activeWorkspaceIdProvider), request);
+    await Future.wait<void>([
+      refresh(),
+      ref.read(todayControllerProvider.notifier).refresh(),
+    ]);
+  }
+
+  /// Creates a catalog-based (USDA search or OpenFoodFacts barcode) log
+  /// entry, then refreshes both this list and Today — mirrors [createLog]
+  /// exactly, just against the SPEC-015C `/logs/from-food` command. The
+  /// backend computes and persists the actual kcal/macros; nothing here
+  /// ever submits a client-side nutrition figure.
+  Future<void> logFromFood(LogFromFoodRequest request) async {
+    await ref
+        .read(caloriesRepositoryProvider)
+        .logFromFood(ref.read(activeWorkspaceIdProvider), request);
     await Future.wait<void>([
       refresh(),
       ref.read(todayControllerProvider.notifier).refresh(),
@@ -114,6 +130,29 @@ class CaloriesUiController extends AutoDisposeNotifier<CaloriesUiState> {
     state = state.copyWith(isSubmitting: true, clearSubmitError: true);
     try {
       await ref.read(caloriesLogControllerProvider.notifier).createLog(request);
+      state = state.copyWith(isSubmitting: false);
+      return true;
+    } on ApiException catch (e) {
+      state = state.copyWith(isSubmitting: false, submitError: e.message);
+      return false;
+    } catch (e) {
+      state = state.copyWith(
+        isSubmitting: false,
+        submitError: 'Eintrag fehlgeschlagen: $e',
+      );
+      return false;
+    }
+  }
+
+  /// Submits a catalog-based log entry (USDA search or OpenFoodFacts
+  /// barcode). Shares the same [isSubmitting] guard as [submitManualLog] —
+  /// the two are mutually exclusive UI paths (manual sheet vs. food-search
+  /// sheet), so one shared in-flight flag is simpler than two.
+  Future<bool> submitFromFood(LogFromFoodRequest request) async {
+    if (state.isSubmitting) return false;
+    state = state.copyWith(isSubmitting: true, clearSubmitError: true);
+    try {
+      await ref.read(caloriesLogControllerProvider.notifier).logFromFood(request);
       state = state.copyWith(isSubmitting: false);
       return true;
     } on ApiException catch (e) {

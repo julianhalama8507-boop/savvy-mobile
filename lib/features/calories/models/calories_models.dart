@@ -40,6 +40,10 @@ class CalorieLogEntry {
     this.carbsG,
     this.proteinG,
     this.fatG,
+    this.provider,
+    this.providerExternalId,
+    this.quantityValue,
+    this.quantityUnit,
   });
 
   final String id;
@@ -50,6 +54,15 @@ class CalorieLogEntry {
   final double? carbsG;
   final double? proteinG;
   final double? fatG;
+
+  /// SPEC-015C — present only for catalog-based entries (`source ==
+  /// 'food_search'` or `'barcode_scan'` with real provider data); null for
+  /// manual entries. Provenance/display only — the row's kcal/macros above
+  /// are already the final, backend-computed snapshot regardless.
+  final String? provider;
+  final String? providerExternalId;
+  final double? quantityValue;
+  final String? quantityUnit;
 
   /// True when at least one macro is a real, nonzero figure. The backend
   /// contract has no "macro not provided" state (the columns are
@@ -70,6 +83,12 @@ class CalorieLogEntry {
         carbsG: _asDouble(json['carbs_g']),
         proteinG: _asDouble(json['protein_g']),
         fatG: _asDouble(json['fat_g']),
+        provider: json['provider'] as String?,
+        providerExternalId: json['provider_external_id'] as String?,
+        quantityValue: json['quantity_value'] == null
+            ? null
+            : (json['quantity_value'] as num).toDouble(),
+        quantityUnit: json['quantity_unit'] as String?,
       );
 }
 

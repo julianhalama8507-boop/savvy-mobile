@@ -13,8 +13,8 @@ import '../today/state/today_controller.dart';
 import 'models/calories_models.dart';
 import 'state/calories_controller.dart';
 import 'widgets/calorie_log_list.dart';
+import 'widgets/food_search_sheet.dart';
 import 'widgets/macro_progress_group.dart';
-import 'widgets/manual_log_sheet.dart';
 import 'widgets/scan_log_sheet.dart';
 import 'widgets/voice_log_sheet.dart';
 
@@ -60,11 +60,14 @@ class CaloriesScreen extends ConsumerWidget {
         ),
         child: FloatingActionButton.extended(
           heroTag: 'add-calorie-log',
-          onPressed: () => showManualLogSheet(context),
+          // SPEC-015C: the primary path is now real-food search (manual
+          // entry remains one tap away — see the "Manuell eintragen" action
+          // inside the search sheet itself).
+          onPressed: () => showFoodSearchSheet(context),
           backgroundColor: Colors.transparent,
           elevation: 0,
           icon: const Icon(Icons.add_rounded, color: Colors.white),
-          label: const Text('Eintrag hinzufügen'),
+          label: const Text('Food hinzufügen'),
         ),
       ),
       body: SafeArea(
