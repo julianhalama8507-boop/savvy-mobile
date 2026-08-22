@@ -303,6 +303,125 @@ double netBalanceFor(String currentMemberId, List<LedgerEntry> entries) {
   return net;
 }
 
+/// One participant's resolved share of a shared expense. Mirrors
+/// `ExpenseSplitShareOut` (SPEC-014B).
+class ExpenseSplitShare {
+  const ExpenseSplitShare({required this.memberId, required this.amount});
+
+  final String memberId;
+  final double amount;
+
+  factory ExpenseSplitShare.fromJson(Map<String, dynamic> json) =>
+      ExpenseSplitShare(
+        memberId: json['member_id'] as String? ?? '',
+        amount: _asDouble(json['amount']),
+      );
+}
+
+/// The resolved split of a shared expense, as the backend computed/
+/// validated it. Mirrors `ExpenseSplitOut`. `null` on the parent [Expense]
+/// means a personal expense — no shared debt, never a fabricated 50/50.
+class ExpenseSplit {
+  const ExpenseSplit({required this.mode, required this.shares});
+
+  final String mode;
+  final List<ExpenseSplitShare> shares;
+
+  factory ExpenseSplit.fromJson(Map<String, dynamic> json) => ExpenseSplit(
+        mode: json['mode'] as String? ?? '',
+        shares: (json['shares'] as List<dynamic>? ?? const [])
+            .map((s) => ExpenseSplitShare.fromJson(s as Map<String, dynamic>))
+            .toList(),
+      );
+}
+
+/// What the user has explicitly decided about a shared expense's split —
+/// pure client-side *intent*, sent to the backend for it to validate and
+/// resolve into real per-member shares. Never used to compute or persist
+/// an authoritative balance on this side (see SPEC-014B's "no
+/// client-computed ledger" rule) — [toRequestJson] is the only thing this
+/// type is for.
+sealed class ExpenseSplitInput {
+  const ExpenseSplitInput();
+
+  Map<String, dynamic> toRequestJson();
+}
+
+/// Equal split: the user only picks who's in — the backend divides the
+/// amount deterministically (see `savvy/domain/finance/money.py`).
+class EqualSplitInput extends ExpenseSplitInput {
+  const EqualSplitInput(this.participantMemberIds);
+
+  final List<String> participantMemberIds;
+
+  @override
+  Map<String, dynamic> toRequestJson() => {
+        'mode': 'equal',
+        'participant_member_ids': participantMemberIds,
+      };
+}
+
+/// Exact split: the user supplies every participant's amount themselves.
+/// The backend still re-validates the sum equals the total exactly (422
+/// otherwise) — this is a UX convenience, never trusted as authoritative.
+class ExactSplitInput extends ExpenseSplitInput {
+  const ExactSplitInput(this.shares);
+
+  /// memberId -> amount, in participant-selection order.
+  final Map<String, double> shares;
+
+  @override
+  Map<String, dynamic> toRequestJson() => {
+        'mode': 'exact',
+        'shares': [
+          for (final entry in shares.entries)
+            {'member_id': entry.key, 'amount': entry.value},
+        ],
+      };
+}
+
+/// Mirrors `ExpenseOut` (SPEC-014B) — one recorded food expense, with its
+/// resolved payer and split (`split == null` for a personal/no-debt entry).
+class Expense {
+  const Expense({
+    required this.id,
+    required this.workspaceId,
+    required this.payerMemberId,
+    required this.amount,
+    required this.occurredAt,
+    required this.description,
+    required this.category,
+    required this.split,
+  });
+
+  final String id;
+  final String workspaceId;
+
+  /// `WorkspaceMember.id` of whoever actually paid. Null only for rows
+  /// created before SPEC-014B that the backend never fabricated a payer
+  /// for — every new expense always has one.
+  final String? payerMemberId;
+
+  final double amount;
+  final DateTime occurredAt;
+  final String description;
+  final String? category;
+  final ExpenseSplit? split;
+
+  factory Expense.fromJson(Map<String, dynamic> json) => Expense(
+        id: json['id'] as String? ?? '',
+        workspaceId: json['workspace_id'] as String? ?? '',
+        payerMemberId: json['payer_member_id'] as String?,
+        amount: _asDouble(json['amount']),
+        occurredAt: DateTime.parse(json['occurred_at'] as String),
+        description: json['description'] as String? ?? '',
+        category: json['category'] as String?,
+        split: json['split'] == null
+            ? null
+            : ExpenseSplit.fromJson(json['split'] as Map<String, dynamic>),
+      );
+}
+
 /// Combined view state for the Finance screen (SPEC-003, Deliverable 3).
 class FinanceOverview {
   const FinanceOverview({

@@ -15,6 +15,7 @@ import '../dev/dev_settings_screen.dart';
 import '../household/household_screen.dart';
 import 'models/finance_models.dart';
 import 'state/finance_controller.dart';
+import 'widgets/add_expense_sheet.dart';
 import 'widgets/consumption_asset_gauge.dart';
 import 'widgets/waste_efficiency_meter.dart';
 import 'widgets/wg_ledger_card.dart';
@@ -99,6 +100,7 @@ class FinanceScreen extends ConsumerWidget {
           const SizedBox(width: Spacing.xs),
         ],
       ),
+      floatingActionButton: const _AddExpenseFab(),
       body: SafeArea(
         top: false,
         child: AsyncView<FinanceOverview>(
@@ -248,6 +250,31 @@ class _BudgetHero extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// SPEC-014B — the real "add expense" entry point (none existed before).
+/// Mirrors the Kitchen tab's `_QuickAddFab` visual pattern.
+class _AddExpenseFab extends StatelessWidget {
+  const _AddExpenseFab();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: AppColors.accentGradient,
+        borderRadius: Corners.cardRadius,
+        boxShadow: Elevations.soft(AppColors.primaryAccent),
+      ),
+      child: FloatingActionButton.extended(
+        heroTag: 'quick-add-finance',
+        onPressed: () => showAddExpenseSheet(context),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        icon: const Icon(Icons.add_rounded, color: Colors.white),
+        label: const Text('Ausgabe', style: TextStyle(color: Colors.white)),
       ),
     );
   }

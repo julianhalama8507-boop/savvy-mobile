@@ -130,6 +130,7 @@ class ApiClient {
     Object? body,
     Map<String, dynamic>? query,
     CancelToken? cancelToken,
+    Map<String, String>? headers,
   }) async {
     final response = await _request<Map<String, dynamic>>(
       () => _dio.post<Map<String, dynamic>>(
@@ -137,6 +138,7 @@ class ApiClient {
         data: body,
         queryParameters: query,
         cancelToken: cancelToken,
+        options: headers != null ? Options(headers: headers) : null,
       ),
     );
     return response ?? const <String, dynamic>{};

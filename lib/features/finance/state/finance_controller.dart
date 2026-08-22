@@ -1,9 +1,20 @@
+import 'dart:math';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/domain_sync.dart';
 import '../../auth/state/session_controller.dart';
 import '../data/finance_repository.dart';
 import '../models/finance_models.dart';
+
+final _idempotencyRandom = Random();
+
+/// A fresh key per logical submit action — unique enough to scope one
+/// user tap (not cryptographic; the backend's real safety net is its
+/// unique constraint on `(workspace, user, key)`, this just needs to not
+/// collide between two different taps).
+String _newIdempotencyKey() =>
+    '${DateTime.now().microsecondsSinceEpoch}-${_idempotencyRandom.nextInt(1 << 32)}';
 
 /// Loads the full finance overview (status + efficiency chart + WG ledger)
 /// in parallel and owns the "Als bezahlt markieren" ledger mutation.
@@ -73,6 +84,39 @@ class FinanceController extends AutoDisposeAsyncNotifier<FinanceOverview> {
     } finally {
       // A settlement moves money between members, which the household screen
       // shows as per-member balances — so this is a cross-domain refresh.
+      await syncAllDomains(ref);
+    }
+  }
+
+  /// Records a new expense (SPEC-014B) — a personal entry when [split] is
+  /// null, a real shared obligation otherwise. The backend is the only
+  /// thing that resolves/validates the split and mutates balances; this
+  /// method just submits the caller's intent and refreshes state.
+  ///
+  /// Unlike [settle], there's no meaningful optimistic update here (the
+  /// resulting split/balances are backend-computed, not something this
+  /// screen can predict) — the whole overview simply reloads afterward via
+  /// [syncAllDomains], same as every other mutating action in the app.
+  Future<Expense> createExpense({
+    required double amount,
+    required String description,
+    String? category,
+    DateTime? occurredAt,
+    String? payerMemberId,
+    ExpenseSplitInput? split,
+  }) async {
+    try {
+      return await ref.read(financeRepositoryProvider).createExpense(
+            ref.read(activeWorkspaceIdProvider),
+            amount: amount,
+            description: description,
+            category: category,
+            occurredAt: occurredAt,
+            payerMemberId: payerMemberId,
+            split: split,
+            idempotencyKey: _newIdempotencyKey(),
+          );
+    } finally {
       await syncAllDomains(ref);
     }
   }

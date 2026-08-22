@@ -88,6 +88,43 @@ class FinanceRepository {
       body: {'monthly_budget': monthlyBudget},
     );
   }
+
+  /// Records a food expense (SPEC-014B). `payerMemberId` omitted defaults
+  /// server-side to the caller's own membership; `split` omitted keeps this
+  /// a personal expense (counts toward spending, creates no ledger debt) —
+  /// this repository never invents a split the caller didn't ask for.
+  ///
+  /// [idempotencyKey], if supplied, is sent as the `Idempotency-Key` header
+  /// so a retried submit (double-tap, a timed-out-but-actually-succeeded
+  /// request) returns the original expense instead of creating a second one
+  /// — see `savvy/domain/finance/models.py::ExpenseIdempotencyKey`.
+  Future<Expense> createExpense(
+    String workspaceId, {
+    required double amount,
+    required String description,
+    String? category,
+    DateTime? occurredAt,
+    String? payerMemberId,
+    ExpenseSplitInput? split,
+    String? idempotencyKey,
+  }) async {
+    final json = await _client.postObject(
+      '/finance/$workspaceId/expenses',
+      body: {
+        'amount': amount,
+        'description': description,
+        if (category != null) 'category': category,
+        if (occurredAt != null)
+          'occurred_at': occurredAt.toIso8601String().split('T').first,
+        if (payerMemberId != null) 'payer_member_id': payerMemberId,
+        if (split != null) 'split': split.toRequestJson(),
+      },
+      headers: idempotencyKey == null
+          ? null
+          : {'Idempotency-Key': idempotencyKey},
+    );
+    return Expense.fromJson(json);
+  }
 }
 
 final financeRepositoryProvider = Provider<FinanceRepository>(
