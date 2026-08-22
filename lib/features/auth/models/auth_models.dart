@@ -111,6 +111,7 @@ class SessionData {
   final String refreshToken;
 
   SessionData copyWith({
+    String? displayName,
     String? workspaceId,
     List<WorkspaceSummary>? workspaces,
     String? accessToken,
@@ -119,7 +120,7 @@ class SessionData {
     return SessionData(
       userId: userId,
       email: email,
-      displayName: displayName,
+      displayName: displayName ?? this.displayName,
       workspaceId: workspaceId ?? this.workspaceId,
       workspaces: workspaces ?? this.workspaces,
       accessToken: accessToken ?? this.accessToken,

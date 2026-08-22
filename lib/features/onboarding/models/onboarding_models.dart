@@ -209,6 +209,7 @@ class NutritionBaselinePreview {
     required this.tdee,
     required this.clampedToMinimum,
     required this.sexAssumptionNote,
+    required this.bodyProfileUpdatedAt,
   });
 
   final int dailyCalories;
@@ -220,6 +221,13 @@ class NutritionBaselinePreview {
   final bool clampedToMinimum;
   final String sexAssumptionNote;
 
+  /// SPEC-015A: the exact `UserBodyProfile.updated_at` this preview was
+  /// calculated from — echoed back verbatim on confirm so the backend can
+  /// detect a body-profile edit that happened between preview and confirm.
+  /// Carried as the raw ISO-8601 string the backend returned; never
+  /// reformatted, so it round-trips byte-for-byte.
+  final String bodyProfileUpdatedAt;
+
   factory NutritionBaselinePreview.fromJson(Map<String, dynamic> json) => NutritionBaselinePreview(
         dailyCalories: (json['daily_calories'] as num).toInt(),
         proteinG: (json['protein_g'] as num).toInt(),
@@ -229,6 +237,7 @@ class NutritionBaselinePreview {
         tdee: (json['tdee'] as num).toDouble(),
         clampedToMinimum: json['clamped_to_minimum'] as bool? ?? false,
         sexAssumptionNote: json['sex_assumption_note'] as String? ?? '',
+        bodyProfileUpdatedAt: json['body_profile_updated_at'] as String,
       );
 }
 

@@ -42,6 +42,14 @@ class FakeAuthRepository implements AuthRepository {
   Future<AuthUser> me(String accessToken) async =>
       AuthUser(id: userId, email: 'test@example.com', displayName: displayName);
 
+  @override
+  Future<AuthUser> getCurrentUser() async =>
+      AuthUser(id: userId, email: 'test@example.com', displayName: displayName);
+
+  @override
+  Future<AuthUser> updateDisplayName(String newDisplayName) async =>
+      AuthUser(id: userId, email: 'test@example.com', displayName: newDisplayName);
+
   AuthTokens _tokens() => AuthTokens(
         userId: userId,
         accessToken: 'access-$userId',

@@ -34,6 +34,7 @@ const _preview = NutritionBaselinePreview(
   tdee: 2200,
   clampedToMinimum: false,
   sexAssumptionNote: '',
+  bodyProfileUpdatedAt: '2026-01-01T00:00:00+00:00',
 );
 
 const _confirmed = ConfirmedBaseline(dailyCalories: 2200, proteinG: 130, carbsG: 250, fatG: 65);

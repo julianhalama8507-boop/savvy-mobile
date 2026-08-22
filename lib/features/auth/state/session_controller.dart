@@ -237,6 +237,17 @@ class SessionController extends AsyncNotifier<SessionData?> {
       current.copyWith(workspaces: memberships, workspaceId: workspaceId),
     );
   }
+
+  /// Re-fetches `GET /auth/me` and updates [SessionData.displayName] in
+  /// place (SPEC-015A). Called right after a successful Profile rename so
+  /// every reader of [sessionControllerProvider] — not just the Profile
+  /// screen itself — sees the new name without requiring a logout/login.
+  Future<void> refreshCurrentUser() async {
+    final current = state.valueOrNull;
+    if (current == null) return;
+    final user = await ref.read(authRepositoryProvider).getCurrentUser();
+    state = AsyncData(current.copyWith(displayName: user.displayName));
+  }
 }
 
 final sessionControllerProvider =

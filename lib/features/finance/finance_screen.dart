@@ -13,6 +13,7 @@ import '../../core/widgets/world_hero.dart';
 import '../auth/state/session_controller.dart';
 import '../dev/dev_settings_screen.dart';
 import '../household/household_screen.dart';
+import '../profile/profile_screen.dart';
 import 'models/finance_models.dart';
 import 'state/finance_controller.dart';
 import 'widgets/add_expense_sheet.dart';
@@ -64,6 +65,19 @@ class FinanceScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Finanzen'),
         actions: [
+          // SPEC-015A: the entry point to personal account configuration
+          // (display name, body/dietary profile, nutrition target). Profile
+          // is not a sixth bottom-nav world — it lives here, next to the
+          // other administrative controls.
+          IconButton(
+            tooltip: 'Profil',
+            icon: const Icon(Icons.person_rounded),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const ProfileScreen(),
+              ),
+            ),
+          ),
           // SPEC-005: the entry point to the WG. Membership belongs next to
           // the ledger, because the ledger is what a household is *for*.
           IconButton(

@@ -101,6 +101,7 @@ class OnboardingPrerequisitesRepository {
         'goal_type': goalType.apiValue,
         if (weightChangeRateKgPerWeek != null)
           'weight_change_rate_kg_per_week': weightChangeRateKgPerWeek,
+        'body_profile_updated_at': preview.bodyProfileUpdatedAt,
       },
     );
     return ConfirmedBaseline(

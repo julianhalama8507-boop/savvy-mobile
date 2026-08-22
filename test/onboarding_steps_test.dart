@@ -160,6 +160,7 @@ void main() {
         tdee: 2000,
         clampedToMinimum: false,
         sexAssumptionNote: '',
+        bodyProfileUpdatedAt: '2026-01-01T00:00:00+00:00',
       );
       expect(
         stateFor(
