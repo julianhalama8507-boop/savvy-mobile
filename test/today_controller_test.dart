@@ -54,9 +54,9 @@ class FakeTodayRepository implements TodayRepository {
       TodayResponse.fromJson(_todayJson(nextBestAction: nextBestActionJson));
 
   @override
-  Future<MagicTapResult> markMealDone(String workspaceId, int planId) async =>
+  Future<MagicTapResult> markMealDone(String workspaceId, String planId) async =>
       const MagicTapResult(
-        planId: 1,
+        planId: 'fake-plan-id',
         status: 'done',
         loggedKcal: 500,
         deductions: [],

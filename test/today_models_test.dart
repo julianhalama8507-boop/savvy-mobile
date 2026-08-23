@@ -164,4 +164,106 @@ void main() {
       expect(response.nextBestAction, isNotNull);
     });
   });
+
+  group('SPEC-016B: planned_meal parsing', () {
+    test('parses a planned_meal action with plan_id/recipe_id and no synergy', () {
+      final action = NextBestAction.fromJson({
+        'type': 'planned_meal',
+        'title': 'Koche heute Bolognese',
+        'reason': 'Alles dafür ist bereits da.',
+        'reason_facts': {
+          'recipe_name': 'Bolognese',
+          'expiring_item_names': null,
+        },
+        'action': {
+          'destination': 'today',
+          'item_ids': <dynamic>[],
+          'plan_id': 'plan-uuid-1',
+          'recipe_id': 'recipe-uuid-1',
+        },
+      });
+
+      expect(action, isNotNull);
+      expect(action!.type, NextBestActionType.plannedMeal);
+      expect(action.reasonFacts.recipeName, 'Bolognese');
+      expect(action.reasonFacts.expiringItemNames, isNull);
+      expect(action.action.destination, NextBestActionDestination.today);
+      expect(action.action.planId, 'plan-uuid-1');
+      expect(action.action.recipeId, 'recipe-uuid-1');
+    });
+
+    test('parses a planned_meal action with expiry synergy facts', () {
+      final action = NextBestAction.fromJson({
+        'type': 'planned_meal',
+        'title': 'Koche heute Bolognese',
+        'reason': 'Alles dafür ist da und Magerquark läuft heute ab.',
+        'reason_facts': {
+          'recipe_name': 'Bolognese',
+          'expiring_item_names': ['Magerquark'],
+        },
+        'action': {
+          'destination': 'today',
+          'item_ids': <dynamic>[],
+          'plan_id': 'plan-uuid-2',
+          'recipe_id': 'recipe-uuid-2',
+        },
+      });
+
+      expect(action!.reasonFacts.expiringItemNames, ['Magerquark']);
+    });
+
+    test('an action missing plan_id/recipe_id parses those as null, not a crash', () {
+      final action = NextBestAction.fromJson({
+        'type': 'expiry',
+        'title': 'X',
+        'reason': 'Y',
+        'reason_facts': <String, dynamic>{},
+        'action': {'destination': 'kitchen', 'item_ids': [1]},
+      });
+
+      expect(action!.action.planId, isNull);
+      expect(action.action.recipeId, isNull);
+    });
+  });
+
+  group('SPEC-016B: Deduction / MagicTapResult parsing', () {
+    test('MagicTapResult.planId parses a real UUID string, not an int', () {
+      final result = MagicTapResult.fromJson({
+        'plan_id': '3ea712b7-fcef-4ab7-96bc-305515cddc16',
+        'status': 'done',
+        'logged_kcal': 300.0,
+        'deductions': <dynamic>[],
+      });
+
+      expect(result.planId, '3ea712b7-fcef-4ab7-96bc-305515cddc16');
+      expect(result.status, 'done');
+    });
+
+    test('parses real deductions with key/requested/deducted', () {
+      final result = MagicTapResult.fromJson({
+        'plan_id': 'plan-1',
+        'status': 'done',
+        'logged_kcal': 300.0,
+        'deductions': [
+          {'key': 'tomate', 'requested': 400.0, 'deducted': 250.0},
+        ],
+      });
+
+      expect(result.deductions, hasLength(1));
+      expect(result.deductions.first.key, 'tomate');
+      expect(result.deductions.first.requested, 400.0);
+      expect(result.deductions.first.deducted, 250.0);
+    });
+
+    test('an idempotent replay with empty deductions parses to an empty list', () {
+      final result = MagicTapResult.fromJson({
+        'plan_id': 'plan-1',
+        'status': 'done',
+        'logged_kcal': 300.0,
+        'deductions': <dynamic>[],
+      });
+
+      expect(result.deductions, isEmpty);
+    });
+  });
 }

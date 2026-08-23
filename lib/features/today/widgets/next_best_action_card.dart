@@ -12,13 +12,16 @@ import '../models/today_models.dart';
 ///
 /// Deliberately not "a meal recommendation" — it replaces the old,
 /// recipe-only `ExpandableMealCard` in this hero position because a single
-/// widget conditioned on three structurally different candidate types
-/// (expiry / shopping shortfall / nutrition gap) would become exactly the
-/// "conditional monster" the approved SPEC-016 plan warns against; this
-/// widget stays focused on one job: show the Top-1 fact and route to the
-/// right world on tap. No ranking, no scoring, no reroll — the backend
-/// already picked the single best candidate (or none); this widget never
-/// second-guesses that.
+/// widget conditioned on several structurally different candidate types
+/// (expiry / shopping shortfall / nutrition gap / SPEC-016B's
+/// planned-meal) would become exactly the "conditional monster" the
+/// approved SPEC-016 plan warns against; this widget stays focused on one
+/// job: show the Top-1 fact and route to the right world on tap. No
+/// ranking, no scoring, no reroll — the backend already picked the single
+/// best candidate (or none); this widget never second-guesses that, and
+/// never mutates state directly (SPEC-016B: even `planned_meal`'s tap
+/// only navigates — the real "mark done" affordance lives in the meal
+/// timeline, see `macro_donut_card.dart`).
 class NextBestActionCard extends ConsumerWidget {
   const NextBestActionCard({
     super.key,
@@ -136,18 +139,23 @@ class NextBestActionCard extends ConsumerWidget {
         NextBestActionDestination.kitchen => SavvyTab.kitchen,
         NextBestActionDestination.shopping => SavvyTab.shopping,
         NextBestActionDestination.nutrition => SavvyTab.nutrition,
+        // SPEC-016B: planned_meal routes back to Today's own meal
+        // timeline — there is no separate "recipe" world to jump to.
+        NextBestActionDestination.today => SavvyTab.today,
       };
 
   static IconData _iconFor(NextBestActionType type) => switch (type) {
         NextBestActionType.expiry => Icons.radar_rounded,
         NextBestActionType.shoppingShortfall => Icons.shopping_cart_rounded,
         NextBestActionType.nutritionGap => Icons.bolt_rounded,
+        NextBestActionType.plannedMeal => Icons.soup_kitchen_rounded,
       };
 
   static String _labelFor(NextBestActionType type) => switch (type) {
         NextBestActionType.expiry => 'LÄUFT AB',
         NextBestActionType.shoppingShortfall => 'FEHLT FÜR HEUTE',
         NextBestActionType.nutritionGap => 'NÄHRWERT',
+        NextBestActionType.plannedMeal => 'BEREIT ZUM KOCHEN',
       };
 }
 

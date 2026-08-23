@@ -27,9 +27,11 @@ class TodayRepository {
     return TodayResponse.fromJson(json);
   }
 
-  /// The Magic Tap: one tap updates calories, inventory and the plan
-  /// atomically on the backend (Principle 3).
-  Future<MagicTapResult> markMealDone(String workspaceId, int planId) async {
+  /// The Magic Tap: one tap updates calories, inventory (SPEC-016B: a
+  /// linked recipe now really deducts, servings-scaled, FEFO, unit-safe)
+  /// and the plan atomically on the backend (Principle 3). `planId` is a
+  /// `MealPlanItem.id` UUID string, matching every other id in this file.
+  Future<MagicTapResult> markMealDone(String workspaceId, String planId) async {
     final json = await _client.postObject('/meals/$workspaceId/$planId/done');
     return MagicTapResult.fromJson(json);
   }

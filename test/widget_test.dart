@@ -86,8 +86,12 @@ void main() {
   });
 
   test('MagicTapResult parses the /done response', () {
+    // SPEC-016B: `plan_id` is a `MealPlanItem.id` UUID string on the real
+    // backend (`meals/schemas.py::MagicTapResult.plan_id: str`) — this
+    // fixture previously (incorrectly) used an int, which the old,
+    // never-actually-exercised `_asInt` parsing masked.
     final result = MagicTapResult.fromJson({
-      'plan_id': 12,
+      'plan_id': '3ea712b7-fcef-4ab7-96bc-305515cddc16',
       'status': 'done',
       'logged_kcal': 620.0,
       'deductions': [
@@ -95,6 +99,7 @@ void main() {
       ],
     });
 
+    expect(result.planId, '3ea712b7-fcef-4ab7-96bc-305515cddc16');
     expect(result.status, 'done');
     expect(result.loggedKcal, 620.0);
     expect(result.deductions.single.key, 'linsen');

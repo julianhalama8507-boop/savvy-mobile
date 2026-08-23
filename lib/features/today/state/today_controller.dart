@@ -32,7 +32,7 @@ class TodayController extends AutoDisposeAsyncNotifier<TodayResponse> {
   ///
   /// Returns the backend result so the UI can celebrate with the logged kcal.
   /// Throws [ApiException] on failure — the caller shows the error snackbar.
-  Future<MagicTapResult> markDone(int planId) async {
+  Future<MagicTapResult> markDone(String planId) async {
     final result = await ref
         .read(todayRepositoryProvider)
         .markMealDone(ref.read(activeWorkspaceIdProvider), planId);

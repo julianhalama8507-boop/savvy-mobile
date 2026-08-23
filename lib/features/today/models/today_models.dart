@@ -218,29 +218,32 @@ class Recommendation {
       };
 }
 
-/// Closed set of SPEC-016A candidate types — mirrors the backend's
+/// Closed set of Next Best Action candidate types — mirrors the backend's
 /// `NextBestActionType` enum exactly. Deliberately closed (not a raw
 /// String) so an unrecognized value is caught once, in
 /// [NextBestAction.fromJson], rather than compared ad-hoc at every call
 /// site.
-enum NextBestActionType { expiry, shoppingShortfall, nutritionGap }
+enum NextBestActionType { expiry, shoppingShortfall, nutritionGap, plannedMeal }
 
 NextBestActionType? _parseNextBestActionType(String? raw) => switch (raw) {
       'expiry' => NextBestActionType.expiry,
       'shopping_shortfall' => NextBestActionType.shoppingShortfall,
       'nutrition_gap' => NextBestActionType.nutritionGap,
+      'planned_meal' => NextBestActionType.plannedMeal,
       _ => null,
     };
 
 /// Domain-semantic navigation target — mirrors `NextBestActionDestination`.
 /// Never a UI route string; see `NextBestActionCard` for how this maps onto
-/// `selectedTabProvider`.
-enum NextBestActionDestination { kitchen, shopping, nutrition }
+/// `selectedTabProvider`. SPEC-016B: `today` routes back to Today's own
+/// meal timeline (`planned_meal` only) rather than to another world.
+enum NextBestActionDestination { kitchen, shopping, nutrition, today }
 
 NextBestActionDestination? _parseDestination(String? raw) => switch (raw) {
       'kitchen' => NextBestActionDestination.kitchen,
       'shopping' => NextBestActionDestination.shopping,
       'nutrition' => NextBestActionDestination.nutrition,
+      'today' => NextBestActionDestination.today,
       _ => null,
     };
 
@@ -255,6 +258,8 @@ class NextBestActionReasonFacts {
     this.nearestDaysUntilExpiry,
     this.recipeNames,
     this.remainingProteinG,
+    this.recipeName,
+    this.expiringItemNames,
   });
 
   final int? count;
@@ -262,6 +267,9 @@ class NextBestActionReasonFacts {
   final int? nearestDaysUntilExpiry;
   final List<String>? recipeNames;
   final double? remainingProteinG;
+  // SPEC-016B (planned_meal only).
+  final String? recipeName;
+  final List<String>? expiringItemNames;
 
   factory NextBestActionReasonFacts.fromJson(Map<String, dynamic> json) =>
       NextBestActionReasonFacts(
@@ -278,6 +286,10 @@ class NextBestActionReasonFacts {
         remainingProteinG: json['remaining_protein_g'] == null
             ? null
             : _asDouble(json['remaining_protein_g']),
+        recipeName: json['recipe_name'] as String?,
+        expiringItemNames: (json['expiring_item_names'] as List<dynamic>?)
+            ?.map((e) => e as String)
+            .toList(),
       );
 }
 
@@ -285,15 +297,22 @@ class NextBestActionReasonFacts {
 /// [destination] is domain semantics only; [itemIds] are real,
 /// already-authorized source-domain row ids this candidate is about (e.g.
 /// Inventory item ids for `expiry`), empty when the candidate routes to a
-/// whole world rather than a specific row.
+/// whole world rather than a specific row. [planId]/[recipeId] (SPEC-016B,
+/// `planned_meal` only) are the specific `MealPlanItem`/`Recipe` UUIDs —
+/// kept as their own optional String fields rather than overloaded into
+/// [itemIds], which is typed for Inventory's integer ids.
 class NextBestActionActionPayload {
   const NextBestActionActionPayload({
     required this.destination,
     required this.itemIds,
+    this.planId,
+    this.recipeId,
   });
 
   final NextBestActionDestination destination;
   final List<int> itemIds;
+  final String? planId;
+  final String? recipeId;
 
   factory NextBestActionActionPayload.fromJson(Map<String, dynamic> json) =>
       NextBestActionActionPayload(
@@ -308,6 +327,8 @@ class NextBestActionActionPayload {
         itemIds: (json['item_ids'] as List<dynamic>? ?? const [])
             .map((e) => _asInt(e))
             .toList(),
+        planId: json['plan_id'] as String?,
+        recipeId: json['recipe_id'] as String?,
       );
 }
 
@@ -539,13 +560,19 @@ class MagicTapResult {
     required this.deductions,
   });
 
-  final int planId;
+  // `MealPlanItem.id` (and therefore `plan_id`) is a UUID string
+  // everywhere else in this file (see `MealPlanItem.id`) — this was
+  // previously (incorrectly) typed `int` via `_asInt`, which would have
+  // thrown parsing any real UUID `plan_id`. Never actually exercised in
+  // production before SPEC-016B, since the only prior caller of Mark Done
+  // was gated behind the always-null legacy `Recommendation.planId`.
+  final String planId;
   final String status;
   final double loggedKcal;
   final List<Deduction> deductions;
 
   factory MagicTapResult.fromJson(Map<String, dynamic> json) => MagicTapResult(
-        planId: _asInt(json['plan_id']),
+        planId: json['plan_id'] as String? ?? '',
         status: json['status'] as String? ?? '',
         loggedKcal: _asDouble(json['logged_kcal']),
         deductions: (json['deductions'] as List<dynamic>? ?? const [])

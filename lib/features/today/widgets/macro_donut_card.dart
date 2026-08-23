@@ -2,17 +2,22 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/design/world_palette.dart';
+import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_colors.dart';
 import '../models/today_models.dart';
+import '../state/today_controller.dart';
 
 /// SPEC-003.1 — Macronutrient Donut & Timeline.
 ///
 /// Replaces the removed bottom calorie bar with a single, engaging widget:
 ///  * an open-center donut chart animating the daily caloric progress,
 ///  * three harmonious mini indicators for protein / carbs / fat,
-///  * an expandable, vertically scrollable timeline of all meals of the day.
+///  * an expandable, vertically scrollable timeline of all meals of the day
+///    — SPEC-016B: with a real "Erledigt" completion affordance on each
+///    still-pending entry (see [_MealTimeline]).
 ///
 /// The donut sweep re-animates whenever the macros change (e.g. after a
 /// Magic Tap), driven by a keyed [TweenAnimationBuilder].
@@ -319,7 +324,18 @@ class _MacroIndicator extends StatelessWidget {
 }
 
 /// The revealed, vertically scrollable timeline of all meals of the day.
-class _MealTimeline extends StatelessWidget {
+///
+/// SPEC-016B: reconnects a real "mark done" affordance for PENDING
+/// entries — the audit found `TodayController.markDone`/
+/// `TodayRepository.markMealDone` survived SPEC-016A's removal of
+/// `ExpandableMealCard` with no remaining UI caller. This is that caller,
+/// on the one place already showing the real, live meal plan. Never shown
+/// for an already-`done`/`skipped` entry. `ConsumerStatefulWidget` (not
+/// `StatelessWidget`) because it needs both Riverpod access (to call the
+/// existing controller — no new business logic here) and local state (one
+/// in-flight plan id at a time, to block a double-submit and a
+/// simultaneous second row).
+class _MealTimeline extends ConsumerStatefulWidget {
   const _MealTimeline({required this.plan, required this.recipeNameFor});
 
   final List<MealPlanItem> plan;
@@ -342,7 +358,46 @@ class _MealTimeline extends StatelessWidget {
       };
 
   @override
+  ConsumerState<_MealTimeline> createState() => _MealTimelineState();
+}
+
+class _MealTimelineState extends ConsumerState<_MealTimeline> {
+  /// The plan id currently being completed, if any — blocks both a
+  /// repeat tap on the same row and a tap on a different row while one
+  /// request is in flight.
+  String? _busyPlanId;
+
+  Future<void> _markDone(MealPlanItem entry) async {
+    if (_busyPlanId != null) return;
+    setState(() => _busyPlanId = entry.id);
+    try {
+      final result =
+          await ref.read(todayControllerProvider.notifier).markDone(entry.id);
+      if (!mounted) return;
+      HapticFeedback.mediumImpact();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Guten Appetit! ${result.loggedKcal.toStringAsFixed(0)} kcal geloggt.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      final message =
+          e is ApiException ? e.message : 'Aktion fehlgeschlagen.';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message), backgroundColor: AppColors.surfaceElevated),
+      );
+    } finally {
+      if (mounted) setState(() => _busyPlanId = null);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final plan = widget.plan;
+    final recipeNameFor = widget.recipeNameFor;
     final theme = Theme.of(context);
 
     if (plan.isEmpty) {
@@ -380,7 +435,8 @@ class _MealTimeline extends StatelessWidget {
                         ? AppColors.textMuted
                         : AppColors.primaryAccent;
                 final name = recipeNameFor(entry.recipeId) ??
-                    _slotLabel(entry.slot);
+                    _MealTimeline._slotLabel(entry.slot);
+                final busy = _busyPlanId == entry.id;
 
                 return IntrinsicHeight(
                   child: Row(
@@ -397,7 +453,7 @@ class _MealTimeline extends StatelessWidget {
                               border: Border.all(
                                   color: color.withValues(alpha: 0.5)),
                             ),
-                            child: Icon(_slotIcon(entry.slot),
+                            child: Icon(_MealTimeline._slotIcon(entry.slot),
                                 size: 16, color: color),
                           ),
                           if (index != plan.length - 1)
@@ -439,14 +495,30 @@ class _MealTimeline extends StatelessWidget {
                                 ],
                               ),
                               const SizedBox(height: 2),
-                              Text(
-                                '${_slotLabel(entry.slot)} · '
-                                '${done ? 'gegessen ✓' : skipped ? 'übersprungen' : 'geplant'}',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: color,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '${_MealTimeline._slotLabel(entry.slot)} · '
+                                      '${done ? 'gegessen ✓' : skipped ? 'übersprungen' : 'geplant'}',
+                                      style: theme.textTheme.bodySmall?.copyWith(
+                                        color: color,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                  // SPEC-016B: the real "mark done" tap
+                                  // target — only for a still-PENDING
+                                  // entry, never for one already done or
+                                  // skipped.
+                                  if (entry.isPending)
+                                    _MarkDoneButton(
+                                      busy: busy,
+                                      disabled: _busyPlanId != null && !busy,
+                                      onTap: () => _markDone(entry),
+                                    ),
+                                ],
                               ),
                             ],
                           ),
@@ -459,6 +531,61 @@ class _MealTimeline extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Compact "Erledigt" tap target for one pending meal-timeline row.
+/// [disabled] is true while a DIFFERENT row's completion is in flight
+/// (never this one's own — that state renders the spinner instead).
+class _MarkDoneButton extends StatelessWidget {
+  const _MarkDoneButton({
+    required this.busy,
+    required this.disabled,
+    required this.onTap,
+  });
+
+  final bool busy;
+  final bool disabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: (busy || disabled) ? null : onTap,
+      borderRadius: BorderRadius.circular(999),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+        child: busy
+            ? const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.check_circle_outline_rounded,
+                    size: 15,
+                    color: disabled
+                        ? AppColors.textMuted.withValues(alpha: 0.5)
+                        : AppColors.success,
+                  ),
+                  const SizedBox(width: 3),
+                  Text(
+                    'Erledigt',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: disabled
+                          ? AppColors.textMuted.withValues(alpha: 0.5)
+                          : AppColors.success,
+                    ),
+                  ),
+                ],
+              ),
       ),
     );
   }

@@ -66,7 +66,7 @@ class FakeTodayRepository implements TodayRepository {
   }
 
   @override
-  Future<MagicTapResult> markMealDone(String workspaceId, int planId) =>
+  Future<MagicTapResult> markMealDone(String workspaceId, String planId) =>
       throw UnimplementedError();
 }
 

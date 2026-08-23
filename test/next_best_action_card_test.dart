@@ -131,5 +131,52 @@ void main() {
       await tester.pump();
       expect(container.read(selectedTabProvider), SavvyTab.kitchen);
     });
+
+    testWidgets('planned_meal routes to the Today tab', (tester) async {
+      final container = await _pump(
+        tester,
+        action: _action(
+          type: NextBestActionType.plannedMeal,
+          title: 'Koche heute Bolognese',
+          reason: 'Alles dafür ist bereits da.',
+          destination: NextBestActionDestination.today,
+        ),
+      );
+      await tester.tap(find.byType(NextBestActionCard));
+      await tester.pump();
+      expect(container.read(selectedTabProvider), SavvyTab.today);
+    });
+  });
+
+  group('NextBestActionCard — planned_meal rendering', () {
+    testWidgets('renders the planned_meal title and reason', (tester) async {
+      await _pump(
+        tester,
+        action: _action(
+          type: NextBestActionType.plannedMeal,
+          title: 'Koche heute Bolognese',
+          reason: 'Alles dafür ist da und Magerquark läuft heute ab.',
+          destination: NextBestActionDestination.today,
+        ),
+      );
+      expect(find.text('Koche heute Bolognese'), findsOneWidget);
+      expect(
+        find.text('Alles dafür ist da und Magerquark läuft heute ab.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('planned_meal never renders a reroll affordance either',
+        (tester) async {
+      await _pump(
+        tester,
+        action: _action(
+          type: NextBestActionType.plannedMeal,
+          destination: NextBestActionDestination.today,
+        ),
+      );
+      expect(find.textContaining('würfeln'), findsNothing);
+      expect(find.byIcon(Icons.autorenew_rounded), findsNothing);
+    });
   });
 }
