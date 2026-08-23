@@ -8,8 +8,15 @@ import '../models/today_models.dart';
 /// Endpoints (verified against the FastAPI routers):
 ///  * `GET  /today/{workspace_id}`
 ///  * `POST /meals/{workspace_id}/{plan_id}/done`  (the Magic Tap)
-///  * `POST /meals/{workspace_id}/{plan_id}/skip`
-///  * `POST /meals/{workspace_id}/{plan_id}/reroll`
+///
+/// SPEC-016A: `skipMeal`/`rerollMeal` were removed — they called
+/// `POST /meals/{workspace_id}/{plan_id}/skip` and `.../reroll`, which the
+/// active `savvy/domain/meals/router.py` has never actually exposed (its
+/// own docstring: "no recipe engine, no recommendation logic, no
+/// skip/reroll endpoints"). Those calls would 404 in production; nothing
+/// added a backend endpoint to match them, per the approved SPEC-016 plan
+/// — the new deterministic Next Best Action has no "pool" to reroll from,
+/// so a reroll affordance does not belong on it either.
 class TodayRepository {
   const TodayRepository(this._client);
 
@@ -25,17 +32,6 @@ class TodayRepository {
   Future<MagicTapResult> markMealDone(String workspaceId, int planId) async {
     final json = await _client.postObject('/meals/$workspaceId/$planId/done');
     return MagicTapResult.fromJson(json);
-  }
-
-  Future<MealPlanItem> skipMeal(String workspaceId, int planId) async {
-    final json = await _client.postObject('/meals/$workspaceId/$planId/skip');
-    return MealPlanItem.fromJson(json);
-  }
-
-  Future<MealPlanItem> rerollMeal(String workspaceId, int planId) async {
-    final json =
-        await _client.postObject('/meals/$workspaceId/$planId/reroll');
-    return MealPlanItem.fromJson(json);
   }
 }
 

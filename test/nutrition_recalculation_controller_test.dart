@@ -144,12 +144,6 @@ class FakeTodayRepository implements TodayRepository {
   @override
   Future<MagicTapResult> markMealDone(String workspaceId, int planId) =>
       throw UnimplementedError();
-
-  @override
-  Future<MealPlanItem> skipMeal(String workspaceId, int planId) => throw UnimplementedError();
-
-  @override
-  Future<MealPlanItem> rerollMeal(String workspaceId, int planId) => throw UnimplementedError();
 }
 
 Future<ProviderContainer> _makeContainer(FakeProfileRepository repo, FakeTodayRepository today) async {

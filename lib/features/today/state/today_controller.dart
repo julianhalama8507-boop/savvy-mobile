@@ -39,24 +39,6 @@ class TodayController extends AutoDisposeAsyncNotifier<TodayResponse> {
     await syncAllDomains(ref);
     return result;
   }
-
-  /// Skips the pending slot, then refreshes all domains (the shopping plan
-  /// depends on which meals remain planned).
-  Future<void> skip(int planId) async {
-    await ref
-        .read(todayRepositoryProvider)
-        .skipMeal(ref.read(activeWorkspaceIdProvider), planId);
-    await syncAllDomains(ref);
-  }
-
-  /// Rerolls the recommendation to the next-best recipe, then refreshes all
-  /// domains (missing ingredients of the new recipe change the shopping plan).
-  Future<void> reroll(int planId) async {
-    await ref
-        .read(todayRepositoryProvider)
-        .rerollMeal(ref.read(activeWorkspaceIdProvider), planId);
-    await syncAllDomains(ref);
-  }
 }
 
 final todayControllerProvider =

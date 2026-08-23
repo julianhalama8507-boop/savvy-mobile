@@ -1,8 +1,10 @@
 /// Dart models mirroring the backend Pydantic schemas in
-/// `savvy/api/v1/schemas.py` for the Today (North Star) domain:
-/// `TodayOut`, `RecommendationOut`, `RecipeOut`, `MealPlanOut`,
-/// `MacroSummary`, `StatusTile`, `MagicTapResult`, `Deduction`.
+/// `savvy/domain/today/schemas.py` for the Today (North Star) domain:
+/// `TodayOut`, `RecommendationOut`, `NextBestActionOut`, `MealPlanItemOut`,
+/// `MacroSummaryOut`, `StatusTile`, `MagicTapResult`, `Deduction`.
 library;
+
+import 'package:flutter/foundation.dart' show debugPrint;
 
 double _asDouble(dynamic v) => v == null ? 0 : (v as num).toDouble();
 int _asInt(dynamic v) => v == null ? 0 : (v as num).toInt();
@@ -216,6 +218,148 @@ class Recommendation {
       };
 }
 
+/// Closed set of SPEC-016A candidate types — mirrors the backend's
+/// `NextBestActionType` enum exactly. Deliberately closed (not a raw
+/// String) so an unrecognized value is caught once, in
+/// [NextBestAction.fromJson], rather than compared ad-hoc at every call
+/// site.
+enum NextBestActionType { expiry, shoppingShortfall, nutritionGap }
+
+NextBestActionType? _parseNextBestActionType(String? raw) => switch (raw) {
+      'expiry' => NextBestActionType.expiry,
+      'shopping_shortfall' => NextBestActionType.shoppingShortfall,
+      'nutrition_gap' => NextBestActionType.nutritionGap,
+      _ => null,
+    };
+
+/// Domain-semantic navigation target — mirrors `NextBestActionDestination`.
+/// Never a UI route string; see `NextBestActionCard` for how this maps onto
+/// `selectedTabProvider`.
+enum NextBestActionDestination { kitchen, shopping, nutrition }
+
+NextBestActionDestination? _parseDestination(String? raw) => switch (raw) {
+      'kitchen' => NextBestActionDestination.kitchen,
+      'shopping' => NextBestActionDestination.shopping,
+      'nutrition' => NextBestActionDestination.nutrition,
+      _ => null,
+    };
+
+/// Mirrors `NextBestActionReasonFacts` — the exact canonical facts behind
+/// [NextBestAction.reason]. Every field is optional; only the ones relevant
+/// to this candidate's [NextBestActionType] are ever populated server-side
+/// (see `savvy/domain/today/decision.py`) — never fabricated client-side.
+class NextBestActionReasonFacts {
+  const NextBestActionReasonFacts({
+    this.count,
+    this.itemNames,
+    this.nearestDaysUntilExpiry,
+    this.recipeNames,
+    this.remainingProteinG,
+  });
+
+  final int? count;
+  final List<String>? itemNames;
+  final int? nearestDaysUntilExpiry;
+  final List<String>? recipeNames;
+  final double? remainingProteinG;
+
+  factory NextBestActionReasonFacts.fromJson(Map<String, dynamic> json) =>
+      NextBestActionReasonFacts(
+        count: json['count'] == null ? null : _asInt(json['count']),
+        itemNames: (json['item_names'] as List<dynamic>?)
+            ?.map((e) => e as String)
+            .toList(),
+        nearestDaysUntilExpiry: json['nearest_days_until_expiry'] == null
+            ? null
+            : _asInt(json['nearest_days_until_expiry']),
+        recipeNames: (json['recipe_names'] as List<dynamic>?)
+            ?.map((e) => e as String)
+            .toList(),
+        remainingProteinG: json['remaining_protein_g'] == null
+            ? null
+            : _asDouble(json['remaining_protein_g']),
+      );
+}
+
+/// Mirrors `NextBestActionActionOut` — the typed navigation payload.
+/// [destination] is domain semantics only; [itemIds] are real,
+/// already-authorized source-domain row ids this candidate is about (e.g.
+/// Inventory item ids for `expiry`), empty when the candidate routes to a
+/// whole world rather than a specific row.
+class NextBestActionActionPayload {
+  const NextBestActionActionPayload({
+    required this.destination,
+    required this.itemIds,
+  });
+
+  final NextBestActionDestination destination;
+  final List<int> itemIds;
+
+  factory NextBestActionActionPayload.fromJson(Map<String, dynamic> json) =>
+      NextBestActionActionPayload(
+        // An unrecognized/missing destination has no safe UI meaning to
+        // fall back to silently, but this payload only ever exists nested
+        // inside an already-type-checked NextBestAction — falling back to
+        // `kitchen` here can't actually happen for a recognized backend
+        // response; kept total (non-nullable) purely so the outer model
+        // stays simple.
+        destination: _parseDestination(json['destination'] as String?) ??
+            NextBestActionDestination.kitchen,
+        itemIds: (json['item_ids'] as List<dynamic>? ?? const [])
+            .map((e) => _asInt(e))
+            .toList(),
+      );
+}
+
+/// Mirrors `NextBestActionOut` — SPEC-016A's canonical, cross-domain
+/// Decision Layer contract: exactly one deterministic, explainable top
+/// candidate (see `savvy/domain/today/decision.py`). This is the field the
+/// Today UI now builds its hero card around; `Recommendation` below is
+/// legacy compatibility only.
+class NextBestAction {
+  const NextBestAction({
+    required this.type,
+    required this.title,
+    required this.reason,
+    required this.reasonFacts,
+    required this.action,
+  });
+
+  final NextBestActionType type;
+  final String title;
+  final String reason;
+  final NextBestActionReasonFacts reasonFacts;
+  final NextBestActionActionPayload action;
+
+  /// Returns `null` for a missing action AND for a `type` this client
+  /// build doesn't recognize — SPEC-016A's forward/backward-compatibility
+  /// rule: an unsupported candidate type must never crash the whole Today
+  /// parse. The rest of [TodayResponse] still parses normally either way;
+  /// the UI simply falls back to its calm empty state.
+  static NextBestAction? fromJson(Map<String, dynamic>? json) {
+    if (json == null) return null;
+    final type = _parseNextBestActionType(json['type'] as String?);
+    if (type == null) {
+      assert(() {
+        debugPrint(
+            'NextBestAction: unsupported type "${json['type']}" — ignoring, '
+            'rest of Today still parses.');
+        return true;
+      }());
+      return null;
+    }
+    return NextBestAction(
+      type: type,
+      title: json['title'] as String? ?? '',
+      reason: json['reason'] as String? ?? '',
+      reasonFacts: NextBestActionReasonFacts.fromJson(
+          json['reason_facts'] as Map<String, dynamic>? ?? const {}),
+      action: NextBestActionActionPayload.fromJson(
+          json['action'] as Map<String, dynamic>? ?? const {}),
+    );
+  }
+}
+
 /// Mirrors `MacroSummary` — calories + macro targets for today.
 class MacroSummary {
   const MacroSummary({
@@ -306,6 +450,7 @@ class TodayResponse {
     required this.date,
     required this.dayState,
     required this.recommendation,
+    required this.nextBestAction,
     required this.tiles,
     required this.macros,
     required this.plan,
@@ -316,7 +461,18 @@ class TodayResponse {
 
   /// e.g. `LUNCH_PENDING` or `DAY_COMPLETE`.
   final String dayState;
+
+  /// LEGACY COMPATIBILITY ONLY — always empty (`hasRecommendation == false`)
+  /// on the active backend. Not the SPEC-016 Decision Layer; see
+  /// [nextBestAction].
   final Recommendation recommendation;
+
+  /// SPEC-016A: the canonical, cross-domain Next Best Action — `null` when
+  /// no candidate clears its own eligibility bar. This is NOT the same as
+  /// `dayState == 'DAY_COMPLETE'`: a `null` action can occur on a day that
+  /// is still very much in progress (see `NextBestActionCard`'s empty
+  /// state, which keeps the two meanings visually distinct).
+  final NextBestAction? nextBestAction;
   final List<StatusTileData> tiles;
   final MacroSummary macros;
   final List<MealPlanItem> plan;
@@ -329,6 +485,8 @@ class TodayResponse {
         dayState: json['day_state'] as String? ?? '',
         recommendation: Recommendation.fromJson(
             json['recommendation'] as Map<String, dynamic>? ?? const {}),
+        nextBestAction: NextBestAction.fromJson(
+            json['next_best_action'] as Map<String, dynamic>?),
         tiles: (json['tiles'] as List<dynamic>? ?? const [])
             .map((t) => StatusTileData.fromJson(t as Map<String, dynamic>))
             .toList(),

@@ -1,30 +1,29 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/world_shell.dart';
 import '../../core/design/animation_system.dart';
 import '../../core/design/spacing.dart';
 import '../../core/design/world_palette.dart';
-import '../../core/network/api_exception.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/async_view.dart';
 import 'models/today_models.dart';
 import 'state/today_controller.dart';
 import 'widgets/budget_inventory_chart.dart';
-import 'widgets/expandable_meal_card.dart';
 import 'widgets/live_dashboard_tiles.dart';
 import 'widgets/macro_donut_card.dart';
+import 'widgets/next_best_action_card.dart';
 
 /// The Today Experience — Savvy's Dashboard world (SPEC-003.1, refined by
-/// SPEC-010).
+/// SPEC-010, SPEC-016A).
 ///
 /// SPEC-010 keeps the Dashboard a pure \"Today\" surface — no administration or
-/// settings live here (Objective 1). Its Hero is the AI recommendation
-/// ([ExpandableMealCard]); the Nutrition hero (calories / health) is the
-/// [MacroDonutCard] directly beneath it, carrying the green nutrition accent.
-/// The screen is transparent so the shell's interpolated Dashboard-purple
-/// background shows through during swipes.
+/// settings live here (Objective 1). Its Hero is the SPEC-016A Next Best
+/// Action ([NextBestActionCard]) — the single deterministic, cross-domain
+/// "what should I do first" the backend picked; the Nutrition hero
+/// (calories / health) is the [MacroDonutCard] directly beneath it, carrying
+/// the green nutrition accent. The screen is transparent so the shell's
+/// interpolated Dashboard-purple background shows through during swipes.
 class TodayScreen extends ConsumerStatefulWidget {
   const TodayScreen({super.key});
 
@@ -33,8 +32,6 @@ class TodayScreen extends ConsumerStatefulWidget {
 }
 
 class _TodayScreenState extends ConsumerState<TodayScreen> {
-  bool _mutating = false;
-
   @override
   Widget build(BuildContext context) {
     final today = ref.watch(todayControllerProvider);
@@ -56,15 +53,11 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
               children: [
                 _CenteredHeader(date: data.date),
                 const SizedBox(height: Spacing.lg),
-                // Dashboard Hero — the AI recommendation.
+                // Dashboard Hero — SPEC-016A's Next Best Action.
                 AppearFadeSlide(
-                  child: ExpandableMealCard(
-                    recommendation: data.recommendation,
+                  child: NextBestActionCard(
+                    action: data.nextBestAction,
                     dayState: data.dayState,
-                    busy: _mutating,
-                    onEaten: () => _magicTap(data.recommendation),
-                    onSkip: () => _skip(data.recommendation),
-                    onReroll: () => _reroll(data.recommendation),
                   ),
                 ),
                 const SizedBox(height: Spacing.md),
@@ -109,78 +102,21 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     );
   }
 
-  /// The Magic Tap: POST /meals/{ws}/{plan_id}/done, celebrate, and refresh
-  /// the whole system state — calories, tiles, inventory, budget
-  /// (Principle 3; `markDone` already syncs every domain controller).
-  Future<void> _magicTap(Recommendation rec) async {
-    final planId = rec.planId;
-    if (planId == null || _mutating) return;
-    setState(() => _mutating = true);
-    try {
-      final result =
-          await ref.read(todayControllerProvider.notifier).markDone(planId);
-      if (!mounted) return;
-      HapticFeedback.mediumImpact();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Row(
-            children: [
-              const Text('🎉'),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Guten Appetit! ${result.loggedKcal.toStringAsFixed(0)} kcal '
-                  'geloggt, Vorrat aktualisiert.',
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    } catch (e) {
-      _showError(e);
-    } finally {
-      if (mounted) setState(() => _mutating = false);
-    }
-  }
-
-  Future<void> _skip(Recommendation rec) async {
-    final planId = rec.planId;
-    if (planId == null || _mutating) return;
-    setState(() => _mutating = true);
-    try {
-      await ref.read(todayControllerProvider.notifier).skip(planId);
-    } catch (e) {
-      _showError(e);
-    } finally {
-      if (mounted) setState(() => _mutating = false);
-    }
-  }
-
-  Future<void> _reroll(Recommendation rec) async {
-    final planId = rec.planId;
-    if (planId == null || _mutating) return;
-    setState(() => _mutating = true);
-    try {
-      await ref.read(todayControllerProvider.notifier).reroll(planId);
-    } catch (e) {
-      _showError(e);
-    } finally {
-      if (mounted) setState(() => _mutating = false);
-    }
-  }
-
-  void _showError(Object error) {
-    if (!mounted) return;
-    final message =
-        error is ApiException ? error.message : 'Aktion fehlgeschlagen.';
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: AppColors.surfaceElevated,
-      ),
-    );
-  }
+  // SPEC-016A: the Magic Tap ("Eaten") / skip / reroll handlers that used
+  // to live here were entirely wired to `data.recommendation.planId` —
+  // the legacy, recipe-shaped slot the active backend has always returned
+  // empty (see `today_models.dart`'s `Recommendation` docstring). They
+  // were therefore already unreachable in production before this change
+  // (every tap silently no-op'd on a null `planId`). `skip`/`reroll` are
+  // gone for good — the backend never had those endpoints (see
+  // `today_repository.dart`) and SPEC-016A's deterministic Next Best
+  // Action has no candidate "pool" to reroll from. The Magic Tap itself
+  // (`POST /meals/{ws}/{plan_id}/done`) remains a real, working backend
+  // endpoint — `TodayController.markDone`/`TodayRepository.markMealDone`
+  // are intentionally left in place — but wiring a real UI trigger for it
+  // against `data.plan`'s actual `MealPlanItem` ids (instead of the dead
+  // recommendation slot) is a separate, valuable follow-up outside
+  // SPEC-016A's scope.
 }
 
 /// SPEC-003.1 harmonized header: app name, weekday and date perfectly
