@@ -13,11 +13,51 @@ import 'state/recipes_controller.dart';
 /// `MealPlanItem.recipe_id`). Deliberately not a recipe browser/editor —
 /// no images, no steps, no discovery — just enough to make the SPEC-012
 /// backend foundation reachable from the app.
-class RecipesScreen extends ConsumerWidget {
-  const RecipesScreen({super.key});
+///
+/// SPEC-016C: [highlightRecipeId], when given (the Today "REZEPT-IDEE"
+/// card's CTA passes the suggested recipe's id), scrolls that card into
+/// view and gives it a distinct border once the list has loaded — purely
+/// a "help the user find it" affordance. It never auto-opens the plan
+/// sheet and never mutates anything; the user still taps the card
+/// themselves, same as browsing here directly.
+class RecipesScreen extends ConsumerStatefulWidget {
+  const RecipesScreen({super.key, this.highlightRecipeId});
+
+  final String? highlightRecipeId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<RecipesScreen> createState() => _RecipesScreenState();
+}
+
+class _RecipesScreenState extends ConsumerState<RecipesScreen> {
+  final GlobalKey _highlightedCardKey = GlobalKey();
+  bool _didScrollToHighlight = false;
+
+  /// Schedules a post-frame check rather than acting mid-build: the
+  /// highlighted card's [GlobalKey] only has a `currentContext` once
+  /// `ListView.builder` has actually laid out that item, which happens
+  /// after this frame renders, not during `build()` itself. Best-effort —
+  /// a recipe far outside the list's initial render/cache range may not
+  /// have a context yet on the first attempted frame; nothing breaks if
+  /// so, the card still renders with its highlight border once scrolled
+  /// to manually, this only skips the automatic scroll-into-view.
+  void _maybeScrollToHighlight() {
+    if (_didScrollToHighlight || widget.highlightRecipeId == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _didScrollToHighlight) return;
+      final highlightContext = _highlightedCardKey.currentContext;
+      if (highlightContext == null) return;
+      _didScrollToHighlight = true;
+      Scrollable.ensureVisible(
+        highlightContext,
+        duration: const Duration(milliseconds: 300),
+        alignment: 0.1,
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final recipes = ref.watch(recipesControllerProvider);
 
     return Scaffold(
@@ -41,6 +81,7 @@ class RecipesScreen extends ConsumerWidget {
               ),
             );
           }
+          _maybeScrollToHighlight();
           return RefreshIndicator(
             onRefresh: () =>
                 ref.read(recipesControllerProvider.notifier).refresh(),
@@ -48,8 +89,15 @@ class RecipesScreen extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(
                   Spacing.pageGutter, Spacing.md, Spacing.pageGutter, 96),
               itemCount: data.length,
-              itemBuilder: (context, index) =>
-                  _RecipeCard(recipe: data[index]),
+              itemBuilder: (context, index) {
+                final recipe = data[index];
+                final isHighlighted = recipe.id == widget.highlightRecipeId;
+                return _RecipeCard(
+                  key: isHighlighted ? _highlightedCardKey : null,
+                  recipe: recipe,
+                  highlighted: isHighlighted,
+                );
+              },
             ),
           );
         },
@@ -59,14 +107,21 @@ class RecipesScreen extends ConsumerWidget {
 }
 
 class _RecipeCard extends ConsumerWidget {
-  const _RecipeCard({required this.recipe});
+  const _RecipeCard({super.key, required this.recipe, this.highlighted = false});
 
   final Recipe recipe;
+  final bool highlighted;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return Card(
       margin: const EdgeInsets.only(bottom: Spacing.md),
+      shape: highlighted
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: AppColors.accent, width: 2),
+            )
+          : null,
       child: Padding(
         padding: Spacing.cardPadding,
         child: Column(

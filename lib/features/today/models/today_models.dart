@@ -223,13 +223,22 @@ class Recommendation {
 /// String) so an unrecognized value is caught once, in
 /// [NextBestAction.fromJson], rather than compared ad-hoc at every call
 /// site.
-enum NextBestActionType { expiry, shoppingShortfall, nutritionGap, plannedMeal }
+enum NextBestActionType {
+  expiry,
+  shoppingShortfall,
+  nutritionGap,
+  plannedMeal,
+  // SPEC-016C: a fresh, not-yet-planned recipe that is fully makeable now
+  // and uses at least one urgent-expiry inventory row.
+  recipeSuggestion,
+}
 
 NextBestActionType? _parseNextBestActionType(String? raw) => switch (raw) {
       'expiry' => NextBestActionType.expiry,
       'shopping_shortfall' => NextBestActionType.shoppingShortfall,
       'nutrition_gap' => NextBestActionType.nutritionGap,
       'planned_meal' => NextBestActionType.plannedMeal,
+      'recipe_suggestion' => NextBestActionType.recipeSuggestion,
       _ => null,
     };
 
@@ -237,13 +246,17 @@ NextBestActionType? _parseNextBestActionType(String? raw) => switch (raw) {
 /// Never a UI route string; see `NextBestActionCard` for how this maps onto
 /// `selectedTabProvider`. SPEC-016B: `today` routes back to Today's own
 /// meal timeline (`planned_meal` only) rather than to another world.
-enum NextBestActionDestination { kitchen, shopping, nutrition, today }
+/// SPEC-016C: `recipes` routes to the Recipes screen (`recipe_suggestion`
+/// only) — there is no bottom-nav tab for it, so the client pushes the
+/// screen directly instead of switching tabs (see `NextBestActionCard`).
+enum NextBestActionDestination { kitchen, shopping, nutrition, today, recipes }
 
 NextBestActionDestination? _parseDestination(String? raw) => switch (raw) {
       'kitchen' => NextBestActionDestination.kitchen,
       'shopping' => NextBestActionDestination.shopping,
       'nutrition' => NextBestActionDestination.nutrition,
       'today' => NextBestActionDestination.today,
+      'recipes' => NextBestActionDestination.recipes,
       _ => null,
     };
 

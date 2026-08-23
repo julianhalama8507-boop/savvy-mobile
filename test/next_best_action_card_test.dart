@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:savvy/app/navigation.dart';
+import 'package:savvy/features/recipes/recipes_screen.dart';
 import 'package:savvy/features/today/models/today_models.dart';
 import 'package:savvy/features/today/widgets/next_best_action_card.dart';
 
@@ -132,6 +133,28 @@ void main() {
       expect(container.read(selectedTabProvider), SavvyTab.kitchen);
     });
 
+    testWidgets('recipe_suggestion opens RecipesScreen via Navigator.push '
+        '(no bottom-nav tab to switch to)', (tester) async {
+      final container = await _pump(
+        tester,
+        action: _action(
+          type: NextBestActionType.recipeSuggestion,
+          title: 'Koche heute Omelett',
+          reason: 'Alles dafür ist da und Eier laufen heute ab.',
+          destination: NextBestActionDestination.recipes,
+        ),
+      );
+      final tabBefore = container.read(selectedTabProvider);
+
+      await tester.tap(find.byType(NextBestActionCard));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(RecipesScreen), findsOneWidget);
+      // Never a tab switch for this destination — there is no
+      // `SavvyTab.recipes`; the screen is pushed instead.
+      expect(container.read(selectedTabProvider), tabBefore);
+    });
+
     testWidgets('planned_meal routes to the Today tab', (tester) async {
       final container = await _pump(
         tester,
@@ -173,6 +196,38 @@ void main() {
         action: _action(
           type: NextBestActionType.plannedMeal,
           destination: NextBestActionDestination.today,
+        ),
+      );
+      expect(find.textContaining('würfeln'), findsNothing);
+      expect(find.byIcon(Icons.autorenew_rounded), findsNothing);
+    });
+  });
+
+  group('NextBestActionCard — recipe_suggestion rendering', () {
+    testWidgets('renders the recipe_suggestion title and reason', (tester) async {
+      await _pump(
+        tester,
+        action: _action(
+          type: NextBestActionType.recipeSuggestion,
+          title: 'Koche heute Omelett',
+          reason: 'Alles dafür ist da und Eier laufen heute ab.',
+          destination: NextBestActionDestination.recipes,
+        ),
+      );
+      expect(find.text('Koche heute Omelett'), findsOneWidget);
+      expect(
+        find.text('Alles dafür ist da und Eier laufen heute ab.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('recipe_suggestion never renders a reroll affordance either',
+        (tester) async {
+      await _pump(
+        tester,
+        action: _action(
+          type: NextBestActionType.recipeSuggestion,
+          destination: NextBestActionDestination.recipes,
         ),
       );
       expect(find.textContaining('würfeln'), findsNothing);

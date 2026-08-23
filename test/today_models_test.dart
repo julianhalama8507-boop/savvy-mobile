@@ -226,6 +226,45 @@ void main() {
     });
   });
 
+  group('SPEC-016C: recipe_suggestion parsing', () {
+    test('parses a recipe_suggestion action with recipe_id and no plan_id', () {
+      final action = NextBestAction.fromJson({
+        'type': 'recipe_suggestion',
+        'title': 'Koche heute Omelett',
+        'reason': 'Alles dafür ist da und Eier laufen heute ab.',
+        'reason_facts': {
+          'recipe_name': 'Omelett',
+          'expiring_item_names': ['Eier'],
+        },
+        'action': {
+          'destination': 'recipes',
+          'item_ids': <dynamic>[],
+          'recipe_id': 'recipe-uuid-3',
+        },
+      });
+
+      expect(action, isNotNull);
+      expect(action!.type, NextBestActionType.recipeSuggestion);
+      expect(action.reasonFacts.recipeName, 'Omelett');
+      expect(action.reasonFacts.expiringItemNames, ['Eier']);
+      expect(action.action.destination, NextBestActionDestination.recipes);
+      expect(action.action.recipeId, 'recipe-uuid-3');
+      expect(action.action.planId, isNull); // never a MealPlanItem for a fresh suggestion
+    });
+
+    test('parses the recipes destination on its own', () {
+      final action = NextBestAction.fromJson({
+        'type': 'recipe_suggestion',
+        'title': 'X',
+        'reason': 'Y',
+        'reason_facts': <String, dynamic>{},
+        'action': {'destination': 'recipes', 'item_ids': <dynamic>[]},
+      });
+
+      expect(action!.action.destination, NextBestActionDestination.recipes);
+    });
+  });
+
   group('SPEC-016B: Deduction / MagicTapResult parsing', () {
     test('MagicTapResult.planId parses a real UUID string, not an int', () {
       final result = MagicTapResult.fromJson({

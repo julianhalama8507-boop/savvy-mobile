@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/navigation.dart';
 import '../../../core/design/world_palette.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../recipes/recipes_screen.dart';
 import '../models/today_models.dart';
 
 /// SPEC-016A — The Today hero: exactly ONE deterministic, explainable,
@@ -63,7 +64,7 @@ class NextBestActionCard extends ConsumerWidget {
         color: Colors.transparent,
         borderRadius: BorderRadius.circular(18),
         child: InkWell(
-          onTap: () => _open(ref, current),
+          onTap: () => _open(context, ref, current),
           borderRadius: BorderRadius.circular(18),
           child: Padding(
             padding: const EdgeInsets.all(20),
@@ -111,7 +112,7 @@ class NextBestActionCard extends ConsumerWidget {
                 Align(
                   alignment: Alignment.centerLeft,
                   child: OutlinedButton(
-                    onPressed: () => _open(ref, current),
+                    onPressed: () => _open(context, ref, current),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: world.accent,
                       side: BorderSide(color: world.accent.withValues(alpha: 0.5)),
@@ -127,8 +128,23 @@ class NextBestActionCard extends ConsumerWidget {
     );
   }
 
-  void _open(WidgetRef ref, NextBestAction current) {
+  void _open(BuildContext context, WidgetRef ref, NextBestAction current) {
     HapticFeedback.selectionClick();
+    // SPEC-016C: `recipes` has no bottom-nav tab to switch to — the Recipes
+    // screen is only reachable by pushing it directly (see
+    // `recipes_screen.dart`; `RecipesScreen` is not a `SavvyTab`). GET
+    // /today stays read-only either way: this is navigation only, never a
+    // MealPlanItem mutation.
+    if (current.action.destination == NextBestActionDestination.recipes) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) =>
+              RecipesScreen(highlightRecipeId: current.action.recipeId),
+        ),
+      );
+      return;
+    }
     ref
         .read(selectedTabProvider.notifier)
         .select(_tabFor(current.action.destination));
@@ -142,6 +158,11 @@ class NextBestActionCard extends ConsumerWidget {
         // SPEC-016B: planned_meal routes back to Today's own meal
         // timeline — there is no separate "recipe" world to jump to.
         NextBestActionDestination.today => SavvyTab.today,
+        // SPEC-016C: never actually used for tab-switching (see `_open`,
+        // which intercepts `recipes` before calling this) — only reached
+        // here for this card's accent-color lookup below. Kitchen is the
+        // closest existing world to "cooking a recipe".
+        NextBestActionDestination.recipes => SavvyTab.kitchen,
       };
 
   static IconData _iconFor(NextBestActionType type) => switch (type) {
@@ -149,6 +170,7 @@ class NextBestActionCard extends ConsumerWidget {
         NextBestActionType.shoppingShortfall => Icons.shopping_cart_rounded,
         NextBestActionType.nutritionGap => Icons.bolt_rounded,
         NextBestActionType.plannedMeal => Icons.soup_kitchen_rounded,
+        NextBestActionType.recipeSuggestion => Icons.restaurant_menu_rounded,
       };
 
   static String _labelFor(NextBestActionType type) => switch (type) {
@@ -156,6 +178,7 @@ class NextBestActionCard extends ConsumerWidget {
         NextBestActionType.shoppingShortfall => 'FEHLT FÜR HEUTE',
         NextBestActionType.nutritionGap => 'NÄHRWERT',
         NextBestActionType.plannedMeal => 'BEREIT ZUM KOCHEN',
+        NextBestActionType.recipeSuggestion => 'REZEPT-IDEE',
       };
 }
 
