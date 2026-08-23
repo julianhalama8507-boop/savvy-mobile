@@ -172,9 +172,11 @@ void main() {
     expect(find.text('Benötigt: 750 g'), findsOneWidget);
     expect(find.text('Packungsgröße unbekannt'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Bestätigen'), findsOneWidget);
+    // SPEC-017A: no package known means no surplus is ever implied.
+    expect(find.textContaining('bleiben übrig'), findsNothing);
   });
 
-  testWidgets('known package renders the package-aware recommendation',
+  testWidgets('known package renders the package-aware recommendation and its surplus',
       (tester) async {
     await pumpEditSheet(
       tester,
@@ -183,8 +185,28 @@ void main() {
 
     expect(find.text('Benötigt: 750 g'), findsOneWidget);
     expect(find.text('2 × 500 g · Kaufen: 1000 g'), findsOneWidget);
+    // SPEC-017A: 1000 g bought - 750 g needed = 250 g leftover, named
+    // honestly (never "reserve"/"Puffer"/"Sicherheitsbestand").
+    expect(find.text('Davon bleiben 250 g übrig'), findsOneWidget);
     // The same control now offers to CHANGE the existing profile.
     expect(find.widgetWithText(FilledButton, 'Ändern'), findsOneWidget);
+  });
+
+  testWidgets('an exact package match shows no zero-leftover copy', (tester) async {
+    await pumpEditSheet(
+      tester,
+      _autoItem(
+        requiredAmount: 500,
+        amount: 500,
+        packageSize: 500,
+        packageUnit: 'g',
+        packagesToBuy: 1,
+      ),
+    );
+
+    expect(find.text('Benötigt: 500 g'), findsOneWidget);
+    expect(find.text('1 × 500 g · Kaufen: 500 g'), findsOneWidget);
+    expect(find.textContaining('bleiben übrig'), findsNothing);
   });
 
   testWidgets('entering a package size confirms it and closes the sheet',

@@ -129,6 +129,17 @@ class ShoppingItem {
   /// the UI can show "2 × 500 g" instead of "Packungsgröße unbekannt".
   bool get hasKnownPackage => packageSize != null && packagesToBuy != null;
 
+  /// SPEC-017A: the leftover quantity created purely by rounding up to a
+  /// full package — never an intentional buffer. Only meaningful when a
+  /// real package size is known; [amount] always equals [requiredAmount]
+  /// otherwise, so this is 0 in that case too.
+  double get packageSurplus =>
+      hasKnownPackage ? amount - requiredAmount : 0.0;
+
+  /// True only for a real, displayable surplus — guards against showing
+  /// "0 g bleiben übrig" for an exact package match or floating-point noise.
+  bool get hasPackageSurplus => packageSurplus > 1e-6;
+
   /// SPEC-006: true when the backend flagged this as "heute nötig".
   bool get isNeededToday => priority.isToday;
 

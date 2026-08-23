@@ -91,6 +91,65 @@ void main() {
     });
   });
 
+  group('ShoppingItem — SPEC-017A package surplus', () {
+    Map<String, dynamic> baseJson({Map<String, dynamic>? overrides}) => {
+          'id': 1,
+          'workspace_id': 'user-1-workspace',
+          'user_id': 1,
+          'item_name': 'Nudeln',
+          'category': '🍞 Vorrat',
+          'amount': 500.0,
+          'unit': 'g',
+          'est_price': 2.5,
+          'reason': 'Rezept: Bolognese',
+          'price_per_unit': 0.0025,
+          'checked': false,
+          'required_amount': 400.0,
+          'package_size': 500.0,
+          'package_unit': 'g',
+          'packages_to_buy': 1,
+          'procurement_mode': 'automatic',
+          ...?overrides,
+        };
+
+    test('positive surplus: known package, buy exceeds required', () {
+      final item = ShoppingItem.fromJson(baseJson());
+      expect(item.packageSurplus, 100.0);
+      expect(item.hasPackageSurplus, isTrue);
+    });
+
+    test('zero surplus: buy exactly matches required (no false leftover)', () {
+      final item = ShoppingItem.fromJson(
+        baseJson(overrides: {'amount': 400.0, 'required_amount': 400.0}),
+      );
+      expect(item.packageSurplus, 0.0);
+      expect(item.hasPackageSurplus, isFalse);
+    });
+
+    test('no known package: surplus is always 0, never implied', () {
+      final item = ShoppingItem.fromJson(baseJson(overrides: {
+        'amount': 400.0,
+        'required_amount': 400.0,
+        'package_size': null,
+        'package_unit': null,
+        'packages_to_buy': null,
+      }));
+      expect(item.hasKnownPackage, isFalse);
+      expect(item.packageSurplus, 0.0);
+      expect(item.hasPackageSurplus, isFalse);
+    });
+
+    test('multi-package: surplus reflects the real leftover across packages', () {
+      final item = ShoppingItem.fromJson(baseJson(overrides: {
+        'amount': 1000.0,
+        'required_amount': 750.0,
+        'packages_to_buy': 2,
+      }));
+      expect(item.packageSurplus, 250.0);
+      expect(item.hasPackageSurplus, isTrue);
+    });
+  });
+
   group('ShoppingPlanEntry.fromJson — procurement preview', () {
     test('shows both raw requirement and package-rounded recommendation', () {
       final entry = ShoppingPlanEntry.fromJson({

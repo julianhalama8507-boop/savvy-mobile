@@ -107,6 +107,7 @@ class ResponsiveItemCard extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.quantity,
+    this.quantitySecondary,
     this.badge,
     this.trailing,
     this.actions,
@@ -123,6 +124,10 @@ class ResponsiveItemCard extends StatelessWidget {
 
   /// e.g. \"2 Stk\" — the quantity line.
   final String quantity;
+
+  /// Optional second, compact quantity line (e.g. a package-rounding note).
+  /// Omitted entirely — no extra height — when null.
+  final String? quantitySecondary;
 
   /// Optional status pill (e.g. an expiry badge).
   final Widget? badge;
@@ -195,6 +200,16 @@ class ResponsiveItemCard extends StatelessWidget {
               style: theme.textTheme.bodySmall
                   ?.copyWith(color: AppColors.textMuted),
             ),
+            if (quantitySecondary != null) ...[
+              const SizedBox(height: Spacing.xxs),
+              Text(
+                quantitySecondary!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: AppColors.textMuted),
+              ),
+            ],
             if (badge != null) ...[
               const SizedBox(height: Spacing.sm),
               badge!,

@@ -44,6 +44,9 @@ class ShoppingGridCard extends StatelessWidget {
       dimmed: item.checked,
       title: item.itemName,
       quantity: '${_quantityLabel(item)} · ${item.category}',
+      quantitySecondary: item.hasPackageSurplus
+          ? '${_trim(item.packageSurplus)} ${item.unit} bleiben übrig'
+          : null,
       onTap: onEdit,
       onLongPress: onDelete,
       trailing: Align(
@@ -105,13 +108,14 @@ class ShoppingGridCard extends StatelessWidget {
       ? value.toStringAsFixed(0)
       : value.toStringAsFixed(1);
 
-  /// SPEC-013: "1000 g (2 × 500 g)" for a known package, else just the
-  /// plain buy quantity — no "Packungsgröße unbekannt" clutter on the
+  /// SPEC-013/017A: "Benötigt 400 g · Kaufen 500 g" whenever a real package
+  /// size makes buy quantity differ (or not) from actual demand; the plain
+  /// buy quantity otherwise — no "Packungsgröße unbekannt" clutter on the
   /// compact card (that detail lives in the edit sheet).
   static String _quantityLabel(ShoppingItem item) {
-    final base = '${_trim(item.amount)} ${item.unit}';
-    if (!item.hasKnownPackage) return base;
-    return '$base (${item.packagesToBuy} × ${_trim(item.packageSize!)} ${item.packageUnit})';
+    if (!item.hasKnownPackage) return '${_trim(item.amount)} ${item.unit}';
+    return 'Benötigt ${_trim(item.requiredAmount)} ${item.unit} · '
+        'Kaufen ${_trim(item.amount)} ${item.unit}';
   }
 
   /// A small, safe category → glyph map with a neutral cart fallback.

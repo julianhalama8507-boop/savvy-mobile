@@ -400,6 +400,13 @@ class _PackageProfileSection extends StatelessWidget {
             style: theme.textTheme.bodySmall
                 ?.copyWith(color: AppColors.textMuted),
           ),
+          if (item.hasPackageSurplus)
+            Text(
+              'Davon bleiben ${_ShoppingItemEditSheetState._trim(item.packageSurplus)} '
+              '${item.unit} übrig',
+              style: theme.textTheme.bodySmall
+                  ?.copyWith(color: AppColors.textMuted),
+            ),
           if (item.procurementMode == ProcurementMode.override_)
             Text(
               'Menge manuell angepasst',
