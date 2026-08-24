@@ -44,9 +44,7 @@ class ShoppingGridCard extends StatelessWidget {
       dimmed: item.checked,
       title: item.itemName,
       quantity: '${_quantityLabel(item)} · ${item.category}',
-      quantitySecondary: item.hasPackageSurplus
-          ? '${_trim(item.packageSurplus)} ${item.unit} bleiben übrig'
-          : null,
+      quantitySecondary: _secondaryLabel(item),
       onTap: onEdit,
       onLongPress: onDelete,
       trailing: Align(
@@ -108,14 +106,38 @@ class ShoppingGridCard extends StatelessWidget {
       ? value.toStringAsFixed(0)
       : value.toStringAsFixed(1);
 
-  /// SPEC-013/017A: "Benötigt 400 g · Kaufen 500 g" whenever a real package
-  /// size makes buy quantity differ (or not) from actual demand; the plain
-  /// buy quantity otherwise — no "Packungsgröße unbekannt" clutter on the
-  /// compact card (that detail lives in the edit sheet).
+  /// SPEC-013/017A/017B: distinguishes three cases —
+  /// * a reserve contributes: "Pläne 400 g · Mindestbestand +200 g" (the
+  ///   planned/intentional-reserve split; buy quantity moves to the second
+  ///   line so this never reads as a single, unexplained bigger buy);
+  /// * a known package with no reserve: "Benötigt 400 g · Kaufen 500 g"
+  ///   (unchanged SPEC-017A copy);
+  /// * neither: the plain buy quantity — no "Packungsgröße unbekannt"
+  ///   clutter on the compact card (that detail lives in the edit sheet).
   static String _quantityLabel(ShoppingItem item) {
+    if (item.hasReserveContribution) {
+      return 'Pläne ${_trim(item.requiredAmount)} ${item.unit} · '
+          'Mindestbestand +${_trim(item.reserveRequiredAmount)} ${item.unit}';
+    }
     if (!item.hasKnownPackage) return '${_trim(item.amount)} ${item.unit}';
     return 'Benötigt ${_trim(item.requiredAmount)} ${item.unit} · '
         'Kaufen ${_trim(item.amount)} ${item.unit}';
+  }
+
+  /// The second compact line: the actual buy quantity plus, only when a
+  /// real incidental package surplus remains, how much of it is
+  /// unexplained-by-reserve leftover. Never labels an intentional reserve
+  /// contribution as "bleiben übrig" (SPEC-017B).
+  static String? _secondaryLabel(ShoppingItem item) {
+    if (item.hasReserveContribution) {
+      final buy = 'Kaufen ${_trim(item.amount)} ${item.unit}';
+      if (!item.hasPackageSurplus) return buy;
+      return '$buy · ${_trim(item.packageSurplus)} ${item.unit} bleiben durch Packungsgröße übrig';
+    }
+    if (item.hasPackageSurplus) {
+      return '${_trim(item.packageSurplus)} ${item.unit} bleiben übrig';
+    }
+    return null;
   }
 
   /// A small, safe category → glyph map with a neutral cart fallback.

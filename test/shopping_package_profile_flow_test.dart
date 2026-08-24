@@ -14,6 +14,8 @@ import 'package:savvy/features/shopping/widgets/shopping_item_edit_sheet.dart';
 class FakeShoppingRepository implements ShoppingRepository {
   final List<Map<String, dynamic>> confirmCalls = [];
   final List<int> resetCalls = [];
+  final List<Map<String, dynamic>> reserveUpsertCalls = [];
+  final List<int> reserveDeleteCalls = [];
   ShoppingItem? nextConfirmResult;
 
   @override
@@ -84,6 +86,35 @@ class FakeShoppingRepository implements ShoppingRepository {
     return nextConfirmResult ?? _dummyItem();
   }
 
+  @override
+  Future<List<ReserveProfile>> fetchReserveProfiles(String workspaceId) async => [];
+
+  @override
+  Future<ReserveProfile> upsertReserveProfile(
+    String workspaceId, {
+    required String productKey,
+    required String dimension,
+    required double reserveAmount,
+    required String displayName,
+  }) async {
+    reserveUpsertCalls.add({
+      'workspaceId': workspaceId,
+      'productKey': productKey,
+      'dimension': dimension,
+      'reserveAmount': reserveAmount,
+      'displayName': displayName,
+    });
+    return ReserveProfile(
+      id: 1, workspaceId: workspaceId, productKey: productKey,
+      dimension: dimension, reserveAmount: reserveAmount, displayName: displayName,
+    );
+  }
+
+  @override
+  Future<void> deleteReserveProfile(String workspaceId, int profileId) async {
+    reserveDeleteCalls.add(profileId);
+  }
+
   ShoppingItem _dummyItem() => ShoppingItem.fromJson(const {
         'id': 999,
         'workspace_id': 'ws-1',
@@ -108,6 +139,11 @@ ShoppingItem _autoItem({
   String? packageUnit,
   int? packagesToBuy,
   String procurementMode = 'automatic',
+  double reserveRequiredAmount = 0.0,
+  double? reserveTarget,
+  int? reserveProfileId,
+  String productKey = 'nudeln',
+  String dimension = 'mass',
 }) =>
     ShoppingItem.fromJson({
       'id': 42,
@@ -120,6 +156,11 @@ ShoppingItem _autoItem({
       'est_price': 2.5,
       'reason': 'Rezept: Bolognese',
       'price_per_unit': 0.0025,
+      'reserve_required_amount': reserveRequiredAmount,
+      'reserve_target': reserveTarget,
+      'reserve_profile_id': reserveProfileId,
+      'product_key': productKey,
+      'dimension': dimension,
       'checked': false,
       'required_amount': requiredAmount,
       'package_size': packageSize,
@@ -242,7 +283,14 @@ void main() {
     );
 
     await tester.enterText(find.widgetWithText(TextField, 'Menge'), '750');
-    await tester.tap(find.text('Speichern'));
+    // SPEC-017B added a second "Speichern" (the Mindestbestand section),
+    // and the extra section pushed the sheet's own submit button below the
+    // test viewport inside its SingleChildScrollView — scroll it into view
+    // before tapping the LAST (final submit) match.
+    final submitButton = find.text('Speichern').last;
+    await tester.ensureVisible(submitButton);
+    await tester.pumpAndSettle();
+    await tester.tap(submitButton);
     await tester.pumpAndSettle();
 
     expect(fakeRepo.confirmCalls, isEmpty);
@@ -262,5 +310,67 @@ void main() {
 
     expect(find.text('Menge manuell angepasst'), findsOneWidget);
     expect(find.text('Menge automatisch neu berechnen'), findsOneWidget);
+  });
+
+  group('SPEC-017B — Mindestbestand section', () {
+    testWidgets('no reserve configured shows the empty state and no Entfernen',
+        (tester) async {
+      await pumpEditSheet(tester, _autoItem());
+
+      expect(find.text('Mindestbestand'), findsOneWidget);
+      expect(find.text('Savvy kauft standardmäßig nur, was für Pläne fehlt.'),
+          findsOneWidget);
+      expect(find.text('Mindestbestand entfernen'), findsNothing);
+    });
+
+    testWidgets('a configured reserve target is shown and distinct from package surplus',
+        (tester) async {
+      // Backend Case B: gap 300 persisted verbatim (never the reduced
+      // "extra procurement" figure) -> incidental surplus 1000-400-300=300.
+      await pumpEditSheet(
+        tester,
+        _autoItem(
+          requiredAmount: 400, amount: 1000, packageSize: 500, packageUnit: 'g',
+          packagesToBuy: 2, reserveRequiredAmount: 300, reserveTarget: 300,
+          reserveProfileId: 7,
+        ),
+      );
+
+      expect(find.text('Du möchtest 300 g zusätzlich zuhause haben.'), findsOneWidget);
+      // Intentional reserve contribution and incidental surplus must be two
+      // distinct lines with distinct copy — never merged.
+      expect(find.text('Davon 300 g für Mindestbestand'), findsOneWidget);
+      expect(find.text('Davon bleiben 300 g übrig'), findsOneWidget);
+      expect(find.text('Mindestbestand entfernen'), findsOneWidget);
+    });
+
+    testWidgets('saving a reserve amount calls upsertReserveProfile with product identity',
+        (tester) async {
+      final fakeRepo = await pumpEditSheet(tester, _autoItem());
+
+      await tester.enterText(find.widgetWithText(TextField, 'Menge (g)'), '500');
+      // Two "Speichern" buttons exist (reserve section + final submit) — the
+      // reserve section's is the FIRST one in the sheet's layout.
+      await tester.tap(find.widgetWithText(FilledButton, 'Speichern').first);
+      await tester.pumpAndSettle();
+
+      expect(fakeRepo.reserveUpsertCalls, hasLength(1));
+      expect(fakeRepo.reserveUpsertCalls.single['productKey'], 'nudeln');
+      expect(fakeRepo.reserveUpsertCalls.single['dimension'], 'mass');
+      expect(fakeRepo.reserveUpsertCalls.single['reserveAmount'], 500.0);
+    });
+
+    testWidgets('removing an existing reserve calls deleteReserveProfile with its id',
+        (tester) async {
+      final fakeRepo = await pumpEditSheet(
+        tester,
+        _autoItem(reserveTarget: 300, reserveProfileId: 7),
+      );
+
+      await tester.tap(find.text('Mindestbestand entfernen'));
+      await tester.pumpAndSettle();
+
+      expect(fakeRepo.reserveDeleteCalls, [7]);
+    });
   });
 }

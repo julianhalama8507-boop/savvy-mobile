@@ -243,6 +243,36 @@ class ShoppingController extends AutoDisposeAsyncNotifier<ShoppingData> {
     return updated;
   }
 
+  /// SPEC-017B — sets/updates this item's explicit minimum-stock target.
+  /// Distinct from [editItem]: this teaches Savvy a REUSABLE household
+  /// policy, not a one-off purchase-quantity correction (same shape as
+  /// [confirmPackageProfile]'s own distinction). The profile mutation and
+  /// list regeneration are two separate, composable steps — matching the
+  /// backend's own convention — so this always finishes with a normal
+  /// [applyPlanToList] regeneration + full domain resync.
+  Future<void> setReserveProfile(ShoppingItem item, double reserveAmount) async {
+    await ref.read(shoppingRepositoryProvider).upsertReserveProfile(
+          ref.read(activeWorkspaceIdProvider),
+          productKey: item.productKey,
+          dimension: item.dimension,
+          reserveAmount: reserveAmount,
+          displayName: item.itemName,
+        );
+    await applyPlanToList();
+  }
+
+  /// SPEC-017B — removes this item's minimum-stock target. A no-op when
+  /// none is configured (defensive: the edit sheet only shows "Entfernen"
+  /// when [ShoppingItem.reserveProfileId] is non-null).
+  Future<void> removeReserveProfile(ShoppingItem item) async {
+    final profileId = item.reserveProfileId;
+    if (profileId == null) return;
+    await ref
+        .read(shoppingRepositoryProvider)
+        .deleteReserveProfile(ref.read(activeWorkspaceIdProvider), profileId);
+    await applyPlanToList();
+  }
+
   /// SPEC-006 Goal 3 — materialises the shown plan into concrete list rows.
   ///
   /// Uses the same horizon as the plan summary on screen so the generated

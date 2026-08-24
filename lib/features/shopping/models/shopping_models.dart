@@ -84,6 +84,11 @@ class ShoppingItem {
     this.packageUnit,
     this.packagesToBuy,
     this.procurementMode = ProcurementMode.manual,
+    this.reserveRequiredAmount = 0.0,
+    this.reserveTarget,
+    this.reserveProfileId,
+    this.productKey = '',
+    this.dimension = '',
   });
 
   final int id;
@@ -125,16 +130,50 @@ class ShoppingItem {
   /// a user override that must survive the next plan/apply.
   final ProcurementMode procurementMode;
 
+  /// SPEC-017B: how much of [amount] is intentional minimum-stock
+  /// (ReserveProfile) contribution still requiring procurement — a
+  /// persisted snapshot from the backend, never derived client-side and
+  /// never folded into [requiredAmount].
+  final double reserveRequiredAmount;
+
+  /// SPEC-017B: the currently CONFIGURED reserve target for this item's
+  /// canonical product/dimension (read-only; null when no ReserveProfile
+  /// exists) — independent of today's shortage, so the edit sheet can show
+  /// what the user asked for even when it's currently fully satisfied.
+  final double? reserveTarget;
+
+  /// SPEC-017B: id of the configured `ReserveProfile`, if any — needed to
+  /// call the DELETE endpoint without a separate lookup round trip.
+  final int? reserveProfileId;
+
+  /// SPEC-017B: this item's canonical product identity — needed to call
+  /// the reserve-profile PUT endpoint (which keys on product/dimension)
+  /// directly from the edit sheet, mirroring how `demand_key` already
+  /// identifies a row server-side.
+  final String productKey;
+  final String dimension;
+
   /// SPEC-013: true when Savvy knows a real package size for this row —
   /// the UI can show "2 × 500 g" instead of "Packungsgröße unbekannt".
   bool get hasKnownPackage => packageSize != null && packagesToBuy != null;
 
-  /// SPEC-017A: the leftover quantity created purely by rounding up to a
-  /// full package — never an intentional buffer. Only meaningful when a
-  /// real package size is known; [amount] always equals [requiredAmount]
-  /// otherwise, so this is 0 in that case too.
-  double get packageSurplus =>
-      hasKnownPackage ? amount - requiredAmount : 0.0;
+  /// SPEC-017B: true when this row currently carries an intentional
+  /// minimum-stock contribution — shown as "Mindestbestand", never as
+  /// incidental leftover.
+  bool get hasReserveContribution => reserveRequiredAmount > 1e-6;
+
+  /// SPEC-017A, SPEC-017B-corrected: the leftover quantity that is NOT
+  /// explained by an intentional minimum-stock target — never an
+  /// intentional buffer, and no longer conflated with reserve (a reserve-
+  /// inflated buy must never read as accidental "bleiben übrig"). Only
+  /// meaningful when a real package size is known; [amount] always equals
+  /// [requiredAmount] + [reserveRequiredAmount] otherwise, so this is 0 in
+  /// that case too.
+  double get packageSurplus {
+    if (!hasKnownPackage) return 0.0;
+    final raw = amount - requiredAmount - reserveRequiredAmount;
+    return raw > 0 ? raw : 0.0;
+  }
 
   /// True only for a real, displayable surplus — guards against showing
   /// "0 g bleiben übrig" for an exact package match or floating-point noise.
@@ -179,6 +218,11 @@ class ShoppingItem {
         packageUnit: packageUnit,
         packagesToBuy: packagesToBuy,
         procurementMode: procurementMode,
+        reserveRequiredAmount: reserveRequiredAmount,
+        reserveTarget: reserveTarget,
+        reserveProfileId: reserveProfileId,
+        productKey: productKey,
+        dimension: dimension,
       );
 
   factory ShoppingItem.fromJson(Map<String, dynamic> json) => ShoppingItem(
@@ -205,6 +249,15 @@ class ShoppingItem {
             ? null
             : _asInt(json['packages_to_buy']),
         procurementMode: ProcurementMode.fromApi(json['procurement_mode'] as String?),
+        reserveRequiredAmount: _asDouble(json['reserve_required_amount']),
+        reserveTarget: json['reserve_target'] == null
+            ? null
+            : _asDouble(json['reserve_target']),
+        reserveProfileId: json['reserve_profile_id'] == null
+            ? null
+            : _asInt(json['reserve_profile_id']),
+        productKey: json['product_key'] as String? ?? '',
+        dimension: json['dimension'] as String? ?? '',
       );
 
   Map<String, dynamic> toJson() => {
@@ -228,6 +281,11 @@ class ShoppingItem {
         'package_unit': packageUnit,
         'packages_to_buy': packagesToBuy,
         'procurement_mode': procurementMode.apiValue,
+        'reserve_required_amount': reserveRequiredAmount,
+        'reserve_target': reserveTarget,
+        'reserve_profile_id': reserveProfileId,
+        'product_key': productKey,
+        'dimension': dimension,
       };
 }
 
@@ -449,6 +507,35 @@ class ShoppingPlanSummary {
         'budget_remaining': budgetRemaining,
         'fits_budget': fitsBudget,
       };
+}
+
+/// SPEC-017B: mirrors `ReserveProfileOut` — the configured minimum-stock
+/// target for one canonical (product_key, dimension) pair.
+class ReserveProfile {
+  const ReserveProfile({
+    required this.id,
+    required this.workspaceId,
+    required this.productKey,
+    required this.dimension,
+    required this.reserveAmount,
+    required this.displayName,
+  });
+
+  final int id;
+  final String workspaceId;
+  final String productKey;
+  final String dimension;
+  final double reserveAmount;
+  final String displayName;
+
+  factory ReserveProfile.fromJson(Map<String, dynamic> json) => ReserveProfile(
+        id: _asInt(json['id']),
+        workspaceId: json['workspace_id'] as String? ?? '',
+        productKey: json['product_key'] as String? ?? '',
+        dimension: json['dimension'] as String? ?? '',
+        reserveAmount: _asDouble(json['reserve_amount']),
+        displayName: json['display_name'] as String? ?? '',
+      );
 }
 
 /// Mirrors `TransferResult` — response of the checkout endpoints

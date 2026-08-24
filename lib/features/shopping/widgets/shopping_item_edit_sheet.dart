@@ -66,6 +66,16 @@ class _ShoppingItemEditSheetState
       TextEditingController(text: widget.item.packageUnit ?? widget.item.unit);
   bool _confirmingPackage = false;
 
+  // SPEC-017B: prefilled with the currently configured minimum-stock target
+  // (empty when none exists) — editing/saving is a distinct action from
+  // both "Menge" (a one-off purchase correction) and the package section
+  // (a package-size fact), same separation of concerns as those two.
+  late final TextEditingController _reserveAmount = TextEditingController(
+    text: widget.item.reserveTarget == null ? '' : _trim(widget.item.reserveTarget!),
+  );
+  bool _savingReserve = false;
+  bool _removingReserve = false;
+
   String? _error;
 
   @override
@@ -86,6 +96,7 @@ class _ShoppingItemEditSheetState
     _price.dispose();
     _packageSize.dispose();
     _packageUnit.dispose();
+    _reserveAmount.dispose();
     super.dispose();
   }
 
@@ -155,6 +166,49 @@ class _ShoppingItemEditSheetState
     }
   }
 
+  Future<void> _saveReserve() async {
+    final amount = double.tryParse(_reserveAmount.text.replaceAll(',', '.'));
+    if (amount == null || amount <= 0) {
+      setState(() => _error = 'Mindestbestand muss größer als 0 sein.');
+      return;
+    }
+    setState(() {
+      _savingReserve = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(shoppingControllerProvider.notifier)
+          .setReserveProfile(widget.item, amount);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = 'Mindestbestand konnte nicht gespeichert werden.');
+    } finally {
+      if (mounted) setState(() => _savingReserve = false);
+    }
+  }
+
+  Future<void> _removeReserve() async {
+    setState(() {
+      _removingReserve = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(shoppingControllerProvider.notifier)
+          .removeReserveProfile(widget.item);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = 'Mindestbestand konnte nicht entfernt werden.');
+    } finally {
+      if (mounted) setState(() => _removingReserve = false);
+    }
+  }
+
   void _submit() {
     final name = _name.text.trim();
     final amount = double.tryParse(_amount.text.replaceAll(',', '.'));
@@ -221,6 +275,15 @@ class _ShoppingItemEditSheetState
               onReset: widget.item.procurementMode == ProcurementMode.override_
                   ? _resetProcurement
                   : null,
+            ),
+            const SizedBox(height: 12),
+            _ReserveProfileSection(
+              item: widget.item,
+              amountController: _reserveAmount,
+              saving: _savingReserve,
+              removing: _removingReserve,
+              onSave: _saveReserve,
+              onRemove: widget.item.reserveProfileId == null ? null : _removeReserve,
             ),
             const SizedBox(height: 12),
             Row(
@@ -400,6 +463,16 @@ class _PackageProfileSection extends StatelessWidget {
             style: theme.textTheme.bodySmall
                 ?.copyWith(color: AppColors.textMuted),
           ),
+          // SPEC-017B: intentional minimum-stock contribution — kept
+          // strictly separate from incidental package surplus below, both
+          // in copy and in which quantity each line reports.
+          if (item.hasReserveContribution)
+            Text(
+              'Davon ${_ShoppingItemEditSheetState._trim(item.reserveRequiredAmount)} '
+              '${item.unit} für Mindestbestand',
+              style: theme.textTheme.bodySmall
+                  ?.copyWith(color: AppColors.textMuted),
+            ),
           if (item.hasPackageSurplus)
             Text(
               'Davon bleiben ${_ShoppingItemEditSheetState._trim(item.packageSurplus)} '
@@ -457,6 +530,92 @@ class _PackageProfileSection extends StatelessWidget {
               child: TextButton(
                 onPressed: onReset,
                 child: const Text('Menge automatisch neu berechnen'),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// SPEC-017B: explicit, user-controlled minimum-stock section — separate
+/// heading and copy family from `_PackageProfileSection` on purpose, so it
+/// can never visually merge with package-surplus explanations. Empty/off
+/// when no `ReserveProfile` exists yet; prefilled with the configured
+/// target otherwise. "Speichern" always upserts (create or update); a
+/// "Entfernen" action appears only once a profile actually exists.
+class _ReserveProfileSection extends StatelessWidget {
+  const _ReserveProfileSection({
+    required this.item,
+    required this.amountController,
+    required this.saving,
+    required this.removing,
+    required this.onSave,
+    this.onRemove,
+  });
+
+  final ShoppingItem item;
+  final TextEditingController amountController;
+  final bool saving;
+  final bool removing;
+  final VoidCallback onSave;
+  final VoidCallback? onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final busy = saving || removing;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceVariant,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Mindestbestand', style: theme.textTheme.labelMedium),
+          const SizedBox(height: 2),
+          Text(
+            item.reserveTarget == null
+                ? 'Savvy kauft standardmäßig nur, was für Pläne fehlt.'
+                : 'Du möchtest ${_ShoppingItemEditSheetState._trim(item.reserveTarget!)} '
+                    '${item.unit} zusätzlich zuhause haben.',
+            style: theme.textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                flex: 2,
+                child: TextField(
+                  controller: amountController,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                  ],
+                  decoration: InputDecoration(
+                    labelText: 'Menge (${item.unit})',
+                    isDense: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.tonal(
+                onPressed: busy ? null : onSave,
+                child: const Text('Speichern'),
+              ),
+            ],
+          ),
+          if (onRemove != null) ...[
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: busy ? null : onRemove,
+                child: const Text('Mindestbestand entfernen'),
               ),
             ),
           ],

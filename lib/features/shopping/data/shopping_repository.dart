@@ -176,6 +176,44 @@ class ShoppingRepository {
     );
     return ShoppingItem.fromJson(json);
   }
+
+  /// SPEC-017B: the workspace's configured minimum-stock targets. Not
+  /// currently rendered anywhere in the UI (the edit sheet reads a row's
+  /// own `reserveTarget` directly) — provided for completeness/testability,
+  /// mirroring how `procurement-profiles`' own list endpoint has no mobile
+  /// caller today either.
+  Future<List<ReserveProfile>> fetchReserveProfiles(String workspaceId) async {
+    final json = await _client.getList('/shopping/$workspaceId/reserve-profiles');
+    return json
+        .map((i) => ReserveProfile.fromJson(i as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// SPEC-017B: explicit user confirmation of a minimum-stock target. Does
+  /// NOT regenerate the Shopping list itself — the caller triggers the
+  /// normal `plan/apply` regeneration flow afterwards (see
+  /// `ShoppingController.setReserveProfile`).
+  Future<ReserveProfile> upsertReserveProfile(
+    String workspaceId, {
+    required String productKey,
+    required String dimension,
+    required double reserveAmount,
+    required String displayName,
+  }) async {
+    final json = await _client.putObject(
+      '/shopping/$workspaceId/reserve-profiles',
+      body: {
+        'product_key': productKey,
+        'dimension': dimension,
+        'reserve_amount': reserveAmount,
+        'display_name': displayName,
+      },
+    );
+    return ReserveProfile.fromJson(json);
+  }
+
+  Future<void> deleteReserveProfile(String workspaceId, int profileId) =>
+      _client.delete('/shopping/$workspaceId/reserve-profiles/$profileId');
 }
 
 final shoppingRepositoryProvider = Provider<ShoppingRepository>(
