@@ -14,6 +14,7 @@ import '../household/state/household_controller.dart';
 import '../quick_add/quick_add_sheet.dart';
 import '../recipes/recipes_screen.dart';
 import 'models/shopping_models.dart';
+import 'reserve_profiles_screen.dart';
 import 'state/shopping_controller.dart';
 import 'widgets/scan_placeholder_sheet.dart';
 import 'widgets/shopping_grid_card.dart';
@@ -46,17 +47,31 @@ class ShoppingScreen extends ConsumerWidget {
               MaterialPageRoute(builder: (_) => const RecipesScreen()),
             ),
           ),
-          IconButton(
-            tooltip: 'Barcode scannen (ToGo)',
-            icon: const Icon(Icons.qr_code_scanner_rounded),
-            onPressed: () =>
-                showScanPlaceholderSheet(context, ScanMode.barcode),
-          ),
-          IconButton(
-            tooltip: 'Kassenbon scannen (OCR)',
-            icon: const Icon(Icons.receipt_long_rounded),
-            onPressed: () =>
-                showScanPlaceholderSheet(context, ScanMode.receiptOcr),
+          // SPEC-017C: the AppBar was already at its practical icon limit
+          // with Rezepte + Barcode + Kassenbon — Barcode/Kassenbon/
+          // Mindestbestände now share one overflow menu instead of adding
+          // a 4th independent icon. Recipes stays the one primary,
+          // always-visible action. Scan behavior itself is unchanged —
+          // only the entry point moved.
+          PopupMenuButton<String>(
+            tooltip: 'Weitere Aktionen',
+            onSelected: (value) {
+              switch (value) {
+                case 'barcode':
+                  showScanPlaceholderSheet(context, ScanMode.barcode);
+                case 'receipt':
+                  showScanPlaceholderSheet(context, ScanMode.receiptOcr);
+                case 'reserve':
+                  Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const ReserveProfilesScreen()),
+                  );
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(value: 'barcode', child: Text('Barcode scannen')),
+              PopupMenuItem(value: 'receipt', child: Text('Kassenbon scannen')),
+              PopupMenuItem(value: 'reserve', child: Text('Mindestbestände')),
+            ],
           ),
           const SizedBox(width: Spacing.xs),
         ],

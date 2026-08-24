@@ -528,6 +528,17 @@ class ReserveProfile {
   final double reserveAmount;
   final String displayName;
 
+  /// SPEC-017C: the fixed canonical unit for this profile's dimension —
+  /// mirrors the backend's own `procurement.canonical_unit_for_dimension`
+  /// exactly. Never a conversion (no g→kg, no ml→l) — the persisted
+  /// `reserveAmount` is already in this unit.
+  String get canonicalUnit => switch (dimension) {
+        'mass' => 'g',
+        'volume' => 'ml',
+        'count' => 'Stk',
+        _ => dimension,
+      };
+
   factory ReserveProfile.fromJson(Map<String, dynamic> json) => ReserveProfile(
         id: _asInt(json['id']),
         workspaceId: json['workspace_id'] as String? ?? '',

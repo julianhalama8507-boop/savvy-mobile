@@ -243,34 +243,61 @@ class ShoppingController extends AutoDisposeAsyncNotifier<ShoppingData> {
     return updated;
   }
 
-  /// SPEC-017B — sets/updates this item's explicit minimum-stock target.
+  /// SPEC-017B/C — sets/updates the minimum-stock target for a canonical
+  /// product/dimension. The ONE place `PUT /reserve-profiles` is called
+  /// from — both [setReserveProfile] (from a `ShoppingItem`, via
+  /// `ShoppingItemEditSheet`) and `ReserveProfilesScreen` (SPEC-017C, no
+  /// `ShoppingItem` in scope — a profile can exist with no matching row)
+  /// go through this single implementation, never a second direct PUT.
   /// Distinct from [editItem]: this teaches Savvy a REUSABLE household
   /// policy, not a one-off purchase-quantity correction (same shape as
   /// [confirmPackageProfile]'s own distinction). The profile mutation and
   /// list regeneration are two separate, composable steps — matching the
   /// backend's own convention — so this always finishes with a normal
   /// [applyPlanToList] regeneration + full domain resync.
-  Future<void> setReserveProfile(ShoppingItem item, double reserveAmount) async {
+  Future<void> setReserveProfileForProduct({
+    required String productKey,
+    required String dimension,
+    required String displayName,
+    required double reserveAmount,
+  }) async {
     await ref.read(shoppingRepositoryProvider).upsertReserveProfile(
           ref.read(activeWorkspaceIdProvider),
-          productKey: item.productKey,
-          dimension: item.dimension,
+          productKey: productKey,
+          dimension: dimension,
           reserveAmount: reserveAmount,
-          displayName: item.itemName,
+          displayName: displayName,
         );
     await applyPlanToList();
   }
 
-  /// SPEC-017B — removes this item's minimum-stock target. A no-op when
-  /// none is configured (defensive: the edit sheet only shows "Entfernen"
-  /// when [ShoppingItem.reserveProfileId] is non-null).
-  Future<void> removeReserveProfile(ShoppingItem item) async {
-    final profileId = item.reserveProfileId;
-    if (profileId == null) return;
+  /// SPEC-017B — thin wrapper for the `ShoppingItemEditSheet` caller, which
+  /// only has a `ShoppingItem` in scope.
+  Future<void> setReserveProfile(ShoppingItem item, double reserveAmount) =>
+      setReserveProfileForProduct(
+        productKey: item.productKey,
+        dimension: item.dimension,
+        displayName: item.itemName,
+        reserveAmount: reserveAmount,
+      );
+
+  /// SPEC-017B/C — removes a minimum-stock target by its `ReserveProfile`
+  /// id. The ONE place `DELETE /reserve-profiles/{id}` is called from —
+  /// shared by [removeReserveProfile] and `ReserveProfilesScreen`.
+  Future<void> removeReserveProfileById(int profileId) async {
     await ref
         .read(shoppingRepositoryProvider)
         .deleteReserveProfile(ref.read(activeWorkspaceIdProvider), profileId);
     await applyPlanToList();
+  }
+
+  /// SPEC-017B — thin wrapper for the `ShoppingItemEditSheet` caller. A
+  /// no-op when none is configured (defensive: the edit sheet only shows
+  /// "Entfernen" when [ShoppingItem.reserveProfileId] is non-null).
+  Future<void> removeReserveProfile(ShoppingItem item) {
+    final profileId = item.reserveProfileId;
+    if (profileId == null) return Future<void>.value();
+    return removeReserveProfileById(profileId);
   }
 
   /// SPEC-006 Goal 3 — materialises the shown plan into concrete list rows.
