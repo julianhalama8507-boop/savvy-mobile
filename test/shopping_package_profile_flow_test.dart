@@ -115,6 +115,21 @@ class FakeShoppingRepository implements ShoppingRepository {
     reserveDeleteCalls.add(profileId);
   }
 
+  @override
+  Future<BarcodePurchaseResult> barcodePurchase(
+    String workspaceId, {
+    required String idempotencyKey,
+    required String itemName,
+    required double amount,
+    required String unit,
+    required double estPrice,
+    String? barcode,
+    ItemOwnership ownership = const ItemOwnership(),
+  }) async =>
+      const BarcodePurchaseResult(
+        transferred: 1, assetCost: 0, inventoryItemId: 1, replayed: false,
+      );
+
   ShoppingItem _dummyItem() => ShoppingItem.fromJson(const {
         'id': 999,
         'workspace_id': 'ws-1',

@@ -18,6 +18,7 @@ import '../models/shopping_models.dart';
 ///  * `DELETE /shopping/{ws}/{list_id}`              (remove entry)
 ///  * `POST   /shopping/{ws}/{list_id}/transfer-to-fridge`
 ///  * `POST   /shopping/{ws}/transfer-to-fridge`     (all checked)
+///  * `POST   /shopping/{ws}/barcode-purchase`       (SPEC-018A: scan -> confirm -> one atomic purchase)
 class ShoppingRepository {
   const ShoppingRepository(this._client);
 
@@ -214,6 +215,41 @@ class ShoppingRepository {
 
   Future<void> deleteReserveProfile(String workspaceId, int profileId) =>
       _client.delete('/shopping/$workspaceId/reserve-profiles/$profileId');
+
+  /// SPEC-018A: scan -> user-confirmed purchase -> one atomic backend
+  /// mutation (`POST /shopping/{ws}/barcode-purchase`). No separate
+  /// create/check/transfer round trips — the backend performs all of that
+  /// as one transaction and this call returns the canonical result.
+  ///
+  /// [idempotencyKey] must be the SAME value across retries of the same
+  /// confirmed purchase attempt (see `barcode_purchase_sheet.dart`) — a
+  /// fresh key is only ever generated for a new scan-confirm flow.
+  /// [barcode] is informational only; the backend never re-resolves it
+  /// against a product-lookup provider.
+  Future<BarcodePurchaseResult> barcodePurchase(
+    String workspaceId, {
+    required String idempotencyKey,
+    required String itemName,
+    required double amount,
+    required String unit,
+    required double estPrice,
+    String? barcode,
+    ItemOwnership ownership = const ItemOwnership(),
+  }) async {
+    final json = await _client.postObject(
+      '/shopping/$workspaceId/barcode-purchase',
+      body: {
+        'idempotency_key': idempotencyKey,
+        'item_name': itemName,
+        'amount': amount,
+        'unit': unit,
+        'est_price': estPrice,
+        if (barcode != null && barcode.isNotEmpty) 'barcode': barcode,
+        ...ownership.toRequestJson(),
+      },
+    );
+    return BarcodePurchaseResult.fromJson(json);
+  }
 }
 
 final shoppingRepositoryProvider = Provider<ShoppingRepository>(

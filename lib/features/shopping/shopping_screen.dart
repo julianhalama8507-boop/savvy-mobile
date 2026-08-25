@@ -16,6 +16,7 @@ import '../recipes/recipes_screen.dart';
 import 'models/shopping_models.dart';
 import 'reserve_profiles_screen.dart';
 import 'state/shopping_controller.dart';
+import 'widgets/barcode_purchase_sheet.dart';
 import 'widgets/scan_placeholder_sheet.dart';
 import 'widgets/shopping_grid_card.dart';
 import 'widgets/shopping_item_edit_sheet.dart';
@@ -51,14 +52,16 @@ class ShoppingScreen extends ConsumerWidget {
           // with Rezepte + Barcode + Kassenbon — Barcode/Kassenbon/
           // Mindestbestände now share one overflow menu instead of adding
           // a 4th independent icon. Recipes stays the one primary,
-          // always-visible action. Scan behavior itself is unchanged —
-          // only the entry point moved.
+          // always-visible action.
+          // SPEC-018A: "Barcode scannen" now opens the real scan -> confirm
+          // -> purchase flow. "Kassenbon scannen" (receipt OCR) is
+          // explicitly out of scope and stays the SPEC-003 placeholder.
           PopupMenuButton<String>(
             tooltip: 'Weitere Aktionen',
             onSelected: (value) {
               switch (value) {
                 case 'barcode':
-                  showScanPlaceholderSheet(context, ScanMode.barcode);
+                  showBarcodePurchaseSheet(context);
                 case 'receipt':
                   showScanPlaceholderSheet(context, ScanMode.receiptOcr);
                 case 'reserve':

@@ -120,6 +120,21 @@ class FakeShoppingRepository implements ShoppingRepository {
     _byWorkspace[workspaceId]?.removeWhere((p) => p.id == profileId);
   }
 
+  @override
+  Future<BarcodePurchaseResult> barcodePurchase(
+    String workspaceId, {
+    required String idempotencyKey,
+    required String itemName,
+    required double amount,
+    required String unit,
+    required double estPrice,
+    String? barcode,
+    ItemOwnership ownership = const ItemOwnership(),
+  }) async =>
+      const BarcodePurchaseResult(
+        transferred: 1, assetCost: 0, inventoryItemId: 1, replayed: false,
+      );
+
   ShoppingItem _dummyItem() => ShoppingItem.fromJson(const {
         'id': 1,
         'workspace_id': 'ws-1',
@@ -356,7 +371,8 @@ void main() {
       expect(find.text('Mindestbestände'), findsOneWidget);
     });
 
-    testWidgets('Barcode scannen still opens the existing scan placeholder sheet',
+    testWidgets(
+        'SPEC-018A: Barcode scannen now opens the real barcode-purchase flow, not the placeholder',
         (tester) async {
       await pumpShoppingScreen(tester, FakeShoppingRepository());
       await tester.tap(find.byTooltip('Weitere Aktionen'));
@@ -364,7 +380,12 @@ void main() {
       await tester.tap(find.text('Barcode scannen'));
       await tester.pumpAndSettle();
 
-      expect(find.text(ScanMode.barcode.title), findsOneWidget);
+      // The placeholder's distinguishing body copy (unlike its title/menu
+      // label, which coincidentally also reads "Barcode scannen") must be
+      // gone — the real flow was opened instead.
+      expect(find.text(ScanMode.barcode.description), findsNothing);
+      // A new full-screen route was pushed on top of the Shopping AppBar.
+      expect(find.text('Einkauf'), findsNothing);
     });
 
     testWidgets('Kassenbon scannen still opens the existing scan placeholder sheet',

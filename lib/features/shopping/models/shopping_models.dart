@@ -571,6 +571,32 @@ class TransferResult {
       {'transferred': transferred, 'asset_cost': assetCost};
 }
 
+/// SPEC-018A: mirrors `BarcodePurchaseResult` — the response of
+/// `POST /shopping/{ws}/barcode-purchase`. `replayed` distinguishes a fresh
+/// purchase from an idempotent retry replay — both are a success from the
+/// UI's point of view (see `ShoppingController.purchaseByBarcode`).
+class BarcodePurchaseResult {
+  const BarcodePurchaseResult({
+    required this.transferred,
+    required this.assetCost,
+    required this.inventoryItemId,
+    required this.replayed,
+  });
+
+  final int transferred;
+  final double assetCost;
+  final int inventoryItemId;
+  final bool replayed;
+
+  factory BarcodePurchaseResult.fromJson(Map<String, dynamic> json) =>
+      BarcodePurchaseResult(
+        transferred: _asInt(json['transferred']),
+        assetCost: _asDouble(json['asset_cost']),
+        inventoryItemId: _asInt(json['inventory_item_id']),
+        replayed: json['replayed'] as bool? ?? false,
+      );
+}
+
 /// Mirrors `GenerateListResult` — the response of
 /// `POST /shopping/{ws}/plan/apply`, which materialises the simulated plan
 /// into concrete list rows (idempotent per product key).

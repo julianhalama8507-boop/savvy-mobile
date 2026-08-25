@@ -314,6 +314,38 @@ class ShoppingController extends AutoDisposeAsyncNotifier<ShoppingData> {
     await syncAllDomains(ref);
     return result;
   }
+
+  /// SPEC-018A: the ONE command the barcode-purchase confirmation sheet
+  /// calls. A single backend round trip performs the entire scan-confirmed
+  /// purchase (Shopping row -> Inventory transfer) atomically server-side —
+  /// this method never calls add/check/transfer separately, and never
+  /// duplicates that business logic client-side.
+  ///
+  /// A `replayed: true` response (idempotent retry) is treated exactly like
+  /// a fresh success — the domain sync below runs exactly once either way,
+  /// for this one confirmed UI attempt.
+  Future<BarcodePurchaseResult> purchaseByBarcode({
+    required String idempotencyKey,
+    required String itemName,
+    required double amount,
+    required String unit,
+    required double estPrice,
+    String? barcode,
+    ItemOwnership ownership = const ItemOwnership(),
+  }) async {
+    final result = await ref.read(shoppingRepositoryProvider).barcodePurchase(
+          ref.read(activeWorkspaceIdProvider),
+          idempotencyKey: idempotencyKey,
+          itemName: itemName,
+          amount: amount,
+          unit: unit,
+          estPrice: estPrice,
+          barcode: barcode,
+          ownership: ownership,
+        );
+    await syncAllDomains(ref);
+    return result;
+  }
 }
 
 final shoppingControllerProvider =
