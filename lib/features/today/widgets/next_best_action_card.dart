@@ -4,9 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/navigation.dart';
 import '../../../core/design/world_palette.dart';
+import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../recipes/recipes_screen.dart';
 import '../models/today_models.dart';
+import '../state/today_controller.dart';
 
 /// SPEC-016A — The Today hero: exactly ONE deterministic, explainable,
 /// cross-domain Next Best Action, or a calm empty state.
@@ -19,11 +21,18 @@ import '../models/today_models.dart';
 /// approved SPEC-016 plan warns against; this widget stays focused on one
 /// job: show the Top-1 fact and route to the right world on tap. No
 /// ranking, no scoring, no reroll — the backend already picked the single
-/// best candidate (or none); this widget never second-guesses that, and
-/// never mutates state directly (SPEC-016B: even `planned_meal`'s tap
-/// only navigates — the real "mark done" affordance lives in the meal
-/// timeline, see `macro_donut_card.dart`).
-class NextBestActionCard extends ConsumerWidget {
+/// best candidate (or none); this widget never second-guesses that.
+///
+/// SPEC-020A: the card body/header tap still only ever navigates (never
+/// mutates) — that rule from SPEC-016B stays exactly as it was. The ONE
+/// exception is a separate, explicitly-labelled CTA that appears only for
+/// `planned_meal`: "Als gegessen markieren" performs the real, canonical
+/// Meal Completion mutation via the existing `TodayController.markDone` —
+/// the same execution path the meal timeline already uses (see
+/// `macro_donut_card.dart`). No new repository call, no new sync logic,
+/// no duplicated business logic: this widget only decides WHEN to show
+/// that button and calls the one existing command.
+class NextBestActionCard extends ConsumerStatefulWidget {
   const NextBestActionCard({
     super.key,
     required this.action,
@@ -38,10 +47,24 @@ class NextBestActionCard extends ConsumerWidget {
   final String dayState;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final current = action;
+  ConsumerState<NextBestActionCard> createState() =>
+      _NextBestActionCardState();
+}
+
+class _NextBestActionCardState extends ConsumerState<NextBestActionCard> {
+  /// SPEC-020A: local, UX-only single-flight guard for the explicit
+  /// `planned_meal` execution CTA — blocks a second tap while a completion
+  /// request from THIS card is already in flight. This is not the
+  /// correctness authority: the backend's own idempotent-replay guard (an
+  /// already-`done` meal is a safe no-op) remains the real safety net; this
+  /// boolean only prevents an avoidable duplicate request from this widget.
+  bool _isCompleting = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final current = widget.action;
     if (current == null) {
-      return _EmptyStateCard(dayComplete: dayState == 'DAY_COMPLETE');
+      return _EmptyStateCard(dayComplete: widget.dayState == 'DAY_COMPLETE');
     }
 
     final world = SavvyWorld.forTab(_tabFor(current.action.destination));
@@ -64,7 +87,10 @@ class NextBestActionCard extends ConsumerWidget {
         color: Colors.transparent,
         borderRadius: BorderRadius.circular(18),
         child: InkWell(
-          onTap: () => _open(context, ref, current),
+          // SPEC-020A: unchanged — the whole-card/header tap is ALWAYS
+          // navigation-only, for every type including `planned_meal`. It
+          // must never call `markDone`; only the explicit CTA below may.
+          onTap: () => _open(context, current),
           borderRadius: BorderRadius.circular(18),
           child: Padding(
             padding: const EdgeInsets.all(20),
@@ -111,14 +137,17 @@ class NextBestActionCard extends ConsumerWidget {
                 const SizedBox(height: 14),
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: OutlinedButton(
-                    onPressed: () => _open(context, ref, current),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: world.accent,
-                      side: BorderSide(color: world.accent.withValues(alpha: 0.5)),
-                    ),
-                    child: const Text('Öffnen'),
-                  ),
+                  child: current.type == NextBestActionType.plannedMeal
+                      ? _buildCompleteMealButton(world, current)
+                      : OutlinedButton(
+                          onPressed: () => _open(context, current),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: world.accent,
+                            side: BorderSide(
+                                color: world.accent.withValues(alpha: 0.5)),
+                          ),
+                          child: const Text('Öffnen'),
+                        ),
                 ),
               ],
             ),
@@ -128,13 +157,90 @@ class NextBestActionCard extends ConsumerWidget {
     );
   }
 
-  void _open(BuildContext context, WidgetRef ref, NextBestAction current) {
+  /// SPEC-020A: the explicit, intentional `planned_meal` execution CTA.
+  /// Truthfully labelled — the canonical backend mutation marks the meal
+  /// done, deducts Inventory (FEFO, servings-scaled), and logs the meal's
+  /// calories, so the copy says exactly that ("Als gegessen markieren"),
+  /// never wording like "cook"/"prepare" that would describe only part of
+  /// what actually happens.
+  ///
+  /// Plan-id safety: a `planned_meal` candidate without a real,
+  /// backend-provided `plan_id` is malformed/unexpected data — never
+  /// invented, searched for by recipe/title, or inferred client-side. The
+  /// button stays visible (so the card remains renderable) but disabled,
+  /// so it can never fire a mutation with a missing/fabricated id.
+  Widget _buildCompleteMealButton(SavvyWorld world, NextBestAction current) {
+    final planId = current.action.planId;
+    if (planId == null || planId.isEmpty) {
+      return const FilledButton(
+        onPressed: null,
+        child: Text('Als gegessen markieren'),
+      );
+    }
+
+    return FilledButton(
+      onPressed: _isCompleting ? null : () => _completeMeal(planId),
+      style: FilledButton.styleFrom(
+        backgroundColor: world.accent,
+        foregroundColor: Colors.white,
+      ),
+      child: _isCompleting
+          ? const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Colors.white,
+              ),
+            )
+          : const Text('Als gegessen markieren'),
+    );
+  }
+
+  /// SPEC-020A: the ONLY execution path this widget is allowed to use —
+  /// the existing canonical `TodayController.markDone`, which itself
+  /// already calls the real Meal Completion endpoint and
+  /// `syncAllDomains(ref)`. This method never mutates Today/Inventory/
+  /// Shopping state directly, never removes the card locally, and never
+  /// fabricates a next Next Best Action — the whole-system refresh already
+  /// owned by `markDone` is solely responsible for Today recomputing and
+  /// rendering whatever comes next (or the calm empty state).
+  Future<void> _completeMeal(String planId) async {
+    if (_isCompleting) return;
+    setState(() => _isCompleting = true);
+    try {
+      final result =
+          await ref.read(todayControllerProvider.notifier).markDone(planId);
+      if (!mounted) return;
+      HapticFeedback.mediumImpact();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Guten Appetit! ${result.loggedKcal.toStringAsFixed(0)} kcal geloggt.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      final message =
+          e is ApiException ? e.message : 'Aktion fehlgeschlagen.';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text(message),
+            backgroundColor: AppColors.surfaceElevated),
+      );
+    } finally {
+      if (mounted) setState(() => _isCompleting = false);
+    }
+  }
+
+  void _open(BuildContext context, NextBestAction current) {
     HapticFeedback.selectionClick();
     // SPEC-016C: `recipes` has no bottom-nav tab to switch to — the Recipes
     // screen is only reachable by pushing it directly (see
-    // `recipes_screen.dart`; `RecipesScreen` is not a `SavvyTab`). GET
-    // /today stays read-only either way: this is navigation only, never a
-    // MealPlanItem mutation.
+    // `recipes_screen.dart`; `RecipesScreen` is not a `SavvyTab`). Navigation
+    // only, never a MealPlanItem mutation — see SPEC-020A's `_completeMeal`
+    // above for the one, separate, explicit path that does mutate.
     if (current.action.destination == NextBestActionDestination.recipes) {
       Navigator.push(
         context,
