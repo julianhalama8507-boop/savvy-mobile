@@ -402,51 +402,147 @@ class DiscardResult {
       {'item_id': itemId, 'wasted': wasted, 'loss_eur': lossEur};
 }
 
-/// Mirrors `ChatResponse` of `POST /ai/{ws}/chat` — used by the
-/// Kitchen Audit bottom sheet (voice/text audit input).
-class KitchenAuditReply {
-  const KitchenAuditReply({
-    required this.reply,
+/// Who a Kitchen Audit candidate might belong to — mirrors the backend's
+/// closed `"household" | "private" | null` vocabulary
+/// (`savvy/domain/ai/schemas.py::ExtractedItemOut.ownership_hint`).
+///
+/// SPEC-021A: only these two exact server strings ever map to a value.
+/// `null` stays `null`, and — just as importantly — any *other* string the
+/// server might ever send also becomes `null` rather than being silently
+/// coerced into [household] or [private]. Guessing a specific ownership for
+/// an unrecognized value would be exactly the kind of fabricated certainty
+/// this contract exists to prevent.
+enum KitchenAuditOwnershipHint {
+  household,
+  private;
+
+  static KitchenAuditOwnershipHint? fromApi(String? value) => switch (value) {
+        'household' => KitchenAuditOwnershipHint.household,
+        'private' => KitchenAuditOwnershipHint.private,
+        _ => null,
+      };
+}
+
+/// One READ-ONLY candidate item from `POST
+/// /ai/{ws}/kitchen-audit/extract` — mirrors
+/// `savvy/domain/ai/schemas.py::ExtractedItemOut` exactly (SPEC-021A).
+///
+/// This is proposal data only: nothing behind this class ever writes to
+/// Inventory. [quantity]/[unit]/[ownershipHint] are all genuinely nullable
+/// — `null` means the backend could not honestly support that fact from
+/// the transcript, never a value this client (or the backend) invented.
+/// Never render a `null` here as `1`, `"Stk"` or `"Haushalt"`.
+class KitchenAuditCandidate {
+  const KitchenAuditCandidate({
+    required this.itemName,
+    this.quantity,
+    this.unit,
+    this.ownershipHint,
+  });
+
+  final String itemName;
+  final double? quantity;
+  final String? unit;
+  final KitchenAuditOwnershipHint? ownershipHint;
+
+  /// `item_name` is the one required field. A response missing it, or
+  /// carrying a blank one, is a malformed 200 — this throws rather than
+  /// silently producing an empty-name candidate the UI would have to
+  /// paper over.
+  factory KitchenAuditCandidate.fromJson(Map<String, dynamic> json) {
+    final itemName = json['item_name'];
+    if (itemName is! String || itemName.isEmpty) {
+      throw const FormatException(
+          'KitchenAuditCandidate: "item_name" is required and must be a '
+          'non-empty string.');
+    }
+    final quantity = json['quantity'];
+    final unit = json['unit'];
+    return KitchenAuditCandidate(
+      itemName: itemName,
+      quantity: quantity == null ? null : (quantity as num).toDouble(),
+      unit: unit == null ? null : unit as String,
+      ownershipHint:
+          KitchenAuditOwnershipHint.fromApi(json['ownership_hint'] as String?),
+    );
+  }
+}
+
+/// The READ-ONLY result of `POST /ai/{ws}/kitchen-audit/extract` — mirrors
+/// `savvy/domain/ai/schemas.py::KitchenAuditExtractionOut` (SPEC-021A).
+///
+/// Replaces the old prose-shaped `KitchenAuditReply`/`AiChatReply`
+/// assumption: the real active endpoint returns structured candidate
+/// [items], not a `reply` string. Nothing here ever mutates Inventory —
+/// see `InventoryController.runAudit` and `savvy/domain/ai/router.py`'s
+/// module docstring for the read-only guarantee.
+class KitchenAuditExtractionResult {
+  const KitchenAuditExtractionResult({
+    required this.items,
     required this.provider,
-    this.degraded = false,
+    required this.degraded,
+    required this.requestId,
     this.errorCode,
     this.model,
   });
 
-  final String reply;
+  final List<KitchenAuditCandidate> items;
 
   /// `openai` when the AI gateway answered, `local` when the deterministic
-  /// engine did.
+  /// engine did — either because no key is configured ([gatewayDisabled])
+  /// or because the real provider failed and [degraded] is true.
   final String provider;
 
   /// True when the gateway was configured and tried, but the provider call
-  /// failed — the reply then holds the deterministic fallback.
+  /// failed — [items] then holds the conservative local fallback's result.
   final bool degraded;
 
-  /// The gateway's machine-readable failure reason (SPEC-007 error contract).
+  /// The gateway's machine-readable failure reason, when [degraded].
   final String? errorCode;
 
-  /// The model that produced the answer, when the gateway answered.
+  /// The model that produced the answer, when the gateway actually answered.
   final String? model;
+
+  /// Correlates this answer with the backend logs.
+  final String requestId;
 
   /// True when the answer came from the LLM.
   bool get isAi => provider == 'openai';
 
   /// The gateway is switched off server-side (no `OPENAI_API_KEY`): the
   /// backend returns `provider: local` WITHOUT `degraded`, because nothing
-  /// was attempted and nothing failed.
+  /// was attempted and nothing failed. Must never be presented as
+  /// high-confidence AI extraction.
   bool get gatewayDisabled => !isAi && !degraded;
 
-  /// SPEC-007 already ships `degraded`, `error_code` and `model` in every
-  /// `/ai/{ws}/chat` response. The client used to discard them, so a missing
-  /// API key and a provider outage looked identical on screen — both just
-  /// said "SAVVY (LOCAL)".
-  factory KitchenAuditReply.fromJson(Map<String, dynamic> json) =>
-      KitchenAuditReply(
-        reply: json['reply'] as String? ?? '',
-        provider: json['provider'] as String? ?? '',
-        degraded: json['degraded'] as bool? ?? false,
-        errorCode: json['error_code'] as String?,
-        model: json['model'] as String?,
-      );
+  /// `items`, `provider`, `degraded` and `request_id` are all required by
+  /// the real backend contract — a supposedly-successful (200) response
+  /// missing one of them is malformed, and this throws rather than
+  /// silently substituting an empty items list, `"local"`, or an empty
+  /// request id.
+  factory KitchenAuditExtractionResult.fromJson(Map<String, dynamic> json) {
+    final rawItems = json['items'];
+    final provider = json['provider'];
+    final degraded = json['degraded'];
+    final requestId = json['request_id'];
+    if (rawItems is! List ||
+        provider is! String ||
+        degraded is! bool ||
+        requestId is! String) {
+      throw const FormatException(
+          'KitchenAuditExtractionResult: malformed extraction response — a '
+          'required field was missing or had the wrong type.');
+    }
+    return KitchenAuditExtractionResult(
+      items: rawItems
+          .map((i) =>
+              KitchenAuditCandidate.fromJson(i as Map<String, dynamic>))
+          .toList(),
+      provider: provider,
+      degraded: degraded,
+      errorCode: json['error_code'] as String?,
+      model: json['model'] as String?,
+      requestId: requestId,
+    );
+  }
 }

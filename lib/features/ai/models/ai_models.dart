@@ -196,16 +196,37 @@ class AiStatus {
 
   int get remainingToday => (perDay - usedToday).clamp(0, perDay);
 
+  /// Parses the ACTIVE, FLAT `GET /ai/{ws}/status` response
+  /// (`savvy/domain/ai/schemas.py::AiStatusOut`): `enabled`, `model`,
+  /// `used_last_minute`, `used_today`, `per_minute` and `per_day` all live
+  /// at the top level — there is no nested `limits`/`usage` object.
+  ///
+  /// SPEC-021A: `enabled`, `used_last_minute`, `used_today`, `per_minute`
+  /// and `per_day` are all required by the real contract. A malformed 200
+  /// response missing one of them throws rather than silently reporting
+  /// fake zero usage — "unknown" must never be presented as "used: 0".
   factory AiStatus.fromJson(Map<String, dynamic> json) {
-    final limits = json['limits'] as Map<String, dynamic>? ?? const {};
-    final usage = json['usage'] as Map<String, dynamic>? ?? const {};
+    final enabled = json['enabled'];
+    final usedLastMinute = json['used_last_minute'];
+    final usedToday = json['used_today'];
+    final perMinute = json['per_minute'];
+    final perDay = json['per_day'];
+    if (enabled is! bool ||
+        usedLastMinute is! num ||
+        usedToday is! num ||
+        perMinute is! num ||
+        perDay is! num) {
+      throw const FormatException(
+          'AiStatus: malformed /status response — a required field was '
+          'missing or had the wrong type.');
+    }
     return AiStatus(
-      enabled: json['enabled'] as bool? ?? false,
+      enabled: enabled,
       model: json['model'] as String?,
-      usedLastMinute: (usage['used_last_minute'] as num?)?.toInt() ?? 0,
-      usedToday: (usage['used_today'] as num?)?.toInt() ?? 0,
-      perMinute: (limits['per_minute'] as num?)?.toInt() ?? 0,
-      perDay: (limits['per_day'] as num?)?.toInt() ?? 0,
+      usedLastMinute: usedLastMinute.toInt(),
+      usedToday: usedToday.toInt(),
+      perMinute: perMinute.toInt(),
+      perDay: perDay.toInt(),
     );
   }
 }

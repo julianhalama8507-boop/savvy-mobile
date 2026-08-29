@@ -263,14 +263,17 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
       ? value.toStringAsFixed(0)
       : value.toStringAsFixed(1);
 
-  /// Runs a free-text Kitchen Audit through the AI orchestration endpoint,
-  /// then refreshes all domains (an audit may change inventory server-side).
-  Future<KitchenAuditReply> runAudit(String message) async {
-    final reply = await ref
+  /// Runs a free-text Kitchen Audit transcript through the AI Gateway's
+  /// structured extraction endpoint.
+  ///
+  /// SPEC-021A: this is READ-ONLY — the backend never persists Inventory
+  /// from this call (see `savvy/domain/ai/router.py`'s module docstring),
+  /// so unlike every other mutation in this controller, no domain sync
+  /// follows: there is no new canonical state to refresh anywhere.
+  Future<KitchenAuditExtractionResult> runAudit(String transcript) {
+    return ref
         .read(inventoryRepositoryProvider)
-        .runKitchenAudit(ref.read(activeWorkspaceIdProvider), message);
-    await syncAllDomains(ref);
-    return reply;
+        .runKitchenAudit(ref.read(activeWorkspaceIdProvider), transcript);
   }
 }
 

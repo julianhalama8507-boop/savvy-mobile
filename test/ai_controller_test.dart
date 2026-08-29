@@ -329,4 +329,61 @@ void main() {
       expect(reply.degraded, isFalse);
     });
   });
+
+  group('AiStatus.fromJson — flat contract (SPEC-021A)', () {
+    test('parses the real, flat /status response', () {
+      final status = AiStatus.fromJson({
+        'enabled': true,
+        'model': 'gpt-4o-mini',
+        'used_last_minute': 2,
+        'used_today': 7,
+        'per_minute': 5,
+        'per_day': 50,
+      });
+
+      expect(status.enabled, isTrue);
+      expect(status.model, 'gpt-4o-mini');
+      expect(status.usedLastMinute, 2);
+      expect(status.usedToday, 7);
+      expect(status.perMinute, 5);
+      expect(status.perDay, 50);
+    });
+
+    test('does NOT read nested limits/usage objects', () {
+      // The shape the backend actually never sends any more (it was the
+      // legacy/generic contract's shape) — proves the parser was fixed to
+      // the real flat schema rather than merely tolerating both.
+      expect(
+        () => AiStatus.fromJson({
+          'enabled': true,
+          'model': 'gpt-4o-mini',
+          'limits': {'per_minute': 5, 'per_day': 50},
+          'usage': {'used_last_minute': 2, 'used_today': 7},
+        }),
+        throwsFormatException,
+        reason: 'the required flat fields are absent at the top level, so '
+            'this must fail loudly rather than fabricate zero usage',
+      );
+    });
+
+    test('a malformed response missing required numeric fields fails '
+        'loudly instead of silently reporting zero usage', () {
+      expect(
+        () => AiStatus.fromJson({'enabled': true, 'model': 'gpt-4o-mini'}),
+        throwsFormatException,
+      );
+    });
+
+    test('a malformed response missing "enabled" fails loudly', () {
+      expect(
+        () => AiStatus.fromJson({
+          'used_last_minute': 0,
+          'used_today': 0,
+          'per_minute': 5,
+          'per_day': 50,
+        }),
+        throwsFormatException,
+      );
+    });
+  });
 }

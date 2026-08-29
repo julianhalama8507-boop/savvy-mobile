@@ -55,7 +55,7 @@ class KitchenScreen extends ConsumerWidget {
               children: [
                 _FridgeHero(data: data),
                 const SizedBox(height: Spacing.lg),
-                const _RecipeGeneratorCard(),
+                const _KitchenAuditEntryCard(),
                 const SizedBox(height: Spacing.lg),
                 if (household.isShared) ...[
                   const _OwnerFilterBar(),
@@ -415,15 +415,16 @@ class _QuickAddFab extends StatelessWidget {
   }
 }
 
-/// SPEC-003.1, Module B — the former \"AI Kitchen Audit\" reframed as the
-/// **AI Recipe Generator** (\"Scan Fridge\"), with a polished tooltip &
-/// micro-label carrying the zero-waste value proposition.
-class _RecipeGeneratorCard extends StatelessWidget {
-  const _RecipeGeneratorCard();
+/// SPEC-021A — Kitchen Audit entry point: an honest description of what
+/// happens on tap (structured, read-only inventory-candidate extraction
+/// from free text), replacing the former "AI Recipe Generator" framing,
+/// which promised recipe generation the backend never performed.
+class _KitchenAuditEntryCard extends StatelessWidget {
+  const _KitchenAuditEntryCard();
 
   static const String _valueProp =
-      'Lass die KI ein leckeres Zero-Waste-Gericht aus deinen ablaufenden '
-      'Zutaten zaubern.';
+      'Beschreibe, was du im Haus hast – Savvy erkennt daraus Vorschläge '
+      'für deinen Bestand.';
 
   @override
   Widget build(BuildContext context) {
@@ -476,7 +477,7 @@ class _RecipeGeneratorCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('AI Recipe Generator',
+                      Text('Bestand mit KI erfassen',
                           style: theme.textTheme.titleMedium),
                       const SizedBox(height: 2),
                       Text(

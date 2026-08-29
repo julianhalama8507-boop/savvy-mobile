@@ -6,7 +6,8 @@ import '../models/inventory_models.dart';
 
 /// Repository for the Kitchen / Inventory domain.
 ///
-/// Endpoints (`savvy/domain/inventory/router.py`, `routers/ai.py`):
+/// Endpoints (`savvy/domain/inventory/router.py`,
+/// `savvy/domain/ai/router.py`):
 ///  * `GET    /inventory/{ws}`                  (soonest expiry first)
 ///  * `GET    /inventory/{ws}?owner=<id|household>`  (ownership filter)
 ///  * `GET    /inventory/{ws}/expiry-radar`     (critical items)
@@ -17,7 +18,9 @@ import '../models/inventory_models.dart';
 ///  * `POST   /inventory/{ws}/{id}/discard`     body: `{as_waste}` (backend
 ///    also accepts an optional `amount` for a partial discard; this client
 ///    does not currently send one — see [discard] below)
-///  * `POST   /ai/{ws}/chat`                    (Kitchen Audit input)
+///  * `POST   /ai/{ws}/kitchen-audit/extract`   body: `{transcript}`
+///    (SPEC-021A: Kitchen Audit input — read-only structured extraction,
+///    never a persisted write; see [runKitchenAudit] below)
 ///
 /// Note on side effects: neither `consume` nor `discard` currently writes
 /// to any Finance/budget or waste-history table on the backend — no such
@@ -154,15 +157,21 @@ class InventoryRepository {
   Future<void> deleteItem(String workspaceId, int itemId) =>
       _client.delete('/inventory/$workspaceId/$itemId');
 
-  /// Sends a free-text (or transcribed voice) Kitchen Audit message to the
-  /// AI orchestration endpoint and returns the deterministic reply.
-  Future<KitchenAuditReply> runKitchenAudit(
-      String workspaceId, String message) async {
+  /// Sends a free-text (or transcribed voice) Kitchen Audit transcript to
+  /// the AI Gateway's structured extraction endpoint
+  /// (`savvy/domain/ai/router.py::extract_kitchen_audit`) and returns the
+  /// resulting READ-ONLY candidates.
+  ///
+  /// SPEC-021A: this never persists Inventory — the response is proposal
+  /// data only, for read-only display. See
+  /// [KitchenAuditExtractionResult]/[KitchenAuditCandidate].
+  Future<KitchenAuditExtractionResult> runKitchenAudit(
+      String workspaceId, String transcript) async {
     final json = await _client.postObject(
-      '/ai/$workspaceId/chat',
-      body: {'message': message},
+      '/ai/$workspaceId/kitchen-audit/extract',
+      body: {'transcript': transcript},
     );
-    return KitchenAuditReply.fromJson(json);
+    return KitchenAuditExtractionResult.fromJson(json);
   }
 }
 
