@@ -5,6 +5,38 @@ library;
 
 double _asDouble(dynamic v) => v == null ? 0 : (v as num).toDouble();
 
+/// P1-D correction: the current, live `FinanceStatusOut`
+/// (`savvy/domain/finance/schemas.py`) has exactly four fields — the old
+/// "Asset vs. Consumption" engine (`asset_purchases_month`,
+/// `inventory_asset_value`) was retired in SPEC-011D in favor of the real
+/// `FoodExpense` ledger, but this model kept reading those two retired
+/// fields through a tolerant helper that silently turned "the backend does
+/// not have this concept" into "the backend says €0" — a fabricated value,
+/// not a fact (Savvy's UNKNOWN > INVENTED VALUE rule). Both fields, and
+/// every UI that rendered them, are removed as of this correction; the
+/// current inventory value is available only as a live snapshot computed
+/// from actually-loaded `InventoryItem`s (see
+/// `features/today/widgets/budget_inventory_chart.dart`), never as a
+/// backend-reported aggregate.
+///
+/// All four remaining fields are declared required and non-null by the
+/// backend's own `FinanceStatusOut` — [_requiredDouble] fails loudly
+/// (`FormatException`) rather than silently substituting `0.0` for a
+/// missing/null/malformed value, so a real contract regression surfaces as
+/// a crash during development, not as a quietly wrong "€0" in production.
+/// This is deliberately a `FinanceStatus`-local helper, not a change to the
+/// shared tolerant `_asDouble` above, which other models in this file still
+/// legitimately rely on for fields the backend does document as optional.
+double _requiredDouble(Map<String, dynamic> json, String key) {
+  final value = json[key];
+  if (value is num) return value.toDouble();
+  throw FormatException(
+    'FinanceStatus: "$key" is required by the current backend contract '
+    '(FinanceStatusOut) and must be a number — got '
+    '${value == null ? 'null/missing' : value.runtimeType}.',
+  );
+}
+
 /// Mirrors `FinanceStatusOut`.
 class FinanceStatus {
   const FinanceStatus({
@@ -12,40 +44,39 @@ class FinanceStatus {
     required this.spent,
     required this.remaining,
     required this.dailyAllowance,
-    required this.assetPurchasesMonth,
-    required this.inventoryAssetValue,
   });
 
   final double budget;
 
-  /// Budget-relevant: consumed + wasted + cash.
+  /// Monthly expense total, summed server-side from recorded `FoodExpense`
+  /// ledger rows for the current calendar month
+  /// (`savvy/domain/finance/service.py::spent_this_month`) — nothing else.
+  /// This is deliberately NOT inventory consumption, discarded/wasted
+  /// inventory, or a Shopping/barcode purchase: none of those currently
+  /// create a `FoodExpense` row on the backend, so none of them affect
+  /// this figure. A real food expense only ever enters here via the
+  /// explicit "Ausgabe erfassen" flow (`FinanceRepository.createExpense`).
   final double spent;
   final double remaining;
   final double dailyAllowance;
-  final double assetPurchasesMonth;
-  final double inventoryAssetValue;
 
   /// 0..1 fraction of the budget already spent.
   double get spentFraction =>
       budget <= 0 ? 0 : (spent / budget).clamp(0.0, 1.0).toDouble();
 
   factory FinanceStatus.fromJson(Map<String, dynamic> json) => FinanceStatus(
-        budget: _asDouble(json['budget']),
-        spent: _asDouble(json['spent']),
-        remaining: _asDouble(json['remaining']),
-        dailyAllowance: _asDouble(json['daily_allowance']),
-        assetPurchasesMonth: _asDouble(json['asset_purchases_month']),
-        inventoryAssetValue: _asDouble(json['inventory_asset_value']),
-      );
+    budget: _requiredDouble(json, 'budget'),
+    spent: _requiredDouble(json, 'spent'),
+    remaining: _requiredDouble(json, 'remaining'),
+    dailyAllowance: _requiredDouble(json, 'daily_allowance'),
+  );
 
   Map<String, dynamic> toJson() => {
-        'budget': budget,
-        'spent': spent,
-        'remaining': remaining,
-        'daily_allowance': dailyAllowance,
-        'asset_purchases_month': assetPurchasesMonth,
-        'inventory_asset_value': inventoryAssetValue,
-      };
+    'budget': budget,
+    'spent': spent,
+    'remaining': remaining,
+    'daily_allowance': dailyAllowance,
+  };
 }
 
 /// One day of the budget-relevant spending series
@@ -57,12 +88,14 @@ class SpendingDay {
   final double total;
 
   factory SpendingDay.fromJson(Map<String, dynamic> json) => SpendingDay(
-        date: DateTime.parse(json['date'] as String),
-        total: _asDouble(json['total']),
-      );
+    date: DateTime.parse(json['date'] as String),
+    total: _asDouble(json['total']),
+  );
 
-  Map<String, dynamic> toJson() =>
-      {'date': date.toIso8601String().split('T').first, 'total': total};
+  Map<String, dynamic> toJson() => {
+    'date': date.toIso8601String().split('T').first,
+    'total': total,
+  };
 }
 
 /// Mirrors `EfficiencyOut` — consumed vs. wasted value + 7-day series.
@@ -99,41 +132,27 @@ class Efficiency {
 
   final List<SpendingDay> spendingLast7Days;
 
-  /// Budget-relevant spend booked today (Verbrauchtes Tagesbudget).
-  double get spentToday {
-    final now = DateTime.now();
-    for (final day in spendingLast7Days.reversed) {
-      if (day.date.year == now.year &&
-          day.date.month == now.month &&
-          day.date.day == now.day) {
-        return day.total;
-      }
-    }
-    return spendingLast7Days.isEmpty ? 0 : spendingLast7Days.last.total;
-  }
-
   factory Efficiency.fromJson(Map<String, dynamic> json) => Efficiency(
-        consumedEur: _asDouble(json['consumed_eur']),
-        wastedEur: _asDouble(json['wasted_eur']),
-        efficiencyPct: _asDouble(json['efficiency_pct']),
-        // Older/mismatched backends that don't send this new additive
-        // field default to `false` — the safe, truthful default (never
-        // presented as a real metric) rather than assuming `true`.
-        wasteTrackingAvailable: json['waste_tracking_available'] as bool? ?? false,
-        spendingLast7Days:
-            (json['spending_last_7_days'] as List<dynamic>? ?? const [])
-                .map((d) => SpendingDay.fromJson(d as Map<String, dynamic>))
-                .toList(),
-      );
+    consumedEur: _asDouble(json['consumed_eur']),
+    wastedEur: _asDouble(json['wasted_eur']),
+    efficiencyPct: _asDouble(json['efficiency_pct']),
+    // Older/mismatched backends that don't send this new additive
+    // field default to `false` — the safe, truthful default (never
+    // presented as a real metric) rather than assuming `true`.
+    wasteTrackingAvailable: json['waste_tracking_available'] as bool? ?? false,
+    spendingLast7Days:
+        (json['spending_last_7_days'] as List<dynamic>? ?? const [])
+            .map((d) => SpendingDay.fromJson(d as Map<String, dynamic>))
+            .toList(),
+  );
 
   Map<String, dynamic> toJson() => {
-        'consumed_eur': consumedEur,
-        'wasted_eur': wastedEur,
-        'efficiency_pct': efficiencyPct,
-        'waste_tracking_available': wasteTrackingAvailable,
-        'spending_last_7_days':
-            spendingLast7Days.map((d) => d.toJson()).toList(),
-      };
+    'consumed_eur': consumedEur,
+    'wasted_eur': wastedEur,
+    'efficiency_pct': efficiencyPct,
+    'waste_tracking_available': wasteTrackingAvailable,
+    'spending_last_7_days': spendingLast7Days.map((d) => d.toJson()).toList(),
+  };
 }
 
 /// One open balance of the WG shared ledger.
@@ -217,15 +236,15 @@ class LedgerEntry {
       debtorIsMe(currentMemberId) || creditorIsMe(currentMemberId);
 
   LedgerEntry copyWith({bool? settled}) => LedgerEntry(
-        id: id,
-        debtor: debtor,
-        creditor: creditor,
-        amount: amount,
-        memo: memo,
-        settled: settled ?? this.settled,
-        fromMemberId: fromMemberId,
-        toMemberId: toMemberId,
-      );
+    id: id,
+    debtor: debtor,
+    creditor: creditor,
+    amount: amount,
+    memo: memo,
+    settled: settled ?? this.settled,
+    fromMemberId: fromMemberId,
+    toMemberId: toMemberId,
+  );
 
   /// Builds an entry from one element of `LedgerStatusOut.settlements`.
   factory LedgerEntry.fromSettlement(Map<String, dynamic> json) {
@@ -251,25 +270,22 @@ class LedgerEntry {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'debtor': debtor,
-        'creditor': creditor,
-        'amount': amount,
-        'memo': memo,
-        'settled': settled,
-        'from_member_id': fromMemberId,
-        'to_member_id': toMemberId,
-      };
+    'id': id,
+    'debtor': debtor,
+    'creditor': creditor,
+    'amount': amount,
+    'memo': memo,
+    'settled': settled,
+    'from_member_id': fromMemberId,
+    'to_member_id': toMemberId,
+  };
 }
 
 /// Mirrors `LedgerStatusOut` — per-member balances plus derived settlements
 /// for the WHOLE workspace (may include entries not involving the current
 /// user — see [LedgerEntry] doc).
 class LedgerStatus {
-  const LedgerStatus({
-    required this.currentMemberId,
-    required this.entries,
-  });
+  const LedgerStatus({required this.currentMemberId, required this.entries});
 
   /// The member row representing the acting user (a real UUID string) —
   /// the one and only correct way to tell "du schuldest" from "du
@@ -279,11 +295,12 @@ class LedgerStatus {
   final List<LedgerEntry> entries;
 
   factory LedgerStatus.fromJson(Map<String, dynamic> json) => LedgerStatus(
-        currentMemberId: json['current_member_id'] as String? ?? '',
-        entries: (json['settlements'] as List<dynamic>? ?? const [])
+    currentMemberId: json['current_member_id'] as String? ?? '',
+    entries:
+        (json['settlements'] as List<dynamic>? ?? const [])
             .map((s) => LedgerEntry.fromSettlement(s as Map<String, dynamic>))
             .toList(),
-      );
+  );
 }
 
 /// Net personal balance across a set of ledger entries, from the
@@ -328,11 +345,12 @@ class ExpenseSplit {
   final List<ExpenseSplitShare> shares;
 
   factory ExpenseSplit.fromJson(Map<String, dynamic> json) => ExpenseSplit(
-        mode: json['mode'] as String? ?? '',
-        shares: (json['shares'] as List<dynamic>? ?? const [])
+    mode: json['mode'] as String? ?? '',
+    shares:
+        (json['shares'] as List<dynamic>? ?? const [])
             .map((s) => ExpenseSplitShare.fromJson(s as Map<String, dynamic>))
             .toList(),
-      );
+  );
 }
 
 /// What the user has explicitly decided about a shared expense's split —
@@ -356,9 +374,9 @@ class EqualSplitInput extends ExpenseSplitInput {
 
   @override
   Map<String, dynamic> toRequestJson() => {
-        'mode': 'equal',
-        'participant_member_ids': participantMemberIds,
-      };
+    'mode': 'equal',
+    'participant_member_ids': participantMemberIds,
+  };
 }
 
 /// Exact split: the user supplies every participant's amount themselves.
@@ -372,12 +390,12 @@ class ExactSplitInput extends ExpenseSplitInput {
 
   @override
   Map<String, dynamic> toRequestJson() => {
-        'mode': 'exact',
-        'shares': [
-          for (final entry in shares.entries)
-            {'member_id': entry.key, 'amount': entry.value},
-        ],
-      };
+    'mode': 'exact',
+    'shares': [
+      for (final entry in shares.entries)
+        {'member_id': entry.key, 'amount': entry.value},
+    ],
+  };
 }
 
 /// Mirrors `ExpenseOut` (SPEC-014B) — one recorded food expense, with its
@@ -409,17 +427,18 @@ class Expense {
   final ExpenseSplit? split;
 
   factory Expense.fromJson(Map<String, dynamic> json) => Expense(
-        id: json['id'] as String? ?? '',
-        workspaceId: json['workspace_id'] as String? ?? '',
-        payerMemberId: json['payer_member_id'] as String?,
-        amount: _asDouble(json['amount']),
-        occurredAt: DateTime.parse(json['occurred_at'] as String),
-        description: json['description'] as String? ?? '',
-        category: json['category'] as String?,
-        split: json['split'] == null
+    id: json['id'] as String? ?? '',
+    workspaceId: json['workspace_id'] as String? ?? '',
+    payerMemberId: json['payer_member_id'] as String?,
+    amount: _asDouble(json['amount']),
+    occurredAt: DateTime.parse(json['occurred_at'] as String),
+    description: json['description'] as String? ?? '',
+    category: json['category'] as String?,
+    split:
+        json['split'] == null
             ? null
             : ExpenseSplit.fromJson(json['split'] as Map<String, dynamic>),
-      );
+  );
 }
 
 /// Combined view state for the Finance screen (SPEC-003, Deliverable 3).
@@ -455,8 +474,8 @@ class FinanceOverview {
       .toList(growable: false);
 
   FinanceOverview copyWith({LedgerStatus? ledgerStatus}) => FinanceOverview(
-        status: status,
-        efficiency: efficiency,
-        ledgerStatus: ledgerStatus ?? this.ledgerStatus,
-      );
+    status: status,
+    efficiency: efficiency,
+    ledgerStatus: ledgerStatus ?? this.ledgerStatus,
+  );
 }

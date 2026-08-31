@@ -1,0 +1,1233 @@
+{
+  "version": 1,
+  "description": "What the CURRENT Flutter client actually depends on over HTTP. This is NOT a copy of the backend OpenAPI truth — see README.md. Built by manual, exhaustive audit of lib/** during P1-D; regenerate/update this file by hand whenever a production HTTP callsite is added, removed, or its request/response expectations change, and keep it in lockstep with check_contract.py's compatibility rules.",
+  "active_operations": [
+    {
+      "id": "inventory_fetch",
+      "source_file": "lib/features/kitchen/data/inventory_repository.dart",
+      "source_method": "fetchInventory",
+      "method": "GET",
+      "path": "/inventory/{workspace_id}",
+      "path_params": ["workspace_id"],
+      "query_params": {"owner": {"required": false, "type": "string"}},
+      "headers": {},
+      "request": null,
+      "response": {"status": 200, "shape": "list", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "inventory_expiry_radar",
+      "source_file": "lib/features/kitchen/data/inventory_repository.dart",
+      "source_method": "fetchExpiryRadar",
+      "method": "GET",
+      "path": "/inventory/{workspace_id}/expiry-radar",
+      "path_params": ["workspace_id"],
+      "query_params": {"days_ahead": {"required": false, "type": "integer"}},
+      "headers": {},
+      "request": null,
+      "response": {"status": 200, "shape": "list", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "inventory_consume",
+      "source_file": "lib/features/kitchen/data/inventory_repository.dart",
+      "source_method": "consume",
+      "method": "POST",
+      "path": "/inventory/{workspace_id}/{item_id}/consume",
+      "path_params": ["workspace_id", "item_id"],
+      "query_params": {},
+      "headers": {},
+      "request": {"always_sent": {"amount": {"type": "number", "nullable": false}}, "conditionally_sent": {}},
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "inventory_discard",
+      "source_file": "lib/features/kitchen/data/inventory_repository.dart",
+      "source_method": "discard",
+      "method": "POST",
+      "path": "/inventory/{workspace_id}/{item_id}/discard",
+      "path_params": ["workspace_id", "item_id"],
+      "query_params": {},
+      "headers": {},
+      "request": {"always_sent": {"as_waste": {"type": "boolean", "nullable": false}}, "conditionally_sent": {}},
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "inventory_create",
+      "source_file": "lib/features/kitchen/data/inventory_repository.dart",
+      "source_method": "addItem",
+      "method": "POST",
+      "path": "/inventory/{workspace_id}",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "item_name": {"type": "string", "nullable": false},
+          "category": {"type": "string", "nullable": false},
+          "expiration_date": {"type": "string", "nullable": false},
+          "amount": {"type": "number", "nullable": false},
+          "unit": {"type": "string", "nullable": false},
+          "price_per_unit": {"type": "number", "nullable": false},
+          "source": {"type": "string", "nullable": false},
+          "storage_location": {"type": "string", "nullable": false},
+          "is_meal_prep": {"type": "boolean", "nullable": false}
+        },
+        "conditionally_sent": {
+          "owner_id": {"type": "integer", "nullable": true},
+          "household_owned": {"type": "boolean", "nullable": false},
+          "visibility_tag": {"type": "string", "nullable": false}
+        }
+      },
+      "response": {"status": 201, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "inventory_update",
+      "source_file": "lib/features/kitchen/data/inventory_repository.dart",
+      "source_method": "updateItem",
+      "method": "PATCH",
+      "path": "/inventory/{workspace_id}/{item_id}",
+      "path_params": ["workspace_id", "item_id"],
+      "query_params": {},
+      "headers": {},
+      "request": {"always_sent": {}, "conditionally_sent": {"*": {"note": "arbitrary PATCH changes map — every key optional by construction"}}},
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "inventory_delete",
+      "source_file": "lib/features/kitchen/data/inventory_repository.dart",
+      "source_method": "deleteItem",
+      "method": "DELETE",
+      "path": "/inventory/{workspace_id}/{item_id}",
+      "path_params": ["workspace_id", "item_id"],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {"status": 204, "shape": "empty", "required": {}}
+    },
+    {
+      "id": "kitchen_audit_extract",
+      "source_file": "lib/features/kitchen/data/inventory_repository.dart",
+      "source_method": "runKitchenAudit",
+      "method": "POST",
+      "path": "/ai/{workspace_id}/kitchen-audit/extract",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": {"always_sent": {"transcript": {"type": "string", "nullable": false}}, "conditionally_sent": {}},
+      "response": {
+        "status": 200, "shape": "object", "tolerant": false,
+        "required": {
+          "items": {"type": "array", "nullable": false},
+          "provider": {"type": "string", "nullable": false},
+          "degraded": {"type": "boolean", "nullable": false},
+          "request_id": {"type": "string", "nullable": false}
+        },
+        "item_required": {
+          "path": "items[]",
+          "fields": {"item_name": {"type": "string", "nullable": false}}
+        }
+      }
+    },
+    {
+      "id": "shopping_fetch_list",
+      "source_file": "lib/features/shopping/data/shopping_repository.dart",
+      "source_method": "fetchList",
+      "method": "GET",
+      "path": "/shopping/{workspace_id}",
+      "path_params": ["workspace_id"],
+      "query_params": {"owner": {"required": false, "type": "string"}},
+      "headers": {},
+      "request": null,
+      "response": {"status": 200, "shape": "list", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "shopping_prioritized",
+      "source_file": "lib/features/shopping/data/shopping_repository.dart",
+      "source_method": "fetchPrioritized",
+      "method": "GET",
+      "path": "/shopping/{workspace_id}/prioritized",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "shopping_plan_apply",
+      "source_file": "lib/features/shopping/data/shopping_repository.dart",
+      "source_method": "applyPlan",
+      "method": "POST",
+      "path": "/shopping/{workspace_id}/plan/apply",
+      "path_params": ["workspace_id"],
+      "query_params": {"days": {"required": false, "type": "integer"}},
+      "headers": {},
+      "request": null,
+      "response": {"status": 201, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "shopping_plan_fetch",
+      "source_file": "lib/features/shopping/data/shopping_repository.dart",
+      "source_method": "fetchPlan",
+      "method": "GET",
+      "path": "/shopping/{workspace_id}/plan",
+      "path_params": ["workspace_id"],
+      "query_params": {"days": {"required": false, "type": "integer"}},
+      "headers": {},
+      "request": null,
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "shopping_create",
+      "source_file": "lib/features/shopping/data/shopping_repository.dart",
+      "source_method": "addItem",
+      "method": "POST",
+      "path": "/shopping/{workspace_id}",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "item_name": {"type": "string", "nullable": false},
+          "category": {"type": "string", "nullable": false},
+          "amount": {"type": "number", "nullable": false},
+          "unit": {"type": "string", "nullable": false},
+          "est_price": {"type": "number", "nullable": false},
+          "reason": {"type": "string", "nullable": false}
+        },
+        "conditionally_sent": {
+          "owner_id": {"type": "integer", "nullable": true},
+          "household_owned": {"type": "boolean", "nullable": false},
+          "visibility_tag": {"type": "string", "nullable": false}
+        }
+      },
+      "response": {"status": 201, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "shopping_update",
+      "source_file": "lib/features/shopping/data/shopping_repository.dart",
+      "source_method": "updateItem",
+      "method": "PATCH",
+      "path": "/shopping/{workspace_id}/{list_id}",
+      "path_params": ["workspace_id", "list_id"],
+      "query_params": {},
+      "headers": {},
+      "request": {"always_sent": {}, "conditionally_sent": {"*": {"note": "arbitrary PATCH changes map"}}},
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "shopping_delete",
+      "source_file": "lib/features/shopping/data/shopping_repository.dart",
+      "source_method": "deleteItem",
+      "method": "DELETE",
+      "path": "/shopping/{workspace_id}/{list_id}",
+      "path_params": ["workspace_id", "list_id"],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {"status": 204, "shape": "empty", "required": {}}
+    },
+    {
+      "id": "shopping_set_checked",
+      "source_file": "lib/features/shopping/data/shopping_repository.dart",
+      "source_method": "setChecked",
+      "method": "PATCH",
+      "path": "/shopping/{workspace_id}/{list_id}/check",
+      "path_params": ["workspace_id", "list_id"],
+      "query_params": {},
+      "headers": {},
+      "request": {"always_sent": {"checked": {"type": "boolean", "nullable": false}}, "conditionally_sent": {}},
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "shopping_transfer_one",
+      "source_file": "lib/features/shopping/data/shopping_repository.dart",
+      "source_method": "transferOneToFridge",
+      "method": "POST",
+      "path": "/shopping/{workspace_id}/{list_id}/transfer-to-fridge",
+      "path_params": ["workspace_id", "list_id"],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "shopping_transfer_checked",
+      "source_file": "lib/features/shopping/data/shopping_repository.dart",
+      "source_method": "transferCheckedToFridge",
+      "method": "POST",
+      "path": "/shopping/{workspace_id}/transfer-to-fridge",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "shopping_reset_procurement",
+      "source_file": "lib/features/shopping/data/shopping_repository.dart",
+      "source_method": "resetProcurement",
+      "method": "POST",
+      "path": "/shopping/{workspace_id}/{list_id}/reset-procurement",
+      "path_params": ["workspace_id", "list_id"],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "shopping_confirm_package_profile",
+      "source_file": "lib/features/shopping/data/shopping_repository.dart",
+      "source_method": "confirmPackageProfile",
+      "method": "PUT",
+      "path": "/shopping/{workspace_id}/{list_id}/package-profile",
+      "path_params": ["workspace_id", "list_id"],
+      "query_params": {},
+      "headers": {},
+      "request": {"always_sent": {"package_size": {"type": "number", "nullable": false}, "package_unit": {"type": "string", "nullable": false}}, "conditionally_sent": {}},
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "shopping_reserve_profiles_fetch",
+      "source_file": "lib/features/shopping/data/shopping_repository.dart",
+      "source_method": "fetchReserveProfiles",
+      "method": "GET",
+      "path": "/shopping/{workspace_id}/reserve-profiles",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {"status": 200, "shape": "list", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "shopping_reserve_profile_upsert",
+      "source_file": "lib/features/shopping/data/shopping_repository.dart",
+      "source_method": "upsertReserveProfile",
+      "method": "PUT",
+      "path": "/shopping/{workspace_id}/reserve-profiles",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "product_key": {"type": "string", "nullable": false},
+          "dimension": {"type": "string", "nullable": false},
+          "reserve_amount": {"type": "number", "nullable": false},
+          "display_name": {"type": "string", "nullable": false}
+        },
+        "conditionally_sent": {}
+      },
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "shopping_reserve_profile_delete",
+      "source_file": "lib/features/shopping/data/shopping_repository.dart",
+      "source_method": "deleteReserveProfile",
+      "method": "DELETE",
+      "path": "/shopping/{workspace_id}/reserve-profiles/{profile_id}",
+      "path_params": ["workspace_id", "profile_id"],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {"status": 204, "shape": "empty", "required": {}}
+    },
+    {
+      "id": "shopping_barcode_purchase",
+      "source_file": "lib/features/shopping/data/shopping_repository.dart",
+      "source_method": "barcodePurchase",
+      "method": "POST",
+      "path": "/shopping/{workspace_id}/barcode-purchase",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "idempotency_key": {"type": "string", "nullable": false},
+          "item_name": {"type": "string", "nullable": false},
+          "amount": {"type": "number", "nullable": false},
+          "unit": {"type": "string", "nullable": false},
+          "est_price": {"type": "number", "nullable": false}
+        },
+        "conditionally_sent": {
+          "barcode": {"type": "string", "nullable": false},
+          "owner_id": {"type": "integer", "nullable": true},
+          "household_owned": {"type": "boolean", "nullable": false},
+          "visibility_tag": {"type": "string", "nullable": false}
+        }
+      },
+      "response": {"status": 201, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "today_fetch",
+      "source_file": "lib/features/today/data/today_repository.dart",
+      "source_method": "fetchToday",
+      "method": "GET",
+      "path": "/today/{workspace_id}",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {
+        "status": 200, "shape": "object", "tolerant": false,
+        "required": {"date": {"type": "string", "format": "date", "nullable": false}}
+      }
+    },
+    {
+      "id": "today_mark_meal_done",
+      "source_file": "lib/features/today/data/today_repository.dart",
+      "source_method": "markMealDone",
+      "method": "POST",
+      "path": "/meals/{workspace_id}/{plan_id}/done",
+      "path_params": ["workspace_id", "plan_id"],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "onboarding_prereq_save_body_profile",
+      "source_file": "lib/features/onboarding/data/onboarding_prerequisites_repository.dart",
+      "source_method": "saveBodyProfile",
+      "method": "PUT",
+      "path": "/users/me/body-profile",
+      "path_params": [],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "age": {"type": "integer", "nullable": false},
+          "height_cm": {"type": "number", "nullable": false},
+          "weight_kg": {"type": "number", "nullable": false},
+          "activity_level": {"type": "string", "nullable": false}
+        },
+        "conditionally_sent": {}
+      },
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "onboarding_prereq_save_dietary_profile",
+      "source_file": "lib/features/onboarding/data/onboarding_prerequisites_repository.dart",
+      "source_method": "saveDietaryProfile",
+      "method": "PUT",
+      "path": "/users/me/dietary-profile",
+      "path_params": [],
+      "query_params": {},
+      "headers": {},
+      "request": {"always_sent": {"dietary_preference": {"type": "string", "nullable": false}, "restrictions": {"type": "array", "nullable": false}}, "conditionally_sent": {}},
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "nutrition_baseline_calculate",
+      "source_file": "lib/features/onboarding/data/onboarding_prerequisites_repository.dart",
+      "source_method": "calculateBaseline",
+      "method": "POST",
+      "path": "/users/me/nutrition-baseline/calculate",
+      "path_params": [],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {"goal_type": {"type": "string", "nullable": false}},
+        "conditionally_sent": {"weight_change_rate_kg_per_week": {"type": "number", "nullable": false}}
+      },
+      "response": {
+        "status": 200, "shape": "object", "tolerant": false,
+        "required": {
+          "daily_calories": {"type": "integer", "nullable": false},
+          "protein_g": {"type": "integer", "nullable": false},
+          "carbs_g": {"type": "integer", "nullable": false},
+          "fat_g": {"type": "integer", "nullable": false},
+          "bmr": {"type": "number", "nullable": false},
+          "tdee": {"type": "number", "nullable": false},
+          "body_profile_updated_at": {"type": "string", "nullable": false}
+        }
+      }
+    },
+    {
+      "id": "nutrition_baseline_confirm",
+      "source_file": "lib/features/onboarding/data/onboarding_prerequisites_repository.dart",
+      "source_method": "confirmBaseline",
+      "method": "POST",
+      "path": "/users/me/nutrition-baseline/confirm",
+      "path_params": [],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "daily_calories": {"type": "integer", "nullable": false},
+          "protein_g": {"type": "integer", "nullable": false},
+          "carbs_g": {"type": "integer", "nullable": false},
+          "fat_g": {"type": "integer", "nullable": false},
+          "goal_type": {"type": "string", "nullable": false},
+          "body_profile_updated_at": {"type": "string", "nullable": false}
+        },
+        "conditionally_sent": {"weight_change_rate_kg_per_week": {"type": "number", "nullable": false}}
+      },
+      "response": {
+        "status": 200, "shape": "object", "tolerant": false,
+        "required": {
+          "daily_calories": {"type": "integer", "nullable": false},
+          "protein_g": {"type": "integer", "nullable": false},
+          "carbs_g": {"type": "integer", "nullable": false},
+          "fat_g": {"type": "integer", "nullable": false}
+        }
+      }
+    },
+    {
+      "id": "profile_get_body_profile",
+      "source_file": "lib/features/profile/data/profile_repository.dart",
+      "source_method": "getBodyProfile",
+      "method": "GET",
+      "path": "/users/me/body-profile",
+      "path_params": [],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {
+        "status": 200, "shape": "object", "tolerant": false,
+        "required": {
+          "age": {"type": "integer", "nullable": false},
+          "height_cm": {"type": "number", "nullable": false},
+          "weight_kg": {"type": "number", "nullable": false},
+          "updated_at": {"type": "string", "nullable": false}
+        },
+        "note": "a 404 is caught and mapped to a Dart null by ProfileRepository — not a response-shape requirement"
+      }
+    },
+    {
+      "id": "profile_put_body_profile",
+      "source_file": "lib/features/profile/data/profile_repository.dart",
+      "source_method": "putBodyProfile",
+      "method": "PUT",
+      "path": "/users/me/body-profile",
+      "path_params": [],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "age": {"type": "integer", "nullable": false},
+          "height_cm": {"type": "number", "nullable": false},
+          "weight_kg": {"type": "number", "nullable": false},
+          "activity_level": {"type": "string", "nullable": false}
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 200, "shape": "object", "tolerant": false,
+        "required": {
+          "age": {"type": "integer", "nullable": false},
+          "height_cm": {"type": "number", "nullable": false},
+          "weight_kg": {"type": "number", "nullable": false},
+          "updated_at": {"type": "string", "nullable": false}
+        }
+      }
+    },
+    {
+      "id": "profile_get_dietary_profile",
+      "source_file": "lib/features/profile/data/profile_repository.dart",
+      "source_method": "getDietaryProfile",
+      "method": "GET",
+      "path": "/users/me/dietary-profile",
+      "path_params": [],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {"status": 200, "shape": "object", "tolerant": false, "required": {"updated_at": {"type": "string", "nullable": false}}, "note": "404 mapped to Dart null by ProfileRepository"}
+    },
+    {
+      "id": "profile_put_dietary_profile",
+      "source_file": "lib/features/profile/data/profile_repository.dart",
+      "source_method": "putDietaryProfile",
+      "method": "PUT",
+      "path": "/users/me/dietary-profile",
+      "path_params": [],
+      "query_params": {},
+      "headers": {},
+      "request": {"always_sent": {"dietary_preference": {"type": "string", "nullable": false}, "restrictions": {"type": "array", "nullable": false}}, "conditionally_sent": {}},
+      "response": {"status": 200, "shape": "object", "tolerant": false, "required": {"updated_at": {"type": "string", "nullable": false}}}
+    },
+    {
+      "id": "profile_get_nutrition_baseline",
+      "source_file": "lib/features/profile/data/profile_repository.dart",
+      "source_method": "getNutritionBaseline",
+      "method": "GET",
+      "path": "/users/me/nutrition-baseline",
+      "path_params": [],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {
+        "status": 200, "shape": "object", "tolerant": false,
+        "required": {
+          "daily_calories": {"type": "integer", "nullable": false},
+          "protein_g": {"type": "integer", "nullable": false},
+          "carbs_g": {"type": "integer", "nullable": false},
+          "fat_g": {"type": "integer", "nullable": false},
+          "source": {"type": "string", "nullable": false},
+          "calculated_at": {"type": "string", "nullable": false}
+        },
+        "note": "404 mapped to Dart null by ProfileRepository"
+      }
+    },
+    {
+      "id": "profile_calculate_nutrition_baseline",
+      "source_file": "lib/features/profile/data/profile_repository.dart",
+      "source_method": "calculateNutritionBaseline",
+      "method": "POST",
+      "path": "/users/me/nutrition-baseline/calculate",
+      "path_params": [],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {"goal_type": {"type": "string", "nullable": false}},
+        "conditionally_sent": {"weight_change_rate_kg_per_week": {"type": "number", "nullable": false}}
+      },
+      "response": {
+        "status": 200, "shape": "object", "tolerant": false,
+        "required": {
+          "daily_calories": {"type": "integer", "nullable": false},
+          "protein_g": {"type": "integer", "nullable": false},
+          "carbs_g": {"type": "integer", "nullable": false},
+          "fat_g": {"type": "integer", "nullable": false},
+          "bmr": {"type": "number", "nullable": false},
+          "tdee": {"type": "number", "nullable": false},
+          "body_profile_updated_at": {"type": "string", "nullable": false}
+        }
+      }
+    },
+    {
+      "id": "profile_confirm_nutrition_baseline",
+      "source_file": "lib/features/profile/data/profile_repository.dart",
+      "source_method": "confirmNutritionBaseline",
+      "method": "POST",
+      "path": "/users/me/nutrition-baseline/confirm",
+      "path_params": [],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "daily_calories": {"type": "integer", "nullable": false},
+          "protein_g": {"type": "integer", "nullable": false},
+          "carbs_g": {"type": "integer", "nullable": false},
+          "fat_g": {"type": "integer", "nullable": false},
+          "goal_type": {"type": "string", "nullable": false},
+          "body_profile_updated_at": {"type": "string", "nullable": false}
+        },
+        "conditionally_sent": {"weight_change_rate_kg_per_week": {"type": "number", "nullable": false}}
+      },
+      "response": {
+        "status": 200, "shape": "object", "tolerant": false,
+        "required": {
+          "daily_calories": {"type": "integer", "nullable": false},
+          "protein_g": {"type": "integer", "nullable": false},
+          "carbs_g": {"type": "integer", "nullable": false},
+          "fat_g": {"type": "integer", "nullable": false},
+          "source": {"type": "string", "nullable": false},
+          "calculated_at": {"type": "string", "nullable": false}
+        },
+        "special_status": {"409": "conflict — stale body-profile version; Mobile must not retry automatically"}
+      }
+    },
+    {
+      "id": "auth_register",
+      "source_file": "lib/features/auth/data/auth_repository.dart",
+      "source_method": "register",
+      "method": "POST",
+      "path": "/auth/register",
+      "path_params": [],
+      "query_params": {},
+      "headers": {},
+      "request": {"always_sent": {"email": {"type": "string", "nullable": false}, "password": {"type": "string", "nullable": false}, "display_name": {"type": "string", "nullable": false}}, "conditionally_sent": {}},
+      "response": {
+        "status": 201, "shape": "object", "tolerant": false,
+        "required": {
+          "user_id": {"type": "integer", "nullable": false},
+          "access_token": {"type": "string", "nullable": false},
+          "refresh_token": {"type": "string", "nullable": false},
+          "expires_at": {"type": "string", "nullable": false}
+        }
+      }
+    },
+    {
+      "id": "auth_login",
+      "source_file": "lib/features/auth/data/auth_repository.dart",
+      "source_method": "login",
+      "method": "POST",
+      "path": "/auth/login",
+      "path_params": [],
+      "query_params": {},
+      "headers": {},
+      "request": {"always_sent": {"email": {"type": "string", "nullable": false}, "password": {"type": "string", "nullable": false}}, "conditionally_sent": {}},
+      "response": {
+        "status": 200, "shape": "object", "tolerant": false,
+        "required": {
+          "user_id": {"type": "integer", "nullable": false},
+          "access_token": {"type": "string", "nullable": false},
+          "refresh_token": {"type": "string", "nullable": false},
+          "expires_at": {"type": "string", "nullable": false}
+        }
+      }
+    },
+    {
+      "id": "auth_refresh",
+      "source_file": "lib/features/auth/data/auth_repository.dart",
+      "source_method": "refresh",
+      "method": "POST",
+      "path": "/auth/refresh",
+      "path_params": [],
+      "query_params": {},
+      "headers": {},
+      "request": {"always_sent": {"refresh_token": {"type": "string", "nullable": false}}, "conditionally_sent": {}},
+      "response": {
+        "status": 200, "shape": "object", "tolerant": false,
+        "required": {
+          "user_id": {"type": "integer", "nullable": false},
+          "access_token": {"type": "string", "nullable": false},
+          "refresh_token": {"type": "string", "nullable": false},
+          "expires_at": {"type": "string", "nullable": false}
+        }
+      }
+    },
+    {
+      "id": "auth_logout",
+      "source_file": "lib/features/auth/data/auth_repository.dart",
+      "source_method": "logout",
+      "method": "POST",
+      "path": "/auth/logout",
+      "path_params": [],
+      "query_params": {},
+      "headers": {},
+      "request": {"always_sent": {"refresh_token": {"type": "string", "nullable": false}}, "conditionally_sent": {}},
+      "response": {"status": 204, "shape": "empty", "required": {}}
+    },
+    {
+      "id": "auth_me_bootstrap",
+      "source_file": "lib/features/auth/data/auth_repository.dart",
+      "source_method": "me",
+      "method": "GET",
+      "path": "/auth/me",
+      "path_params": [],
+      "query_params": {},
+      "headers": {},
+      "auth_override": {
+        "header": "Authorization",
+        "note": "explicit bearer override during session bootstrap, before the ambient session token exists. Generic auth infrastructure attached per-call by the repository, not an endpoint-specific header contract — the backend represents authentication via an OpenAPI security scheme (HTTPBearer), not an `in: header` parameter, so this is documented here rather than validated by check_contract.py's per-header compatibility check."
+      },
+      "request": null,
+      "response": {
+        "status": 200, "shape": "object", "tolerant": false,
+        "required": {"id": {"type": "integer", "nullable": false}, "email": {"type": "string", "nullable": false}, "display_name": {"type": "string", "nullable": false}}
+      }
+    },
+    {
+      "id": "auth_get_current_user",
+      "source_file": "lib/features/auth/data/auth_repository.dart",
+      "source_method": "getCurrentUser",
+      "method": "GET",
+      "path": "/auth/me",
+      "path_params": [],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {
+        "status": 200, "shape": "object", "tolerant": false,
+        "required": {"id": {"type": "integer", "nullable": false}, "email": {"type": "string", "nullable": false}, "display_name": {"type": "string", "nullable": false}}
+      }
+    },
+    {
+      "id": "auth_update_display_name",
+      "source_file": "lib/features/auth/data/auth_repository.dart",
+      "source_method": "updateDisplayName",
+      "method": "PATCH",
+      "path": "/auth/me",
+      "path_params": [],
+      "query_params": {},
+      "headers": {},
+      "request": {"always_sent": {"display_name": {"type": "string", "nullable": false}}, "conditionally_sent": {}},
+      "response": {
+        "status": 200, "shape": "object", "tolerant": false,
+        "required": {"id": {"type": "integer", "nullable": false}, "email": {"type": "string", "nullable": false}, "display_name": {"type": "string", "nullable": false}}
+      }
+    },
+    {
+      "id": "food_catalog_search",
+      "source_file": "lib/features/calories/data/food_catalog_repository.dart",
+      "source_method": "search",
+      "method": "GET",
+      "path": "/products/{workspace_id}/search",
+      "path_params": ["workspace_id"],
+      "query_params": {"query": {"required": true, "type": "string"}},
+      "headers": {},
+      "request": null,
+      "response": {"status": 200, "shape": "list", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "food_catalog_detail_bls",
+      "source_file": "lib/features/calories/data/food_catalog_repository.dart",
+      "source_method": "getDetail",
+      "method": "GET",
+      "path": "/products/{workspace_id}/foods/bls/{bls_code}",
+      "path_params": ["workspace_id", "bls_code"],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "food_catalog_detail_usda",
+      "source_file": "lib/features/calories/data/food_catalog_repository.dart",
+      "source_method": "getDetail",
+      "method": "GET",
+      "path": "/products/{workspace_id}/foods/usda/{fdc_id}",
+      "path_params": ["workspace_id", "fdc_id"],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "calories_fetch_today_logs",
+      "source_file": "lib/features/calories/data/calories_repository.dart",
+      "source_method": "fetchTodayLogs",
+      "method": "GET",
+      "path": "/nutrition/{workspace_id}/log",
+      "path_params": ["workspace_id"],
+      "query_params": {"date": {"required": true, "type": "string"}},
+      "headers": {},
+      "request": null,
+      "response": {
+        "status": 200, "shape": "list", "tolerant": false,
+        "item_required": {"path": "[]", "fields": {"logged_at": {"type": "string", "nullable": false}}}
+      }
+    },
+    {
+      "id": "calories_log_food",
+      "source_file": "lib/features/calories/data/calories_repository.dart",
+      "source_method": "logFood",
+      "method": "POST",
+      "path": "/nutrition/{workspace_id}/log",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "description": {"type": "string", "nullable": false},
+          "kcal": {"type": "number", "nullable": false},
+          "protein_g": {"type": "number", "nullable": false},
+          "carbs_g": {"type": "number", "nullable": false},
+          "fat_g": {"type": "number", "nullable": false},
+          "source": {"type": "string", "nullable": false}
+        },
+        "conditionally_sent": {}
+      },
+      "response": {"status": 201, "shape": "object", "tolerant": false, "required": {"logged_at": {"type": "string", "nullable": false}}}
+    },
+    {
+      "id": "calories_delete_log",
+      "source_file": "lib/features/calories/data/calories_repository.dart",
+      "source_method": "deleteLog",
+      "method": "DELETE",
+      "path": "/nutrition/{workspace_id}/log/{entry_id}",
+      "path_params": ["workspace_id", "entry_id"],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {"status": 204, "shape": "empty", "required": {}}
+    },
+    {
+      "id": "calories_log_from_food",
+      "source_file": "lib/features/calories/data/calories_repository.dart",
+      "source_method": "logFromFood",
+      "method": "POST",
+      "path": "/nutrition/{workspace_id}/logs/from-food",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": {"always_sent": {"provider": {"type": "string", "nullable": false}, "external_id": {"type": "string", "nullable": false}, "quantity": {"type": "object", "nullable": false}}, "conditionally_sent": {}},
+      "response": {"status": 201, "shape": "object", "tolerant": false, "required": {"logged_at": {"type": "string", "nullable": false}}}
+    },
+    {
+      "id": "finance_fetch_status",
+      "source_file": "lib/features/finance/data/finance_repository.dart",
+      "source_method": "fetchStatus",
+      "method": "GET",
+      "path": "/finance/{workspace_id}/status",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {
+        "status": 200, "shape": "object", "tolerant": false,
+        "required": {
+          "budget": {"type": "number", "nullable": false},
+          "spent": {"type": "number", "nullable": false},
+          "remaining": {"type": "number", "nullable": false},
+          "daily_allowance": {"type": "number", "nullable": false}
+        },
+        "note": "P1-D correction: previously also expected asset_purchases_month/inventory_asset_value (retired backend fields) — removed. Mobile no longer has any expectation for either field."
+      }
+    },
+    {
+      "id": "finance_fetch_efficiency",
+      "source_file": "lib/features/finance/data/finance_repository.dart",
+      "source_method": "fetchEfficiency",
+      "method": "GET",
+      "path": "/finance/{workspace_id}/efficiency-chart",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "finance_fetch_ledger",
+      "source_file": "lib/features/finance/data/finance_repository.dart",
+      "source_method": "fetchLedger",
+      "method": "GET",
+      "path": "/ledger/{workspace_id}",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "finance_settle",
+      "source_file": "lib/features/finance/data/finance_repository.dart",
+      "source_method": "settle",
+      "method": "POST",
+      "path": "/ledger/{workspace_id}/settle",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": {"always_sent": {"from_member_id": {"type": "string", "nullable": false}, "to_member_id": {"type": "string", "nullable": false}}, "conditionally_sent": {}},
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "finance_update_budget",
+      "source_file": "lib/features/finance/data/finance_repository.dart",
+      "source_method": "updateBudget",
+      "method": "PATCH",
+      "path": "/finance/{workspace_id}/budget",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": {"always_sent": {"monthly_budget": {"type": "number", "nullable": false}}, "conditionally_sent": {}},
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "finance_create_expense",
+      "source_file": "lib/features/finance/data/finance_repository.dart",
+      "source_method": "createExpense",
+      "method": "POST",
+      "path": "/finance/{workspace_id}/expenses",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {
+        "Idempotency-Key": {
+          "presence": "conditional",
+          "type": "string",
+          "nullable": false,
+          "note": "omitted entirely when idempotencyKey is null (FinanceRepository.createExpense passes headers: null, so ApiClient.postObject never constructs an Options object at all); when present, always a non-null String — this header is never sent with an explicit null value"
+        }
+      },
+      "request": {
+        "always_sent": {"amount": {"type": "number", "nullable": false}, "description": {"type": "string", "nullable": false}},
+        "conditionally_sent": {
+          "category": {"type": "string", "nullable": false},
+          "occurred_at": {"type": "string", "nullable": false},
+          "payer_member_id": {"type": "string", "nullable": false},
+          "split": {"type": "object", "nullable": false}
+        }
+      },
+      "response": {"status": 201, "shape": "object", "tolerant": false, "required": {"occurred_at": {"type": "string", "nullable": false}}}
+    },
+    {
+      "id": "household_fetch",
+      "source_file": "lib/features/household/data/household_repository.dart",
+      "source_method": "fetchHousehold",
+      "method": "GET",
+      "path": "/household/{workspace_id}",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "household_set_mode",
+      "source_file": "lib/features/household/data/household_repository.dart",
+      "source_method": "setMode",
+      "method": "PATCH",
+      "path": "/household/{workspace_id}",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": {"always_sent": {"mode": {"type": "string", "nullable": false}}, "conditionally_sent": {}},
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "household_add_member",
+      "source_file": "lib/features/household/data/household_repository.dart",
+      "source_method": "addMember",
+      "method": "POST",
+      "path": "/household/{workspace_id}/members",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": {"always_sent": {"name": {"type": "string", "nullable": false}}, "conditionally_sent": {}},
+      "response": {"status": 201, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "household_update_member",
+      "source_file": "lib/features/household/data/household_repository.dart",
+      "source_method": "updateMember",
+      "method": "PATCH",
+      "path": "/household/{workspace_id}/members/{member_id}",
+      "path_params": ["workspace_id", "member_id"],
+      "query_params": {},
+      "headers": {},
+      "request": {"always_sent": {}, "conditionally_sent": {"name": {"type": "string", "nullable": false}, "is_active": {"type": "boolean", "nullable": false}}},
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "household_create_invitation",
+      "source_file": "lib/features/household/data/household_repository.dart",
+      "source_method": "createInvitation",
+      "method": "POST",
+      "path": "/household/{workspace_id}/invitations",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {
+        "status": 201, "shape": "object", "tolerant": false,
+        "required": {"id": {"type": "string", "nullable": false}, "token": {"type": "string", "nullable": false}, "workspace_id": {"type": "string", "nullable": false}, "expires_at": {"type": "string", "nullable": false}}
+      }
+    },
+    {
+      "id": "household_list_invitations",
+      "source_file": "lib/features/household/data/household_repository.dart",
+      "source_method": "listInvitations",
+      "method": "GET",
+      "path": "/household/{workspace_id}/invitations",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {
+        "status": 200, "shape": "list", "tolerant": false,
+        "item_required": {"path": "[]", "fields": {"id": {"type": "string", "nullable": false}, "created_at": {"type": "string", "nullable": false}, "expires_at": {"type": "string", "nullable": false}}}
+      }
+    },
+    {
+      "id": "household_revoke_invitation",
+      "source_file": "lib/features/household/data/household_repository.dart",
+      "source_method": "revokeInvitation",
+      "method": "DELETE",
+      "path": "/household/{workspace_id}/invitations/{invitation_id}",
+      "path_params": ["workspace_id", "invitation_id"],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {"status": 204, "shape": "empty", "required": {}}
+    },
+    {
+      "id": "household_preview_invitation",
+      "source_file": "lib/features/household/data/household_repository.dart",
+      "source_method": "previewInvitation",
+      "method": "POST",
+      "path": "/household/invitations/preview",
+      "path_params": [],
+      "query_params": {},
+      "headers": {},
+      "request": {"always_sent": {"token": {"type": "string", "nullable": false}}, "conditionally_sent": {}},
+      "response": {
+        "status": 200, "shape": "object", "tolerant": false,
+        "required": {"id": {"type": "string", "nullable": false}, "workspace_name": {"type": "string", "nullable": false}, "expires_at": {"type": "string", "nullable": false}}
+      }
+    },
+    {
+      "id": "household_accept_invitation",
+      "source_file": "lib/features/household/data/household_repository.dart",
+      "source_method": "acceptInvitation",
+      "method": "POST",
+      "path": "/household/invitations/accept",
+      "path_params": [],
+      "query_params": {},
+      "headers": {},
+      "request": {"always_sent": {"token": {"type": "string", "nullable": false}}, "conditionally_sent": {}},
+      "response": {
+        "status": 200, "shape": "object", "tolerant": false,
+        "required": {"workspace_id": {"type": "string", "nullable": false}, "workspace_name": {"type": "string", "nullable": false}, "member": {"type": "object", "nullable": false}}
+      }
+    },
+    {
+      "id": "workspace_list_mine",
+      "source_file": "lib/features/auth/data/workspace_repository.dart",
+      "source_method": "listMine",
+      "method": "GET",
+      "path": "/workspaces/mine",
+      "path_params": [],
+      "query_params": {},
+      "headers": {},
+      "auth_override": {
+        "header": "Authorization",
+        "note": "explicit bearer override during session bootstrap. Generic auth infrastructure attached per-call by the repository, not an endpoint-specific header contract — the backend represents authentication via an OpenAPI security scheme (HTTPBearer), not an `in: header` parameter, so this is documented here rather than validated by check_contract.py's per-header compatibility check."
+      },
+      "request": null,
+      "response": {
+        "status": 200, "shape": "list", "tolerant": false,
+        "item_required": {
+          "path": "[]",
+          "fields": {
+            "id": {"type": "string", "nullable": false},
+            "name": {"type": "string", "nullable": false},
+            "mode": {"type": "string", "nullable": false},
+            "member_id": {"type": "string", "nullable": false},
+            "is_owner_role": {"type": "boolean", "nullable": false}
+          }
+        }
+      }
+    },
+    {
+      "id": "recipes_fetch",
+      "source_file": "lib/features/recipes/data/recipes_repository.dart",
+      "source_method": "fetchRecipes",
+      "method": "GET",
+      "path": "/recipes/{workspace_id}",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {"status": 200, "shape": "list", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "recipes_create",
+      "source_file": "lib/features/recipes/data/recipes_repository.dart",
+      "source_method": "createRecipe",
+      "method": "POST",
+      "path": "/recipes/{workspace_id}",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {"name": {"type": "string", "nullable": false}, "servings": {"type": "integer", "nullable": false}, "ingredients": {"type": "array", "nullable": false}},
+        "conditionally_sent": {"default_kcal": {"type": "number", "nullable": false}, "default_protein_g": {"type": "number", "nullable": false}, "default_carbs_g": {"type": "number", "nullable": false}, "default_fat_g": {"type": "number", "nullable": false}}
+      },
+      "response": {"status": 201, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "recipes_update",
+      "source_file": "lib/features/recipes/data/recipes_repository.dart",
+      "source_method": "updateRecipe",
+      "method": "PATCH",
+      "path": "/recipes/{workspace_id}/{recipe_id}",
+      "path_params": ["workspace_id", "recipe_id"],
+      "query_params": {},
+      "headers": {},
+      "request": {"always_sent": {}, "conditionally_sent": {"name": {"type": "string", "nullable": false}, "servings": {"type": "integer", "nullable": false}, "ingredients": {"type": "array", "nullable": false}}},
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "recipes_delete",
+      "source_file": "lib/features/recipes/data/recipes_repository.dart",
+      "source_method": "deleteRecipe",
+      "method": "DELETE",
+      "path": "/recipes/{workspace_id}/{recipe_id}",
+      "path_params": ["workspace_id", "recipe_id"],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {"status": 204, "shape": "empty", "required": {}}
+    },
+    {
+      "id": "recipes_plan_meal",
+      "source_file": "lib/features/recipes/data/recipes_repository.dart",
+      "source_method": "planMealForRecipe",
+      "method": "POST",
+      "path": "/meals/{workspace_id}",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "date": {"type": "string", "nullable": false},
+          "slot": {"type": "string", "nullable": false},
+          "name": {"type": "string", "nullable": false},
+          "kcal": {"type": "number", "nullable": false},
+          "protein_g": {"type": "number", "nullable": false},
+          "carbs_g": {"type": "number", "nullable": false},
+          "fat_g": {"type": "number", "nullable": false},
+          "recipe_id": {"type": "string", "nullable": false},
+          "servings": {"type": "integer", "nullable": false}
+        },
+        "conditionally_sent": {}
+      },
+      "response": {"status": 201, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "onboarding_fetch_status",
+      "source_file": "lib/features/onboarding/data/onboarding_repository.dart",
+      "source_method": "fetchStatus",
+      "method": "GET",
+      "path": "/onboarding/{workspace_id}",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "onboarding_complete",
+      "source_file": "lib/features/onboarding/data/onboarding_repository.dart",
+      "source_method": "completeOnboarding",
+      "method": "POST",
+      "path": "/onboarding/{workspace_id}/complete",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "onboarding_dev_reset",
+      "source_file": "lib/features/onboarding/data/onboarding_repository.dart",
+      "source_method": "resetDevState",
+      "method": "POST",
+      "path": "/dev/{workspace_id}/reset-state",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "integrations_lookup_barcode",
+      "source_file": "lib/features/integrations/data/integrations_repository.dart",
+      "source_method": "lookupBarcode",
+      "method": "GET",
+      "path": "/products/{workspace_id}/lookup",
+      "path_params": ["workspace_id"],
+      "query_params": {"barcode": {"required": true, "type": "string"}},
+      "headers": {},
+      "request": null,
+      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+    }
+  ],
+  "inactive_callsite_allowlist": [
+    {
+      "source_file": "lib/features/ai/data/ai_repository.dart",
+      "method": "chat",
+      "http_method": "POST",
+      "path": "/ai/{workspace_id}/chat",
+      "reason": "Generic AI chat was retired from the current backend architecture (SPEC-021A replaced it with structured Kitchen Audit extraction at POST /ai/{workspace_id}/kitchen-audit/extract). savvy/domain/ai/router.py never mounts a /chat route, and test_chat_route_is_not_mounted locks this in as a backend regression guard.",
+      "evidence": "grep -ri 'features/ai|AiController|AiRepository|AiChatReply|aiController' across lib/** shows every reference confined to features/ai/'s own 3 files (ai_repository.dart, ai_controller.dart, ai_models.dart) plus one unrelated doc-comment mention in kitchen/models/inventory_models.dart explaining why the KitchenAudit response shape is NOT this old shape. lib/app/root_shell.dart's `_destinations`/`pages` list is the app's complete, exhaustive navigation surface (Today, Calories, Kitchen, Shopping, Finance) and does not reference features/ai/ at all — reconfirmed unchanged after the P1-D Finance correction, since no file in features/ai/ or app/ navigation was touched."
+    },
+    {
+      "source_file": "lib/features/ai/data/ai_repository.dart",
+      "method": "fetchStatus",
+      "http_method": "GET",
+      "path": "/ai/{workspace_id}/status",
+      "reason": "Same dead module as `chat` above. This route DOES exist on the current backend (GET /ai/{workspace_id}/status), but aiStatusProvider (ai_controller.dart) that calls this method is never watched by any widget outside features/ai/ itself, so it is unreachable in the current production app regardless.",
+      "evidence": "Same navigation-graph trace as the `chat` entry above — aiStatusProvider has no reader outside features/ai/state/ai_controller.dart's own module."
+    }
+  ]
+}

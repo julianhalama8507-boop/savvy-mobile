@@ -10,25 +10,42 @@ import '../../finance/models/finance_models.dart';
 import '../../finance/state/finance_controller.dart';
 import '../../kitchen/state/inventory_controller.dart';
 
-/// SPEC-003.1 — The "Fintech-Grade" Double-Curve Chart.
+/// SPEC-003.1, corrected by P1-D — the Budget/Inventory dashboard tile.
 ///
 /// The primary financial tile at the bottom of the dashboard grid. On every
 /// load *and* every state change (Magic Tap, quick add, checkout, discard)
-/// the chart re-runs its high-speed sci-fi tracing animation, drawing both
-/// layers from Day 1 of the month up to the present day:
+/// the chart re-runs its tracing animation, drawing:
 ///
-///  * **Layer 1 — Budget Drain**: a crisp step function of the remaining
-///    monthly budget, anchored exactly to the backend figures
-///    (`FinanceStatusOut.budget/spent/remaining` + the 7-day daily series).
-///  * **Layer 2 — Inventory Asset Value**: a smooth Catmull-Rom spline of
-///    the fridge/pantry value. The backend does not ship a value history
-///    yet, so [ChartSeries.build] reconstructs it deterministically from
-///    real aggregates (current live inventory value, monthly asset
-///    purchases, daily consumption) — no random dummy data. Once SPEC-004
-///    delivers `GET /finance/{ws}/asset-history`, only the builder swaps.
+///  * **The spending line** — the real, backend-reported daily expense
+///    total for each of the last 7 days (today inclusive), taken directly
+///    from `EfficiencyOut.spendingLast7Days`
+///    (`savvy/domain/finance/router.py::_spending_last_7_days`, which
+///    guarantees exactly 7 points, zero-filled for a day with no expenses,
+///    never omitted). This is a genuine historical time series — every
+///    point is a real number the backend actually stored, not a value
+///    derived from today's current state.
 ///
-/// Smart footer: remaining monthly budget bottom-left, the WG-Ledger net
-/// balance as a high-visibility badge bottom-right.
+///    P1-D 2nd correction: an earlier version of this widget reconstructed
+///    a "remaining budget" HISTORY by walking `FinanceStatus.remaining`
+///    backward through the same 7 real spend totals. That looked like real
+///    history but wasn't: `Workspace.monthly_budget` can change at any
+///    time (`PATCH /finance/{ws}/budget`), and the backend keeps no
+///    historical budget snapshot — so "today's remaining minus last week's
+///    spend" does NOT reliably equal "what remaining actually was last
+///    week" whenever the budget itself changed in between. The backend has
+///    exactly one real historical series (daily spend); this widget now
+///    draws only that, and nothing else.
+///  * **The inventory legend** — a live CURRENT snapshot only (today's real
+///    sum of loaded `InventoryItem.totalValue`), never a history. Savvy has
+///    no backend endpoint for historical inventory value at all, so no
+///    inventory curve is drawn. When the Kitchen inventory hasn't loaded
+///    yet, the legend says so explicitly rather than showing a fabricated
+///    "€0".
+///
+/// Smart footer: the CURRENT remaining monthly budget bottom-left (a
+/// present-moment fact, explicitly labeled and visually separated from the
+/// 7-day history above it — never implied to be a historical point), the
+/// WG-Ledger net balance as a high-visibility badge bottom-right.
 class BudgetInventoryChartCard extends ConsumerWidget {
   const BudgetInventoryChartCard({super.key});
 
@@ -37,55 +54,57 @@ class BudgetInventoryChartCard extends ConsumerWidget {
     final finance = ref.watch(financeControllerProvider);
     final kitchen = ref.watch(inventoryControllerProvider);
 
-    // Live inventory value: prefer the real-time sum of the loaded items
-    // (reacts instantly to optimistic quick adds), fall back to the backend
-    // aggregate while the kitchen payload streams in.
     final overview = finance.valueOrNull;
     if (overview == null) {
       return const _ChartShell(
         child: SizedBox(
           height: 168,
-          child: Center(
-            child: CircularProgressIndicator(strokeWidth: 2.5),
-          ),
+          child: Center(child: CircularProgressIndicator(strokeWidth: 2.5)),
         ),
       );
     }
 
-    final liveInventoryValue = kitchen.valueOrNull?.items
-            .fold<double>(0, (sum, i) => sum + i.totalValue) ??
-        overview.status.inventoryAssetValue;
-
-    final series = ChartSeries.build(
-      overview: overview,
-      currentInventoryValue: liveInventoryValue,
+    // `null` means "not loaded yet" — a genuinely different state from a
+    // real, loaded, empty inventory summing to an honest €0. Never conflate
+    // the two (Savvy's UNKNOWN != TRUE ZERO rule).
+    final liveInventoryValue = liveInventoryValueFromKitchen(
+      kitchen.valueOrNull,
     );
 
+    final series = SpendingSeries.fromDays(
+      overview.efficiency.spendingLast7Days,
+    );
+    // The last real point is always today (`_spending_last_7_days` is
+    // inclusive of today) — a genuine historical fact already recorded by
+    // the backend, not a projection.
+    final todaySpend = series.days.isEmpty ? 0.0 : series.days.last.total;
+
     return _ChartShell(
-      onTap: () =>
-          ref.read(selectedTabProvider.notifier).select(SavvyTab.finance),
+      onTap:
+          () => ref.read(selectedTabProvider.notifier).select(SavvyTab.finance),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Text('BUDGET VS. INVENTAR-WERT',
-                  style: Theme.of(context)
-                      .textTheme
-                      .labelMedium
-                      ?.copyWith(fontSize: 11)),
+              Text(
+                'AUSGABEN · LETZTE 7 TAGE',
+                style: Theme.of(
+                  context,
+                ).textTheme.labelMedium?.copyWith(fontSize: 11),
+              ),
               const Spacer(),
-              // Each curve is scaled independently (see _DoubleCurvePainter),
-              // so the legend carries the absolute figure — the shape shows
-              // the trend, the number shows the magnitude.
               _LegendDot(
                 color: AppColors.secondaryAccent,
-                label: 'Budget ${overview.status.remaining.toStringAsFixed(0)} €',
+                label: 'Heute ${todaySpend.toStringAsFixed(0)} €',
               ),
               const SizedBox(width: 10),
               _LegendDot(
                 color: AppColors.success,
-                label: 'Vorrat ${liveInventoryValue.toStringAsFixed(0)} €',
+                label:
+                    liveInventoryValue == null
+                        ? 'Vorrat wird geladen…'
+                        : 'Vorrat ${liveInventoryValue.toStringAsFixed(0)} €',
               ),
             ],
           ),
@@ -99,6 +118,8 @@ class BudgetInventoryChartCard extends ConsumerWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
+              // A CURRENT snapshot, not a historical point — see the class
+              // doc for why the two must never be conflated.
               Expanded(child: _BudgetFooter(status: overview.status)),
               const SizedBox(width: 10),
               _WgDebtBadge(overview: overview),
@@ -108,6 +129,17 @@ class BudgetInventoryChartCard extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// The live current inventory value, or `null` when the Kitchen inventory
+/// has not loaded (yet, or at all) — a pure, independently-testable
+/// function so the "unknown vs. a real zero" distinction can be verified
+/// without pumping a widget. A `KitchenData` with a genuinely empty
+/// `items` list correctly returns `0.0` here — that IS a real, loaded fact
+/// (Savvy's UNKNOWN != TRUE ZERO rule cuts both ways).
+double? liveInventoryValueFromKitchen(KitchenData? kitchen) {
+  if (kitchen == null) return null;
+  return kitchen.items.fold<double>(0, (sum, i) => sum + i.totalValue);
 }
 
 class _ChartShell extends StatelessWidget {
@@ -135,11 +167,7 @@ class _ChartShell extends StatelessWidget {
             gradient: const LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [
-                Color(0xFF2A174D),
-                Color(0xFF5B21B6),
-                Color(0xFF3A2166),
-              ],
+              colors: [Color(0xFF2A174D), Color(0xFF5B21B6), Color(0xFF3A2166)],
               stops: [0.0, 0.55, 1.0],
             ),
           ),
@@ -181,7 +209,10 @@ class _LegendDot extends StatelessWidget {
   }
 }
 
-/// Smart footer, bottom-left: the remaining monthly budget.
+/// Smart footer, bottom-left: the CURRENT remaining monthly budget — a
+/// present-moment fact (`FinanceStatus.remaining`), never a historical
+/// point. Kept visually and textually separate from the 7-day spending
+/// chart above it (see `BudgetInventoryChartCard`'s class doc).
 class _BudgetFooter extends StatelessWidget {
   const _BudgetFooter({required this.status});
 
@@ -195,7 +226,7 @@ class _BudgetFooter extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'BUDGET ÜBRIG',
+          'BUDGET ÜBRIG (JETZT)',
           style: theme.textTheme.labelMedium?.copyWith(fontSize: 10),
         ),
         const SizedBox(height: 2),
@@ -220,21 +251,28 @@ class _WgDebtBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    double net = 0;
-    for (final entry in overview.openLedger) {
-      if (entry.debtor.toLowerCase() == 'du') net -= entry.amount;
-      if (entry.creditor.toLowerCase() == 'du') net += entry.amount;
-    }
+    // Identity correction: `debtor`/`creditor` are real display names, never
+    // the literal string "du" — a member could legitimately be named "Du".
+    // `netBalanceFor` is the single canonical ID-based definition of
+    // "personal net balance" (see its doc comment in finance_models.dart)
+    // and already contributes exactly 0 for a settlement between two OTHER
+    // members, so this badge and `WgLedgerCard` can never disagree.
+    final net = netBalanceFor(
+      overview.ledgerStatus.currentMemberId,
+      overview.openLedger,
+    );
 
     final settled = overview.openLedger.isEmpty || net == 0;
-    final Color accent = settled
-        ? AppColors.textMuted
-        : net > 0
+    final Color accent =
+        settled
+            ? AppColors.textMuted
+            : net > 0
             ? AppColors.success
             : AppColors.warning;
-    final String text = settled
-        ? 'WG ausgeglichen'
-        : net > 0
+    final String text =
+        settled
+            ? 'WG ausgeglichen'
+            : net > 0
             ? 'WG: +${net.toStringAsFixed(2)} €'
             : 'WG: −${net.abs().toStringAsFixed(2)} €';
 
@@ -246,14 +284,15 @@ class _WgDebtBadge extends StatelessWidget {
         color: accent.withValues(alpha: settled ? 0.08 : 0.16),
         borderRadius: BorderRadius.circular(999),
         border: Border.all(color: accent.withValues(alpha: 0.55)),
-        boxShadow: settled
-            ? const []
-            : [
-                BoxShadow(
-                  color: accent.withValues(alpha: 0.25),
-                  blurRadius: 12,
-                ),
-              ],
+        boxShadow:
+            settled
+                ? const []
+                : [
+                  BoxShadow(
+                    color: accent.withValues(alpha: 0.25),
+                    blurRadius: 12,
+                  ),
+                ],
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -279,120 +318,45 @@ class _WgDebtBadge extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Series model & deterministic builder
+// Series model — real backend history only, no reconstruction
 // ---------------------------------------------------------------------------
 
-/// The two day-indexed series of the chart, from Day 1 (start of the login
-/// history month) to today. Both series share the € axis.
-class ChartSeries {
-  const ChartSeries({required this.budget, required this.inventory});
+/// The real, backend-reported daily spending series for the last 7 days
+/// (today inclusive). Historical truth only: every point is exactly what
+/// `EfficiencyOut.spendingLast7Days` returned — never combined with, or
+/// derived from, `FinanceStatus.budget`/`.remaining`. Those are CURRENT
+/// facts that can change independently of history (the backend keeps no
+/// historical budget snapshot), so no arithmetic ever mixes them with this
+/// series — see `BudgetInventoryChartCard`'s class doc for the full
+/// P1-D analysis of why the previous "reconstructed remaining budget"
+/// design was not actually historical truth.
+class SpendingSeries {
+  const SpendingSeries({required this.days});
 
-  /// Remaining monthly budget per day (step function).
-  final List<double> budget;
+  /// One entry per real backend day, in the exact order/dates
+  /// `spendingLast7Days` returned them (oldest to newest). A day with a
+  /// real backend total of exactly `0` is a TRUE ZERO — `_spending_last_7_days`
+  /// is zero-filled for a day with no expenses, never omitted — and is kept
+  /// as a real, plotted zero point, never treated as "missing" or skipped.
+  final List<SpendingDay> days;
 
-  /// Reconstructed inventory asset value per day (smooth spline).
-  final List<double> inventory;
+  /// The plotted values only, same order as [days]. No synthetic baseline
+  /// point is ever added — every plotted point is one of the backend's own
+  /// real days, nothing else.
+  List<double> get amounts => days.map((d) => d.total).toList(growable: false);
 
   /// Change-detection key — any tick of the underlying live data restarts
   /// the tracing animation.
-  String get signature =>
-      '${budget.length}:${budget.isEmpty ? 0 : budget.last.toStringAsFixed(2)}'
-      ':${inventory.isEmpty ? 0 : inventory.last.toStringAsFixed(2)}'
-      ':${budget.fold<double>(0, (a, b) => a + b).toStringAsFixed(1)}';
+  String get signature => days
+      .map((d) => '${d.date.toIso8601String()}:${d.total.toStringAsFixed(2)}')
+      .join(',');
 
-  /// Builds both series deterministically from the live backend aggregates.
-  ///
-  /// Budget layer: exact daily totals for the last 7 days
-  /// (`EfficiencyOut.spending_last_7_days`); the spend before that window is
-  /// spread evenly so the cumulative total ties out to `status.spent` and
-  /// the final value equals `status.remaining` to the cent.
-  ///
-  /// Inventory layer: reconstructed backwards from today's live value —
-  /// asset purchases (`asset_purchases_month`) flow in on periodic shopping
-  /// days, daily consumption flows out — yielding the characteristic
-  /// saw-tooth "fill up, eat down" asset curve. Deterministic, aggregates
-  /// tie out, and it is replaced 1:1 by the SPEC-004 history endpoint.
-  factory ChartSeries.build({
-    required FinanceOverview overview,
-    required double currentInventoryValue,
-  }) {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final monthStart = DateTime(now.year, now.month, 1);
-    final dayCount = today.difference(monthStart).inDays + 1;
-
-    final status = overview.status;
-    final efficiency = overview.efficiency;
-
-    // Map date → actual spend for the 7-day window.
-    final actuals = <DateTime, double>{};
-    var actualSum = 0.0;
-    for (final day in efficiency.spendingLast7Days) {
-      final key = DateTime(day.date.year, day.date.month, day.date.day);
-      if (!key.isBefore(monthStart) && !key.isAfter(today)) {
-        actuals[key] = day.total;
-        actualSum += day.total;
-      }
-    }
-
-    // Even spread for the pre-window days so cumulative == status.spent.
-    var preWindowDays = 0;
-    for (var i = 0; i < dayCount; i++) {
-      final day = monthStart.add(Duration(days: i));
-      if (!actuals.containsKey(day)) preWindowDays++;
-    }
-    final residualSpend = math.max(0.0, status.spent - actualSum);
-    final evenSpend = preWindowDays == 0 ? 0.0 : residualSpend / preWindowDays;
-
-    double spendOn(DateTime day) => actuals[day] ?? evenSpend;
-
-    // --- Layer 1: budget drain (remaining budget after each day). ---
-    //
-    // Index 0 is the month-start BASELINE (nothing spent yet). Without it
-    // the very first plotted value already had day 1's spend subtracted —
-    // and on the 1st of a month the series had a single point, which made
-    // the painter bail out at `budget.length < 2` and render an empty card.
-    final budgetSeries = <double>[status.budget];
-    var running = status.budget;
-    for (var i = 0; i < dayCount; i++) {
-      running -= spendOn(monthStart.add(Duration(days: i)));
-      budgetSeries.add(running);
-    }
-    if (budgetSeries.isNotEmpty) {
-      // Absorb rounding drift so the endpoint is exactly the live figure.
-      budgetSeries[budgetSeries.length - 1] = status.remaining;
-    }
-
-    // --- Layer 2: inventory asset value, reconstructed backwards. ---
-    const shoppingInterval = 3; // one restock roughly every 3 days
-    final shoppingDays = math.max(1, (dayCount / shoppingInterval).ceil());
-    final inflowPerShoppingDay = status.assetPurchasesMonth <= 0
-        ? 0.0
-        : status.assetPurchasesMonth / shoppingDays;
-    final totalOutflow = efficiency.consumedEur + efficiency.wastedEur;
-    final spentTotal = math.max(status.spent, 0.0001);
-
-    // Same length as the budget layer (baseline + one point per day) so
-    // both curves share the x axis 1:1.
-    final pointCount = dayCount + 1;
-    final inventorySeries = List<double>.filled(pointCount, 0);
-    inventorySeries[pointCount - 1] = math.max(0, currentInventoryValue);
-    for (var i = pointCount - 2; i >= 0; i--) {
-      final nextIndex = i + 1;
-      final nextDay = monthStart.add(Duration(days: nextIndex - 1));
-      final isShoppingDay = nextIndex % shoppingInterval == 0;
-      final inflow = isShoppingDay ? inflowPerShoppingDay : 0.0;
-      // Consumption share of that day's budget-relevant spend.
-      final outflow = totalOutflow <= 0
-          ? spendOn(nextDay)
-          : spendOn(nextDay) * (totalOutflow / spentTotal).clamp(0.0, 1.5);
-      final previous =
-          (inventorySeries[nextIndex] - inflow + outflow).clamp(0.0, 1e9);
-      inventorySeries[i] = previous.toDouble();
-    }
-
-    return ChartSeries(budget: budgetSeries, inventory: inventorySeries);
-  }
+  /// Builds the series directly from the backend's own field — no
+  /// arithmetic, no reconstruction, and (deliberately) no `FinanceOverview`
+  /// parameter at all, so this constructor cannot even be tempted to read
+  /// the current budget/remaining state. See the class doc.
+  factory SpendingSeries.fromDays(List<SpendingDay> days) =>
+      SpendingSeries(days: days);
 }
 
 // ---------------------------------------------------------------------------
@@ -402,7 +366,7 @@ class ChartSeries {
 class _TracingChart extends StatefulWidget {
   const _TracingChart({required this.series});
 
-  final ChartSeries series;
+  final SpendingSeries series;
 
   @override
   State<_TracingChart> createState() => _TracingChartState();
@@ -445,40 +409,36 @@ class _TracingChartState extends State<_TracingChart>
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: _trace,
-      builder: (context, _) => CustomPaint(
-        painter: _DoubleCurvePainter(
-          series: widget.series,
-          progress: _trace.value,
-        ),
-        size: Size.infinite,
-      ),
+      builder:
+          (context, _) => CustomPaint(
+            painter: _SpendingCurvePainter(
+              series: widget.series,
+              progress: _trace.value,
+            ),
+            size: Size.infinite,
+          ),
     );
   }
 }
 
-class _DoubleCurvePainter extends CustomPainter {
-  const _DoubleCurvePainter({required this.series, required this.progress});
+/// Draws the real 7-day spending series as a traced line + gradient fill.
+/// P1-D correction: this used to draw a reconstructed "remaining budget"
+/// step function (and, before that, an invented inventory spline) — see
+/// `SpendingSeries`'s doc comment. Only the real, unmodified daily spend
+/// values are drawn now.
+class _SpendingCurvePainter extends CustomPainter {
+  const _SpendingCurvePainter({required this.series, required this.progress});
 
-  final ChartSeries series;
+  final SpendingSeries series;
   final double progress;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final budget = series.budget;
-    final inventory = series.inventory;
-    if (budget.length < 2 || inventory.length < 2 || size.width <= 0) {
+    final amounts = series.amounts;
+    if (amounts.length < 2 || size.width <= 0) {
       return;
     }
 
-    // ONE SCALE PER SERIES.
-    //
-    // Both layers are euros, but they live two orders of magnitude apart: a
-    // monthly budget of ~1000 € against a fridge worth ~40 €. On a single
-    // shared axis anchored at 0 the budget curve is pinned to the top edge
-    // and the inventory curve to the baseline — both render as dead
-    // horizontal lines no matter how the underlying values move. Each
-    // series therefore gets its own min/max band; the absolute figures stay
-    // readable in the legend and in the footer, so nothing is hidden.
     _Scale scaleFor(List<double> values) {
       var lo = values.first;
       var hi = values.first;
@@ -487,71 +447,57 @@ class _DoubleCurvePainter extends CustomPainter {
         hi = math.max(hi, v);
       }
       // A genuinely flat series must sit mid-height, not on an edge.
+      // Spending is never negative, so the low bound is clamped at 0 —
+      // a flat zero week reads as "no spend" at the baseline, not as a
+      // meaningless mid-air line.
       if ((hi - lo).abs() < 0.005) {
         final pad = math.max(1.0, hi.abs() * 0.1);
-        lo -= pad;
+        lo = math.max(0, lo - pad);
         hi += pad;
       } else {
         final pad = (hi - lo) * 0.12;
-        lo -= pad;
+        lo = math.max(0, lo - pad);
         hi += pad;
       }
       return _Scale(lo, hi);
     }
 
-    final budgetScale = scaleFor(budget);
-    final inventoryScale = scaleFor(inventory);
+    final scale = scaleFor(amounts);
 
     double mapX(int index, int count) =>
         count <= 1 ? 0 : index / (count - 1) * size.width;
-    double mapY(double value, _Scale scale) =>
-        size.height - ((value - scale.lo) / scale.span) * size.height;
+    double mapY(double value, _Scale s) =>
+        size.height - ((value - s.lo) / s.span) * size.height;
 
     _paintGrid(canvas, size);
 
-    // Layer 1 — budget step function.
-    final budgetPath = Path()
-      ..moveTo(mapX(0, budget.length), mapY(budget[0], budgetScale));
-    for (var i = 1; i < budget.length; i++) {
-      final x = mapX(i, budget.length);
-      budgetPath.lineTo(x, mapY(budget[i - 1], budgetScale)); // horizontal
-      budgetPath.lineTo(x, mapY(budget[i], budgetScale)); // vertical drop
+    final path =
+        Path()..moveTo(mapX(0, amounts.length), mapY(amounts[0], scale));
+    for (var i = 1; i < amounts.length; i++) {
+      path.lineTo(mapX(i, amounts.length), mapY(amounts[i], scale));
     }
-
-    // Layer 2 — inventory Catmull-Rom spline.
-    final points = <Offset>[
-      for (var i = 0; i < inventory.length; i++)
-        Offset(mapX(i, inventory.length), mapY(inventory[i], inventoryScale)),
-    ];
-    final splinePath = _catmullRomPath(points);
 
     _paintTracedFill(
       canvas: canvas,
       size: size,
-      path: splinePath,
-      color: AppColors.success,
+      path: path,
+      color: AppColors.primaryAccent,
     );
     _paintTracedLine(
       canvas: canvas,
-      path: splinePath,
-      color: AppColors.success,
-      strokeWidth: 2.4,
-    );
-    _paintTracedLine(
-      canvas: canvas,
-      path: budgetPath,
+      path: path,
       color: AppColors.primaryAccent,
       strokeWidth: 2.2,
     );
   }
 
-  /// Decorative baseline grid. It carries no euro value any more — with one
-  /// scale per series a shared zero line would be a lie, so it is gone; the
-  /// footer states the remaining budget exactly.
+  /// Decorative baseline grid. It carries no euro value — the legend and
+  /// footer state the real figures exactly.
   void _paintGrid(Canvas canvas, Size size) {
-    final grid = Paint()
-      ..color = Colors.white.withValues(alpha: 0.10)
-      ..strokeWidth = 1;
+    final grid =
+        Paint()
+          ..color = Colors.white.withValues(alpha: 0.10)
+          ..strokeWidth = 1;
     for (var i = 1; i <= 3; i++) {
       final y = size.height * i / 4;
       canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
@@ -569,21 +515,23 @@ class _DoubleCurvePainter extends CustomPainter {
     final traced = _extract(path, progress);
     if (traced == null) return;
 
-    final glow = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth + 5
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..color = color.withValues(alpha: 0.30)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
+    final glow =
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = strokeWidth + 5
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..color = color.withValues(alpha: 0.30)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
     canvas.drawPath(traced.path, glow);
 
-    final core = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..color = color;
+    final core =
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = strokeWidth
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..color = color;
     canvas.drawPath(traced.path, core);
 
     // Tracer head with halo.
@@ -606,7 +554,7 @@ class _DoubleCurvePainter extends CustomPainter {
     );
   }
 
-  /// Gradient area fill under the traced portion of the spline.
+  /// Gradient area fill under the traced portion of the line.
   void _paintTracedFill({
     required Canvas canvas,
     required Size size,
@@ -616,20 +564,18 @@ class _DoubleCurvePainter extends CustomPainter {
     final traced = _extract(path, progress);
     if (traced == null) return;
 
-    final fillPath = Path.from(traced.path)
-      ..lineTo(traced.head.dx, size.height)
-      ..lineTo(0, size.height)
-      ..close();
+    final fillPath =
+        Path.from(traced.path)
+          ..lineTo(traced.head.dx, size.height)
+          ..lineTo(0, size.height)
+          ..close();
 
-    final fill = Paint()
-      ..shader = ui.Gradient.linear(
-        Offset.zero,
-        Offset(0, size.height),
-        [
-          color.withValues(alpha: 0.20 * progress),
-          color.withValues(alpha: 0.0),
-        ],
-      );
+    final fill =
+        Paint()
+          ..shader = ui.Gradient.linear(Offset.zero, Offset(0, size.height), [
+            color.withValues(alpha: 0.20 * progress),
+            color.withValues(alpha: 0.0),
+          ]);
     canvas.drawPath(fillPath, fill);
   }
 
@@ -653,33 +599,8 @@ class _DoubleCurvePainter extends CustomPainter {
     return _TracedPath(path: out, head: head);
   }
 
-  /// Converts points into a smooth Catmull-Rom-derived cubic Bezier path.
-  static Path _catmullRomPath(List<Offset> points) {
-    final path = Path()..moveTo(points.first.dx, points.first.dy);
-    if (points.length == 2) {
-      path.lineTo(points[1].dx, points[1].dy);
-      return path;
-    }
-    for (var i = 0; i < points.length - 1; i++) {
-      final p0 = points[math.max(0, i - 1)];
-      final p1 = points[i];
-      final p2 = points[i + 1];
-      final p3 = points[math.min(points.length - 1, i + 2)];
-      final c1 = Offset(
-        p1.dx + (p2.dx - p0.dx) / 6,
-        p1.dy + (p2.dy - p0.dy) / 6,
-      );
-      final c2 = Offset(
-        p2.dx - (p3.dx - p1.dx) / 6,
-        p2.dy - (p3.dy - p1.dy) / 6,
-      );
-      path.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, p2.dx, p2.dy);
-    }
-    return path;
-  }
-
   @override
-  bool shouldRepaint(covariant _DoubleCurvePainter old) =>
+  bool shouldRepaint(covariant _SpendingCurvePainter old) =>
       old.progress != progress || old.series.signature != series.signature;
 }
 

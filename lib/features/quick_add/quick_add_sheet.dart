@@ -19,9 +19,9 @@ import '../shopping/state/shopping_controller.dart';
 ///    tab.
 ///
 /// Saving propagates immediately: the item appears in the local lists, the
-/// inventory asset value curve re-traces and the budget metrics adjust —
-/// no page refresh, no app restart (see the controllers' optimistic
-/// `addManualItem` implementations).
+/// Today dashboard's live inventory snapshot updates and the budget metrics
+/// adjust — no page refresh, no app restart (see the controllers'
+/// optimistic `addManualItem` implementations).
 
 /// Where the quick-added item should land.
 enum QuickAddTarget {
@@ -104,14 +104,15 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
       firstDate: now.subtract(const Duration(days: 1)),
       lastDate: now.add(const Duration(days: 365)),
       helpText: 'Mindesthaltbarkeitsdatum',
-      builder: (context, child) => Theme(
-        data: Theme.of(context).copyWith(
-          colorScheme: Theme.of(context).colorScheme.copyWith(
-                surface: AppColors.surfaceElevated,
-              ),
-        ),
-        child: child!,
-      ),
+      builder:
+          (context, child) => Theme(
+            data: Theme.of(context).copyWith(
+              colorScheme: Theme.of(
+                context,
+              ).colorScheme.copyWith(surface: AppColors.surfaceElevated),
+            ),
+            child: child!,
+          ),
     );
     if (picked != null && mounted) {
       HapticFeedback.selectionClick();
@@ -160,7 +161,9 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                 pricePerUnit: amount <= 0 ? price : price / amount,
               );
         case QuickAddTarget.shoppingList:
-          await ref.read(shoppingControllerProvider.notifier).addManualItem(
+          await ref
+              .read(shoppingControllerProvider.notifier)
+              .addManualItem(
                 itemName: name,
                 category: _category,
                 amount: amount,
@@ -183,9 +186,10 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e is ApiException
-            ? e.message
-            : 'Der Artikel konnte nicht gespeichert werden.';
+        _error =
+            e is ApiException
+                ? e.message
+                : 'Der Artikel konnte nicht gespeichert werden.';
       });
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -228,20 +232,26 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                       gradient: AppColors.accentGradient,
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: const Icon(Icons.add_rounded,
-                        color: Colors.white, size: 24),
+                    child: const Icon(
+                      Icons.add_rounded,
+                      color: Colors.white,
+                      size: 24,
+                    ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Artikel hinzufügen',
-                            style: theme.textTheme.titleLarge),
+                        Text(
+                          'Artikel hinzufügen',
+                          style: theme.textTheme.titleLarge,
+                        ),
                         Text(
                           'Manuelle Testdaten für die Closed Alpha.',
-                          style: theme.textTheme.bodySmall
-                              ?.copyWith(color: AppColors.textMuted),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: AppColors.textMuted,
+                          ),
                         ),
                       ],
                     ),
@@ -263,8 +273,10 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                 textCapitalization: TextCapitalization.sentences,
                 decoration: const InputDecoration(
                   hintText: 'z. B. Griechischer Joghurt',
-                  prefixIcon:
-                      Icon(Icons.edit_outlined, color: AppColors.textMuted),
+                  prefixIcon: Icon(
+                    Icons.edit_outlined,
+                    color: AppColors.textMuted,
+                  ),
                 ),
               ),
               const SizedBox(height: 16),
@@ -299,7 +311,8 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                         TextField(
                           controller: _amount,
                           keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true),
+                            decimal: true,
+                          ),
                           decoration: const InputDecoration(hintText: '1'),
                         ),
                       ],
@@ -323,8 +336,7 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                           borderRadius: BorderRadius.circular(14),
                           items: [
                             for (final unit in _units)
-                              DropdownMenuItem(
-                                  value: unit, child: Text(unit)),
+                              DropdownMenuItem(value: unit, child: Text(unit)),
                           ],
                           onChanged: (unit) {
                             if (unit != null) setState(() => _unit = unit);
@@ -345,7 +357,9 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                   child: Container(
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 15),
+                      horizontal: 14,
+                      vertical: 15,
+                    ),
                     decoration: BoxDecoration(
                       color: AppColors.surfaceElevated,
                       borderRadius: BorderRadius.circular(14),
@@ -353,15 +367,24 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.event_rounded,
-                            size: 20, color: AppColors.textMuted),
+                        const Icon(
+                          Icons.event_rounded,
+                          size: 20,
+                          color: AppColors.textMuted,
+                        ),
                         const SizedBox(width: 10),
-                        Text(expiryLabel,
-                            style: theme.textTheme.bodyMedium
-                                ?.copyWith(fontWeight: FontWeight.w600)),
+                        Text(
+                          expiryLabel,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                         const Spacer(),
-                        const Icon(Icons.chevron_right_rounded,
-                            size: 20, color: AppColors.textMuted),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          size: 20,
+                          color: AppColors.textMuted,
+                        ),
                       ],
                     ),
                   ),
@@ -377,33 +400,40 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
               const SizedBox(height: 8),
               TextField(
                 controller: _price,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
                 decoration: const InputDecoration(
                   hintText: 'z. B. 2,49',
-                  prefixIcon:
-                      Icon(Icons.euro_rounded, color: AppColors.textMuted),
+                  prefixIcon: Icon(
+                    Icons.euro_rounded,
+                    color: AppColors.textMuted,
+                  ),
                 ),
               ),
               if (_error != null) ...[
                 const SizedBox(height: 12),
                 Text(
                   _error!,
-                  style: theme.textTheme.bodySmall
-                      ?.copyWith(color: AppColors.error),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AppColors.error,
+                  ),
                 ),
               ],
               const SizedBox(height: 20),
               FilledButton.icon(
                 onPressed: _saving ? null : _save,
-                icon: _saving
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white),
-                      )
-                    : const Icon(Icons.check_rounded),
+                icon:
+                    _saving
+                        ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                        : const Icon(Icons.check_rounded),
                 label: Text(_saving ? 'Speichern …' : 'Artikel speichern'),
               ),
             ],
@@ -451,9 +481,10 @@ class _TargetToggle extends StatelessWidget {
                       Icon(
                         option.icon,
                         size: 16,
-                        color: option == target
-                            ? Colors.white
-                            : AppColors.textMuted,
+                        color:
+                            option == target
+                                ? Colors.white
+                                : AppColors.textMuted,
                       ),
                       const SizedBox(width: 6),
                       Flexible(
@@ -464,9 +495,10 @@ class _TargetToggle extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w700,
-                            color: option == target
-                                ? Colors.white
-                                : AppColors.textMuted,
+                            color:
+                                option == target
+                                    ? Colors.white
+                                    : AppColors.textMuted,
                           ),
                         ),
                       ),
@@ -501,9 +533,10 @@ class _CategoryPill extends StatelessWidget {
         curve: Curves.easeOut,
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
         decoration: BoxDecoration(
-          color: selected
-              ? AppColors.primaryAccent.withValues(alpha: 0.18)
-              : AppColors.surfaceElevated,
+          color:
+              selected
+                  ? AppColors.primaryAccent.withValues(alpha: 0.18)
+                  : AppColors.surfaceElevated,
           borderRadius: BorderRadius.circular(999),
           border: Border.all(
             color: selected ? AppColors.primaryAccent : AppColors.border,
