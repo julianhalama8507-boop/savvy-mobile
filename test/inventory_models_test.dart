@@ -141,45 +141,51 @@ void main() {
   // InventoryItemDraft's parsing, copyWith, and PATCH serialization
   // without ever inventing a date.
   group('nullable expiration_date (SPEC-011F correction)', () {
-    Map<String, dynamic> _payload({Object? expirationDate = '2026-08-25'}) => {
-          'id': 50,
-          'workspace_id': 'user-7-workspace',
-          'user_id': 7,
-          'item_name': 'Wein',
-          'category': '📦 Sonstiges',
-          'expiration_date': expirationDate,
-          'amount': 1.0,
-          'price_per_unit': 8.0,
-          'icon': '📦',
-          'unit': 'L',
-          'source': 'shopping',
-          'storage_location': 'fridge',
-          'is_meal_prep': false,
-          'owner_id': 7,
-          'owner_name': null,
-          'visibility_tag': 'household',
-        };
+    Map<String, dynamic> payload({Object? expirationDate = '2026-08-25'}) => {
+      'id': 50,
+      'workspace_id': 'user-7-workspace',
+      'user_id': 7,
+      'item_name': 'Wein',
+      'category': '📦 Sonstiges',
+      'expiration_date': expirationDate,
+      'amount': 1.0,
+      'price_per_unit': 8.0,
+      'icon': '📦',
+      'unit': 'L',
+      'source': 'shopping',
+      'storage_location': 'fridge',
+      'is_meal_prep': false,
+      'owner_id': 7,
+      'owner_name': null,
+      'visibility_tag': 'household',
+    };
 
-    test('(1) InventoryItem.fromJson parses a null expiration_date without crashing', () {
-      final item = InventoryItem.fromJson(_payload(expirationDate: null));
+    test(
+      '(1) InventoryItem.fromJson parses a null expiration_date without crashing',
+      () {
+        final item = InventoryItem.fromJson(payload(expirationDate: null));
 
-      expect(item.expirationDate, isNull);
-      expect(item.hasKnownExpiry, isFalse);
-      expect(item.daysUntilExpiry, isNull);
-      expect(item.isExpired, isFalse);
-      expect(item.isCritical, isFalse);
-    });
+        expect(item.expirationDate, isNull);
+        expect(item.hasKnownExpiry, isFalse);
+        expect(item.daysUntilExpiry, isNull);
+        expect(item.isExpired, isFalse);
+        expect(item.isCritical, isFalse);
+      },
+    );
 
-    test('(2) InventoryItemDraft.fromItem carries a null expiration_date through '
-        'without a DateTime?->DateTime assignment error', () {
-      final item = InventoryItem.fromJson(_payload(expirationDate: null));
-      final draft = InventoryItemDraft.fromItem(item);
+    test(
+      '(2) InventoryItemDraft.fromItem carries a null expiration_date through '
+      'without a DateTime?->DateTime assignment error',
+      () {
+        final item = InventoryItem.fromJson(payload(expirationDate: null));
+        final draft = InventoryItemDraft.fromItem(item);
 
-      expect(draft.expirationDate, isNull);
-    });
+        expect(draft.expirationDate, isNull);
+      },
+    );
 
     test('(3) a known expiry is preserved through fromItem', () {
-      final item = InventoryItem.fromJson(_payload());
+      final item = InventoryItem.fromJson(payload());
       final draft = InventoryItemDraft.fromItem(item);
 
       expect(draft.expirationDate, DateTime(2026, 8, 25));
@@ -187,7 +193,7 @@ void main() {
 
     test('(4) toRequestJson omits expiration_date entirely when unknown -- '
         'never sends a fabricated date', () {
-      final item = InventoryItem.fromJson(_payload(expirationDate: null));
+      final item = InventoryItem.fromJson(payload(expirationDate: null));
       final draft = InventoryItemDraft.fromItem(item);
 
       final json = draft.toRequestJson();
@@ -196,7 +202,7 @@ void main() {
     });
 
     test('(4b) toRequestJson includes the real date when known', () {
-      final item = InventoryItem.fromJson(_payload());
+      final item = InventoryItem.fromJson(payload());
       final draft = InventoryItemDraft.fromItem(item);
 
       final json = draft.toRequestJson();
@@ -206,7 +212,7 @@ void main() {
 
     test('(5) editing an unknown-expiry item without touching the date keeps '
         'it null -- no fake date is required to save other fields', () {
-      final item = InventoryItem.fromJson(_payload(expirationDate: null));
+      final item = InventoryItem.fromJson(payload(expirationDate: null));
       final draft = InventoryItemDraft.fromItem(item);
 
       // Mirrors _ItemEditSheetState._submit(): edits other fields, never

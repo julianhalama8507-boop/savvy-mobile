@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:savvy/core/network/api_client.dart';
 import 'package:savvy/features/ai/data/ai_repository.dart';
 import 'package:savvy/features/ai/models/ai_models.dart';
 import 'package:savvy/features/ai/state/ai_controller.dart';
@@ -30,15 +29,20 @@ class FakeAiRepository implements AiRepository {
   Completer<void>? gate;
 
   @override
-  Future<AiChatReply> chat(String workspaceId, String message,
-      {CancelToken? cancelToken}) async {
+  Future<AiChatReply> chat(
+    String workspaceId,
+    String message, {
+    CancelToken? cancelToken,
+  }) async {
     callCount++;
     messages.add(message);
     if (gate != null) await gate!.future;
     if (delay > Duration.zero) await Future<void>.delayed(delay);
     if (cancelToken?.isCancelled ?? false) {
       throw const AiError(
-          kind: AiErrorKind.cancelled, message: 'Anfrage abgebrochen.');
+        kind: AiErrorKind.cancelled,
+        message: 'Anfrage abgebrochen.',
+      );
     }
     final error = failWith;
     if (error != null) throw error;
@@ -51,14 +55,18 @@ class FakeAiRepository implements AiRepository {
   }
 
   @override
-  Future<AiStatus> fetchStatus(String workspaceId,
-          {CancelToken? cancelToken}) async =>
-      const AiStatus(enabled: true, model: 'gpt-test', perDay: 200);
+  Future<AiStatus> fetchStatus(
+    String workspaceId, {
+    CancelToken? cancelToken,
+  }) async => const AiStatus(enabled: true, model: 'gpt-test', perDay: 200);
 }
 
 Future<ProviderContainer> makeContainer(FakeAiRepository repo) async {
   final container = ProviderContainer(
-    overrides: [aiRepositoryProvider.overrideWithValue(repo), fakeSessionOverride],
+    overrides: [
+      aiRepositoryProvider.overrideWithValue(repo),
+      fakeSessionOverride,
+    ],
   );
   addTearDown(container.dispose);
   // See the identical comment in calories_controller_test.dart's
@@ -67,6 +75,25 @@ Future<ProviderContainer> makeContainer(FakeAiRepository repo) async {
   // activeWorkspaceIdProvider immediately after container construction
   // must wait for the fake session first.
   await container.read(sessionControllerProvider.future);
+
+  // P1-C root-cause fix (test harness only — see the diagnosis in the P1-C
+  // report): `aiControllerProvider` is `AutoDispose` by deliberate product
+  // design (a real widget's `ref.watch` keeps it alive for exactly as long
+  // as the screen is mounted, cancelling any in-flight paid request on
+  // dispose). A bare `container.read(...)` establishes no such listener, so
+  // once a test `await`s across an event-loop turn (e.g.
+  // `Future<void>.delayed(Duration.zero)`) with nothing keeping the
+  // provider alive, Riverpod is free to dispose and silently recreate it —
+  // the next read then sees a fresh `AiState()` instead of the mutated one,
+  // which is exactly what made two tests in this file flaky/failing:
+  // "single-flight guard" and "a failure sets an error state". A retained
+  // `container.listen` subscription — closed deterministically here in
+  // `tearDown`, mirroring what a real widget's `ref.watch` does for the
+  // lifetime of the screen — reproduces that real keep-alive without
+  // changing `AiController` itself in any way.
+  final subscription = container.listen(aiControllerProvider, (_, __) {});
+  addTearDown(subscription.close);
+
   return container;
 }
 
@@ -152,8 +179,11 @@ void main() {
 
       final state = container.read(aiControllerProvider);
       expect(state.phase, AiPhase.idle);
-      expect(state.error, isNull,
-          reason: 'a cancellation the user asked for is not a failure');
+      expect(
+        state.error,
+        isNull,
+        reason: 'a cancellation the user asked for is not a failure',
+      );
 
       repo.gate!.complete();
       await pending;
@@ -162,7 +192,10 @@ void main() {
     test('disposing the provider cancels the in-flight request', () async {
       final repo = FakeAiRepository()..gate = Completer<void>();
       final container = ProviderContainer(
-        overrides: [aiRepositoryProvider.overrideWithValue(repo), fakeSessionOverride],
+        overrides: [
+          aiRepositoryProvider.overrideWithValue(repo),
+          fakeSessionOverride,
+        ],
       );
       await container.read(sessionControllerProvider.future);
       final controller = container.read(aiControllerProvider.notifier);
@@ -183,7 +216,9 @@ void main() {
     test('a failure sets an error state and sends nothing more', () async {
       final repo = FakeAiRepository(
         failWith: const AiError(
-            kind: AiErrorKind.offline, message: 'Kein Backend erreichbar.'),
+          kind: AiErrorKind.offline,
+          message: 'Kein Backend erreichbar.',
+        ),
       );
       final container = await makeContainer(repo);
       final controller = container.read(aiControllerProvider.notifier);
@@ -200,7 +235,9 @@ void main() {
     test('retry() resends only on explicit call', () async {
       final repo = FakeAiRepository(
         failWith: const AiError(
-            kind: AiErrorKind.offline, message: 'Kein Backend erreichbar.'),
+          kind: AiErrorKind.offline,
+          message: 'Kein Backend erreichbar.',
+        ),
       );
       final container = await makeContainer(repo);
       final controller = container.read(aiControllerProvider.notifier);
@@ -225,8 +262,11 @@ void main() {
 
         await controller.send('Frage');
 
-        expect(container.read(aiControllerProvider).canRetry, isFalse,
-            reason: '$kind must not offer a colliding retry');
+        expect(
+          container.read(aiControllerProvider).canRetry,
+          isFalse,
+          reason: '$kind must not offer a colliding retry',
+        );
         expect(await controller.retry(), isNull);
         expect(repo.callCount, 1);
       }
@@ -235,22 +275,20 @@ void main() {
 
   group('AiError mapping', () {
     ApiException withDetail(int status, Map<String, dynamic> detail) =>
-        ApiException(
-            statusCode: status, message: 'ignored', detail: detail);
+        ApiException(statusCode: status, message: 'ignored', detail: detail);
 
     test('maps the gateway error codes', () {
       expect(
         AiError.fromApiException(
-                withDetail(409, {'code': 'ai_busy', 'message': 'läuft'}),
-                {'code': 'ai_busy', 'message': 'läuft'})
-            .kind,
+          withDetail(409, {'code': 'ai_busy', 'message': 'läuft'}),
+          {'code': 'ai_busy', 'message': 'läuft'},
+        ).kind,
         AiErrorKind.busy,
       );
       expect(
-        AiError.fromApiException(
-                withDetail(429, {'code': 'ai_rate_limited'}),
-                {'code': 'ai_rate_limited'})
-            .kind,
+        AiError.fromApiException(withDetail(429, {'code': 'ai_rate_limited'}), {
+          'code': 'ai_rate_limited',
+        }).kind,
         AiErrorKind.rateLimited,
       );
     });
@@ -278,7 +316,9 @@ void main() {
     test('an unreachable backend maps to offline', () {
       final error = AiError.fromApiException(
         const ApiException(
-            message: 'Keine Verbindung.', isConnectionError: true),
+          message: 'Keine Verbindung.',
+          isConnectionError: true,
+        ),
       );
 
       expect(error.kind, AiErrorKind.offline);
@@ -321,8 +361,10 @@ void main() {
     });
 
     test('tolerates a response with only the SPEC-003 fields', () {
-      final reply =
-          AiChatReply.fromJson({'reply': 'Hallo', 'provider': 'local'});
+      final reply = AiChatReply.fromJson({
+        'reply': 'Hallo',
+        'provider': 'local',
+      });
 
       expect(reply.reply, 'Hallo');
       expect(reply.requestId, '');
@@ -361,7 +403,8 @@ void main() {
           'usage': {'used_last_minute': 2, 'used_today': 7},
         }),
         throwsFormatException,
-        reason: 'the required flat fields are absent at the top level, so '
+        reason:
+            'the required flat fields are absent at the top level, so '
             'this must fail loudly rather than fabricate zero usage',
       );
     });

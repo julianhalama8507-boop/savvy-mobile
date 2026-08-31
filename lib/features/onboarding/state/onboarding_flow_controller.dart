@@ -7,7 +7,6 @@ import '../../../core/network/api_exception.dart';
 import '../../finance/data/finance_repository.dart';
 import '../data/onboarding_local_cache.dart';
 import '../data/onboarding_prerequisites_repository.dart';
-import '../data/onboarding_repository.dart';
 import '../models/onboarding_models.dart';
 import 'onboarding_status_controller.dart';
 
@@ -22,7 +21,16 @@ import 'onboarding_status_controller.dart';
 /// comments and out-of-date tests across the codebase that assumed the
 /// pre-SPEC-011C shape — search for `_dataSteps` below and
 /// `test/onboarding_steps_test.dart` for the corrected counts.
-enum OnboardingStep { welcome, setup, bodyProfile, profile, nutritionBaseline, sync, kickstart, ready }
+enum OnboardingStep {
+  welcome,
+  setup,
+  bodyProfile,
+  profile,
+  nutritionBaseline,
+  sync,
+  kickstart,
+  ready,
+}
 
 const _stepOrder = OnboardingStep.values;
 
@@ -133,7 +141,8 @@ class OnboardingFlowState {
       step: step ?? this.step,
       draft: draft ?? this.draft,
       isAdvancing: isAdvancing ?? this.isAdvancing,
-      isCalculatingBaseline: isCalculatingBaseline ?? this.isCalculatingBaseline,
+      isCalculatingBaseline:
+          isCalculatingBaseline ?? this.isCalculatingBaseline,
       isConfirmingBaseline: isConfirmingBaseline ?? this.isConfirmingBaseline,
       isSubmitting: isSubmitting ?? this.isSubmitting,
       stepError: clearStepError ? null : (stepError ?? this.stepError),
@@ -165,7 +174,8 @@ class OnboardingFlowState {
 ///     draft, never a silently-preserved old value (finding 2).
 ///  3. Every step transition — forward *and backward* — keeps the local
 ///     resume cache in sync (finding 4); `goBack()` previously did not.
-class OnboardingFlowController extends AutoDisposeNotifier<OnboardingFlowState> {
+class OnboardingFlowController
+    extends AutoDisposeNotifier<OnboardingFlowState> {
   @override
   OnboardingFlowState build() {
     final cached = ref.watch(onboardingLocalCacheProvider).load();
@@ -308,16 +318,24 @@ class OnboardingFlowController extends AutoDisposeNotifier<OnboardingFlowState> 
     if (!state.draft.goalInputValid) return;
     state = state.copyWith(isCalculatingBaseline: true, clearStepError: true);
     try {
-      final preview = await ref.read(onboardingPrerequisitesRepositoryProvider).calculateBaseline(
+      final preview = await ref
+          .read(onboardingPrerequisitesRepositoryProvider)
+          .calculateBaseline(
             goalType: state.draft.goalType!,
             weightChangeRateKgPerWeek: state.draft.weightChangeRateKgPerWeek,
           );
       state = state.copyWith(
         isCalculatingBaseline: false,
-        draft: state.draft.copyWith(baselinePreview: preview, clearConfirmedBaseline: true),
+        draft: state.draft.copyWith(
+          baselinePreview: preview,
+          clearConfirmedBaseline: true,
+        ),
       );
     } on ApiException catch (e) {
-      state = state.copyWith(isCalculatingBaseline: false, stepError: e.message);
+      state = state.copyWith(
+        isCalculatingBaseline: false,
+        stepError: e.message,
+      );
     } catch (e) {
       state = state.copyWith(
         isCalculatingBaseline: false,
@@ -333,12 +351,13 @@ class OnboardingFlowController extends AutoDisposeNotifier<OnboardingFlowState> 
     if (preview == null || state.draft.goalType == null) return;
     state = state.copyWith(isConfirmingBaseline: true, clearStepError: true);
     try {
-      final confirmed =
-          await ref.read(onboardingPrerequisitesRepositoryProvider).confirmBaseline(
-                preview: preview,
-                goalType: state.draft.goalType!,
-                weightChangeRateKgPerWeek: state.draft.weightChangeRateKgPerWeek,
-              );
+      final confirmed = await ref
+          .read(onboardingPrerequisitesRepositoryProvider)
+          .confirmBaseline(
+            preview: preview,
+            goalType: state.draft.goalType!,
+            weightChangeRateKgPerWeek: state.draft.weightChangeRateKgPerWeek,
+          );
       state = state.copyWith(
         isConfirmingBaseline: false,
         draft: state.draft.copyWith(confirmedBaseline: confirmed),
@@ -403,7 +422,9 @@ class OnboardingFlowController extends AutoDisposeNotifier<OnboardingFlowState> 
       case OnboardingStep.bodyProfile:
         state = state.copyWith(isAdvancing: true, clearStepError: true);
         try {
-          await ref.read(onboardingPrerequisitesRepositoryProvider).saveBodyProfile(
+          await ref
+              .read(onboardingPrerequisitesRepositoryProvider)
+              .saveBodyProfile(
                 age: state.draft.age!,
                 heightCm: state.draft.heightCm!,
                 weightKg: state.draft.weightKg!,
@@ -440,7 +461,8 @@ class OnboardingFlowController extends AutoDisposeNotifier<OnboardingFlowState> 
           return false;
         }
       case OnboardingStep.welcome:
-      case OnboardingStep.nutritionBaseline: // persisted via confirmBaseline(), not here
+      case OnboardingStep
+          .nutritionBaseline: // persisted via confirmBaseline(), not here
       case OnboardingStep.sync:
       case OnboardingStep.kickstart:
       case OnboardingStep.ready:
@@ -470,7 +492,10 @@ class OnboardingFlowController extends AutoDisposeNotifier<OnboardingFlowState> 
   /// the cache in sync.
   void goBack() {
     if (state.isFirstStep) return;
-    state = state.copyWith(step: _stepOrder[state.stepIndex - 1], clearStepError: true);
+    state = state.copyWith(
+      step: _stepOrder[state.stepIndex - 1],
+      clearStepError: true,
+    );
     _persistCache();
   }
 
@@ -498,4 +523,5 @@ class OnboardingFlowController extends AutoDisposeNotifier<OnboardingFlowState> 
 
 final onboardingFlowProvider =
     AutoDisposeNotifierProvider<OnboardingFlowController, OnboardingFlowState>(
-        OnboardingFlowController.new);
+      OnboardingFlowController.new,
+    );

@@ -1,5 +1,3 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:savvy/features/auth/models/auth_models.dart';
 import 'package:savvy/features/auth/state/session_controller.dart';
 
 /// A [SessionController] that resolves synchronously to a fixed,
@@ -20,25 +18,26 @@ import 'package:savvy/features/auth/state/session_controller.dart';
 class FakeSessionController extends SessionController {
   @override
   Future<SessionData?> build() async => const SessionData(
-        userId: 1,
-        email: 'test@example.com',
-        displayName: 'Test User',
-        workspaceId: 'test-workspace',
-        workspaces: [
-          WorkspaceSummary(
-            id: 'test-workspace',
-            name: 'Test Workspace',
-            mode: 'single',
-            memberId: 'test-member',
-            isOwnerRole: true,
-          ),
-        ],
-        accessToken: 'fake-access-token',
-        refreshToken: 'fake-refresh-token',
-      );
+    userId: 1,
+    email: 'test@example.com',
+    displayName: 'Test User',
+    workspaceId: 'test-workspace',
+    workspaces: [
+      WorkspaceSummary(
+        id: 'test-workspace',
+        name: 'Test Workspace',
+        mode: 'single',
+        memberId: 'test-member',
+        isOwnerRole: true,
+      ),
+    ],
+    accessToken: 'fake-access-token',
+    refreshToken: 'fake-refresh-token',
+  );
 }
 
 /// Convenience override to drop straight into a `ProviderContainer`'s
 /// `overrides:` list.
-final fakeSessionOverride =
-    sessionControllerProvider.overrideWith(FakeSessionController.new);
+final fakeSessionOverride = sessionControllerProvider.overrideWith(
+  FakeSessionController.new,
+);

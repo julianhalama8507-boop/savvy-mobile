@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../auth/state/session_controller.dart';
 import '../data/onboarding_local_cache.dart';
 import '../data/onboarding_repository.dart';
-import '../models/onboarding_models.dart';
 
 /// The single source of truth for the mandatory-onboarding router guard.
 ///
@@ -58,8 +57,9 @@ class OnboardingStatusController extends AsyncNotifier<bool> {
   /// [ApiException] on failure so the Ready step can show that inline
   /// instead of silently losing the user's progress or pretending success.
   Future<void> complete(String workspaceId) async {
-    final status =
-        await ref.read(onboardingRepositoryProvider).completeOnboarding(workspaceId);
+    final status = await ref
+        .read(onboardingRepositoryProvider)
+        .completeOnboarding(workspaceId);
     state = AsyncData(status.hasCompletedOnboarding);
   }
 
@@ -78,4 +78,5 @@ class OnboardingStatusController extends AsyncNotifier<bool> {
 
 final onboardingStatusProvider =
     AsyncNotifierProvider<OnboardingStatusController, bool>(
-        OnboardingStatusController.new);
+      OnboardingStatusController.new,
+    );
