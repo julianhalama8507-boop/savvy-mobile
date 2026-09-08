@@ -101,6 +101,17 @@ class InventoryRepository {
   /// meant a genuinely broken route was indistinguishable from a successful
   /// write, and the "persisted" item silently vanished on the next refresh.
   /// The endpoint exists — a 404 is now a real error and propagates.
+  ///
+  /// SPEC-022A.3 correction: the backend derives
+  /// `storage_location_known`/`meal_prep_status_known` from whether the
+  /// POST body actually contains `storage_location`/`is_meal_prep` at all
+  /// (Pydantic v2 `model_fields_set`). [location]/[isMealPrep] are
+  /// therefore nullable and OMITTED from the request when `null` — sending
+  /// a compatibility default (e.g. `storage_location: "fridge"`) would
+  /// falsely mark that fact as confirmed even though the caller never
+  /// actually asked the user to confirm it. [pricePerUnit] stays
+  /// non-nullable/always-sent because the current Quick-Add form does
+  /// explicitly collect a price.
   Future<InventoryItem> addItem(
     String workspaceId, {
     required String itemName,
@@ -110,8 +121,8 @@ class InventoryRepository {
     required String unit,
     required double pricePerUnit,
     ItemOwnership ownership = const ItemOwnership(),
-    StorageLocation location = StorageLocation.fridge,
-    bool isMealPrep = false,
+    StorageLocation? location,
+    bool? isMealPrep,
   }) async {
     final json = await _client.postObject(
       '/inventory/$workspaceId',
@@ -123,8 +134,8 @@ class InventoryRepository {
         'unit': unit,
         'price_per_unit': pricePerUnit,
         'source': 'manual',
-        'storage_location': location.apiValue,
-        'is_meal_prep': isMealPrep,
+        if (location != null) 'storage_location': location.apiValue,
+        if (isMealPrep != null) 'is_meal_prep': isMealPrep,
         ...ownership.toRequestJson(),
       },
     );
@@ -134,8 +145,9 @@ class InventoryRepository {
   /// SPEC-005 Goal 4: edits an existing fridge item.
   ///
   /// PATCH semantics — only the keys in [changes] are written, everything
-  /// else keeps its server-side value. Use [InventoryItemDraft.toRequestJson]
-  /// for a full edit, or hand-roll a map for a single-field change.
+  /// else keeps its server-side value. Use
+  /// `InventoryItemEditDraft.toRequestJson` (SPEC-022A.3) for a full edit,
+  /// or hand-roll a map for a single-field change.
   Future<InventoryItem> updateItem(
     String workspaceId,
     int itemId,

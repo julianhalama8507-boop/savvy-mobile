@@ -8,6 +8,7 @@ import '../../../app/navigation.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../finance/models/finance_models.dart';
 import '../../finance/state/finance_controller.dart';
+import '../../kitchen/models/inventory_value_summary.dart';
 import '../../kitchen/state/inventory_controller.dart';
 
 /// SPEC-003.1, corrected by P1-D — the Budget/Inventory dashboard tile.
@@ -35,12 +36,14 @@ import '../../kitchen/state/inventory_controller.dart';
 ///    week" whenever the budget itself changed in between. The backend has
 ///    exactly one real historical series (daily spend); this widget now
 ///    draws only that, and nothing else.
-///  * **The inventory legend** — a live CURRENT snapshot only (today's real
-///    sum of loaded `InventoryItem.totalValue`), never a history. Savvy has
-///    no backend endpoint for historical inventory value at all, so no
+///  * **The inventory legend** — a live CURRENT snapshot only (today's real,
+///    truth-aware sum of loaded `InventoryItem.confirmedTotalValue` — see
+///    `InventoryValueSummary`, SPEC-022A.3), never a history. Savvy has no
+///    backend endpoint for historical inventory value at all, so no
 ///    inventory curve is drawn. When the Kitchen inventory hasn't loaded
 ///    yet, the legend says so explicitly rather than showing a fabricated
-///    "€0".
+///    "€0"; when some items carry an unknown/unconfirmed price, the figure
+///    is shown as "≥ X €" rather than implying it is exact.
 ///
 /// Smart footer: the CURRENT remaining monthly budget bottom-left (a
 /// present-moment fact, explicitly labeled and visually separated from the
@@ -67,7 +70,7 @@ class BudgetInventoryChartCard extends ConsumerWidget {
     // `null` means "not loaded yet" — a genuinely different state from a
     // real, loaded, empty inventory summing to an honest €0. Never conflate
     // the two (Savvy's UNKNOWN != TRUE ZERO rule).
-    final liveInventoryValue = liveInventoryValueFromKitchen(
+    final inventoryValue = liveInventoryValueFromKitchen(
       kitchen.valueOrNull,
     );
 
@@ -101,10 +104,7 @@ class BudgetInventoryChartCard extends ConsumerWidget {
               const SizedBox(width: 10),
               _LegendDot(
                 color: AppColors.success,
-                label:
-                    liveInventoryValue == null
-                        ? 'Vorrat wird geladen…'
-                        : 'Vorrat ${liveInventoryValue.toStringAsFixed(0)} €',
+                label: _inventoryLegendLabel(inventoryValue),
               ),
             ],
           ),
@@ -131,15 +131,30 @@ class BudgetInventoryChartCard extends ConsumerWidget {
   }
 }
 
-/// The live current inventory value, or `null` when the Kitchen inventory
-/// has not loaded (yet, or at all) — a pure, independently-testable
-/// function so the "unknown vs. a real zero" distinction can be verified
-/// without pumping a widget. A `KitchenData` with a genuinely empty
-/// `items` list correctly returns `0.0` here — that IS a real, loaded fact
-/// (Savvy's UNKNOWN != TRUE ZERO rule cuts both ways).
-double? liveInventoryValueFromKitchen(KitchenData? kitchen) {
+/// The live current inventory value summary, or `null` when the Kitchen
+/// inventory has not loaded (yet, or at all) — a pure, independently-
+/// testable function so the "unknown vs. a real zero" distinction can be
+/// verified without pumping a widget. A `KitchenData` with a genuinely
+/// empty `items` list correctly returns a real, complete `0.0` here —
+/// that IS a real, loaded fact (Savvy's UNKNOWN != TRUE ZERO rule cuts
+/// both ways).
+///
+/// SPEC-022A.3: returns the truth-aware [InventoryValueSummary] rather
+/// than a bare `double` — an UNKNOWN/LEGACY item's compatibility price is
+/// never folded into this figure as if it were confirmed money (see that
+/// class's doc).
+InventoryValueSummary? liveInventoryValueFromKitchen(KitchenData? kitchen) {
   if (kitchen == null) return null;
-  return kitchen.items.fold<double>(0, (sum, i) => sum + i.totalValue);
+  return InventoryValueSummary.fromItems(kitchen.items);
+}
+
+/// The exact legend copy for [BudgetInventoryChartCard]'s inventory dot —
+/// "Vorrat X €" when every loaded item's price is known, "Vorrat ≥ X €"
+/// when some are not (never presented as if it were the exact total).
+String _inventoryLegendLabel(InventoryValueSummary? summary) {
+  if (summary == null) return 'Vorrat wird geladen…';
+  final amount = summary.confirmedValue.toStringAsFixed(0);
+  return summary.complete ? 'Vorrat $amount €' : 'Vorrat ≥ $amount €';
 }
 
 class _ChartShell extends StatelessWidget {

@@ -1,9 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/domain_sync.dart';
+import '../../../core/models/fact_knowledge.dart';
 import '../../auth/state/session_controller.dart';
 import '../../household/models/household_models.dart';
 import '../data/inventory_repository.dart';
+import '../models/inventory_edit_draft.dart';
 import '../models/inventory_models.dart';
 
 /// Which slice of the fridge the Kitchen screen is showing (SPEC-005).
@@ -45,18 +47,47 @@ class OwnerFilterNotifier extends Notifier<OwnerFilter> {
 /// layer stays declarative:
 ///  * [radar]        → Expiry Radar (items expiring within 48h),
 ///  * [preparedMeals]→ pinned ready-to-eat leftovers (meal prep),
-///  * [fridgeItems] / [pantryItems] → categorized remaining inventory.
+///  * [fridgeItems] / [pantryItems] / [openStorageItems] → categorized
+///    remaining inventory.
+///
+/// SPEC-022A.3 truth-safe classification:
+///  * [preparedMeals] only ever contains items whose meal-prep status is
+///    actually [FactKnowledge.known] and `true` — an UNKNOWN or LEGACY
+///    compatibility `false`/`true` is never treated as a confirmed fact
+///    either way (it simply flows into the ordinary fridge/pantry/open
+///    sections below like any other item, never hidden).
+///  * an item whose storage is explicitly [FactKnowledge.unknown] is never
+///    classified into [fridgeItems]/[pantryItems] from its compatibility
+///    `location` value — it lands in [openStorageItems] instead ("Lagerort
+///    offen"), never hidden.
+///  * a [FactKnowledge.legacy] item (predates these markers — genuinely
+///    unprovable, not explicitly unknown) keeps the pre-existing
+///    compatibility grouping by raw `location`, to avoid a destructive UX
+///    regression for all pre-migration inventory. Nothing about this
+///    grouping ever upgrades a legacy row's knowledge state — see
+///    [InventoryItemEditDraft] for why editing/saving cannot do that
+///    either.
 class KitchenData {
   KitchenData({required this.items, required this.radar})
-      : preparedMeals =
-            items.where((i) => i.isPreparedMeal).toList(growable: false),
+      : preparedMeals = items
+            .where(_isConfirmedPreparedMeal)
+            .toList(growable: false),
         fridgeItems = items
             .where((i) =>
-                !i.isPreparedMeal && i.location == StorageLocation.fridge)
+                !_isConfirmedPreparedMeal(i) &&
+                i.storageKnowledge != FactKnowledge.unknown &&
+                i.location == StorageLocation.fridge)
             .toList(growable: false),
         pantryItems = items
             .where((i) =>
-                !i.isPreparedMeal && i.location != StorageLocation.fridge)
+                !_isConfirmedPreparedMeal(i) &&
+                i.storageKnowledge != FactKnowledge.unknown &&
+                i.location != StorageLocation.fridge)
+            .toList(growable: false),
+        openStorageItems = items
+            .where((i) =>
+                !_isConfirmedPreparedMeal(i) &&
+                i.storageKnowledge == FactKnowledge.unknown)
             .toList(growable: false);
 
   final List<InventoryItem> items;
@@ -68,7 +99,14 @@ class KitchenData {
   final List<InventoryItem> fridgeItems;
   final List<InventoryItem> pantryItems;
 
+  /// Items with an explicitly UNKNOWN storage location — never guessed
+  /// into fridge/pantry from a compatibility placeholder.
+  final List<InventoryItem> openStorageItems;
+
   bool get isEmpty => items.isEmpty;
+
+  static bool _isConfirmedPreparedMeal(InventoryItem i) =>
+      i.mealPrepKnowledge == FactKnowledge.known && i.isPreparedMeal;
 }
 
 /// Loads inventory + 48h expiry radar in parallel and owns the mutations
@@ -136,8 +174,13 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
   /// The amount and the unit price feed the Inventory Asset Value, so a
   /// successful edit re-syncs every domain: Finance, Today and the shopping
   /// planner all have to see the corrected stock (Principle 3).
+  ///
+  /// SPEC-022A.3: [draft] is an [InventoryItemEditDraft], which already
+  /// excludes any epistemic field the user did not actually touch/confirm
+  /// — see that class's doc for why this must never be a blind, always-sent
+  /// snapshot.
   Future<InventoryItem> editItem(
-      InventoryItem item, InventoryItemDraft draft) async {
+      InventoryItem item, InventoryItemEditDraft draft) async {
     final updated = await ref
         .read(inventoryRepositoryProvider)
         .updateItem(ref.read(activeWorkspaceIdProvider), item.id, draft.toRequestJson());
@@ -207,6 +250,18 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
       location: StorageLocation.of(category),
       isPreparedMeal: false,
       ownership: ownership,
+      // SPEC-022A.3: `pricePerUnit` is a real value the Quick-Add form
+      // explicitly collected from the user, so this optimistic placeholder
+      // may honestly claim it as known. `location`/`isPreparedMeal` above
+      // are NOT user intent -- `StorageLocation.of(category)` is a
+      // classification heuristic and `false` is a hardcoded default (this
+      // form collects neither) -- so the placeholder must not masquerade
+      // as canonical knowledge for those two. The real server response
+      // (via `syncAllDomains` below) replaces this temporary item with the
+      // actual, authoritative knowledge state within one round trip.
+      priceKnowledge: FactKnowledge.known,
+      storageKnowledge: FactKnowledge.unknown,
+      mealPrepKnowledge: FactKnowledge.unknown,
     );
 
     if (previous != null) {

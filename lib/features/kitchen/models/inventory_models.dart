@@ -9,6 +9,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../../core/models/fact_knowledge.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../household/models/household_models.dart';
 
@@ -26,10 +27,21 @@ enum StorageLocation {
   final String apiValue;
   final String label;
 
-  static StorageLocation fromApi(String? value) =>
-      StorageLocation.values.firstWhere(
+  /// Strict parse of a non-null `storage_location` wire value.
+  ///
+  /// SPEC-022A.3: an unsupported value is malformed data, not a legitimate
+  /// unknown state (that is what `storage_location_known` is for) — this
+  /// fails closed (throws) rather than silently defaulting to `pantry` or
+  /// any other canonical location. Never call this with a null value; see
+  /// [InventoryItem.fromJson] for how a genuinely missing key (a
+  /// pre-SPEC-005 payload) is handled separately, before this is reached.
+  static StorageLocation fromApi(String value) => StorageLocation.values
+      .firstWhere(
         (l) => l.apiValue == value,
-        orElse: () => StorageLocation.pantry,
+        orElse: () => throw FormatException(
+          'StorageLocation.fromApi: unsupported storage_location value '
+          '"$value".',
+        ),
       );
 
   /// Legacy fallback, used only when the payload carries no
@@ -93,6 +105,18 @@ bool _mealPrepFallback(String itemName, String category) {
 }
 
 /// Mirrors `InventoryItemOut`.
+///
+/// SPEC-022A.3: [priceKnowledge], [storageKnowledge] and
+/// [mealPrepKnowledge] carry the backend's epistemic truth markers
+/// (`price_per_unit_known`/`storage_location_known`/
+/// `meal_prep_status_known`) alongside the existing wire-compatible
+/// [pricePerUnit]/[location]/[isPreparedMeal] fields. Those compatibility
+/// fields are never removed — the backend's `InventoryItemOut` keeps them
+/// non-nullable for wire compatibility even when the real value is
+/// unknown — but no truth-sensitive consumer may read them directly
+/// anymore; use [confirmedPricePerUnit]/[confirmedTotalValue]/
+/// [confirmedLocation]/[confirmedMealPrepStatus] instead, which return
+/// `null` whenever the corresponding knowledge is not [FactKnowledge.known].
 class InventoryItem {
   const InventoryItem({
     required this.id,
@@ -109,6 +133,9 @@ class InventoryItem {
     required this.location,
     required this.isPreparedMeal,
     required this.ownership,
+    required this.priceKnowledge,
+    required this.storageKnowledge,
+    required this.mealPrepKnowledge,
   });
 
   final int id;
@@ -121,8 +148,8 @@ class InventoryItem {
   /// commonly an item that came from Shopping, which tracks no expiry data
   /// at all. Never a value this client (or the backend) invents; a manual
   /// Kitchen add/edit still always collects and sends a real date via
-  /// [InventoryItemDraft], so this is additive, not a behavior change for
-  /// that flow.
+  /// `InventoryItemEditDraft`, so this is additive, not a behavior change
+  /// for that flow.
   final DateTime? expirationDate;
   final double amount;
   final double pricePerUnit;
@@ -138,6 +165,38 @@ class InventoryItem {
 
   /// SPEC-005: who this item belongs to inside the household.
   final ItemOwnership ownership;
+
+  /// SPEC-022A.3 epistemic truth markers — see the class doc. Never used
+  /// directly to decide whether to *display* [pricePerUnit]/[location]/
+  /// [isPreparedMeal] as a fact; use the `confirmed*` getters below.
+  final FactKnowledge priceKnowledge;
+  final FactKnowledge storageKnowledge;
+  final FactKnowledge mealPrepKnowledge;
+
+  /// The real, confirmed price per unit, or `null` when [priceKnowledge]
+  /// is not [FactKnowledge.known] — [pricePerUnit] alone (a compatibility
+  /// placeholder when unknown) must never be presented as this fact.
+  double? get confirmedPricePerUnit =>
+      priceKnowledge == FactKnowledge.known ? pricePerUnit : null;
+
+  /// `amount * pricePerUnit`, but only when the price is actually known —
+  /// see [confirmedPricePerUnit]. Replaces the old unconditional
+  /// `totalValue` getter, which presented an unknown/legacy compatibility
+  /// price as a real euro figure.
+  double? get confirmedTotalValue =>
+      priceKnowledge == FactKnowledge.known ? amount * pricePerUnit : null;
+
+  /// The real, confirmed storage location, or `null` when [storageKnowledge]
+  /// is not [FactKnowledge.known].
+  StorageLocation? get confirmedLocation =>
+      storageKnowledge == FactKnowledge.known ? location : null;
+
+  /// The real, confirmed meal-prep status, or `null` when
+  /// [mealPrepKnowledge] is not [FactKnowledge.known]. `false` is a valid
+  /// confirmed fact ("definitely not meal prep") and is returned as such,
+  /// never conflated with "unknown".
+  bool? get confirmedMealPrepStatus =>
+      mealPrepKnowledge == FactKnowledge.known ? isPreparedMeal : null;
 
   /// True when this item carries a real, known expiry date.
   bool get hasKnownExpiry => expirationDate != null;
@@ -164,9 +223,6 @@ class InventoryItem {
     return days != null && days >= 0 && days <= 2;
   }
 
-  /// Total residual value of the item (amount × unit price).
-  double get totalValue => amount * pricePerUnit;
-
   InventoryItem copyWith({
     String? itemName,
     String? category,
@@ -177,6 +233,9 @@ class InventoryItem {
     StorageLocation? location,
     bool? isPreparedMeal,
     ItemOwnership? ownership,
+    FactKnowledge? priceKnowledge,
+    FactKnowledge? storageKnowledge,
+    FactKnowledge? mealPrepKnowledge,
   }) =>
       InventoryItem(
         id: id,
@@ -193,11 +252,15 @@ class InventoryItem {
         location: location ?? this.location,
         isPreparedMeal: isPreparedMeal ?? this.isPreparedMeal,
         ownership: ownership ?? this.ownership,
+        priceKnowledge: priceKnowledge ?? this.priceKnowledge,
+        storageKnowledge: storageKnowledge ?? this.storageKnowledge,
+        mealPrepKnowledge: mealPrepKnowledge ?? this.mealPrepKnowledge,
       );
 
   factory InventoryItem.fromJson(Map<String, dynamic> json) {
     final name = json['item_name'] as String? ?? '';
     final category = json['category'] as String? ?? '';
+    final rawStorage = json['storage_location'];
     return InventoryItem(
       id: _asInt(json['id']),
       workspaceId: json['workspace_id'] as String? ?? '',
@@ -212,15 +275,25 @@ class InventoryItem {
       icon: json['icon'] as String? ?? '📦',
       unit: json['unit'] as String? ?? 'Stk',
       source: json['source'] as String? ?? 'manual',
-      location: json['storage_location'] == null
+      location: rawStorage == null
           ? StorageLocation.of(category)
-          : StorageLocation.fromApi(json['storage_location'] as String?),
+          : StorageLocation.fromApi(rawStorage as String),
       isPreparedMeal: json['is_meal_prep'] as bool? ??
           _mealPrepFallback(name, category),
       ownership: ItemOwnership.fromJson(json),
+      priceKnowledge: FactKnowledge.fromApi(json['price_per_unit_known']),
+      storageKnowledge: FactKnowledge.fromApi(json['storage_location_known']),
+      mealPrepKnowledge: FactKnowledge.fromApi(json['meal_prep_status_known']),
     );
   }
 
+  /// SPEC-022A.3 correction: also serializes the three epistemic truth
+  /// markers, mapping [FactKnowledge.known]/[.unknown]/[.legacy] back to
+  /// the backend's own `true`/`false`/`null` wire contract (the exact
+  /// inverse of [FactKnowledge.fromApi]) — without this, a JSON round-trip
+  /// through this method silently degraded every item's knowledge to
+  /// LEGACY (a missing key parses as legacy), even a genuinely KNOWN or
+  /// UNKNOWN one.
   Map<String, dynamic> toJson() => {
         'id': id,
         'workspace_id': workspaceId,
@@ -239,113 +312,16 @@ class InventoryItem {
         'owner_id': ownership.ownerId,
         'owner_name': ownership.ownerName,
         'visibility_tag': ownership.visibility.apiValue,
+        'price_per_unit_known': _toApi(priceKnowledge),
+        'storage_location_known': _toApi(storageKnowledge),
+        'meal_prep_status_known': _toApi(mealPrepKnowledge),
       };
-}
 
-/// The editable subset of an inventory item — what the edit sheet collects
-/// and the repository turns into a PATCH body.
-class InventoryItemDraft {
-  const InventoryItemDraft({
-    required this.itemName,
-    required this.category,
-    required this.expirationDate,
-    required this.amount,
-    required this.unit,
-    required this.pricePerUnit,
-    required this.location,
-    required this.isPreparedMeal,
-    required this.ownership,
-  });
-
-  final String itemName;
-  final String category;
-
-  /// SPEC-011F correction: nullable, matching [InventoryItem.expirationDate]
-  /// — an item transferred in from Shopping may genuinely have no known
-  /// expiry, and editing such an item must not require inventing one.
-  final DateTime? expirationDate;
-  final double amount;
-  final String unit;
-  final double pricePerUnit;
-  final StorageLocation location;
-  final bool isPreparedMeal;
-  final ItemOwnership ownership;
-
-  factory InventoryItemDraft.fromItem(InventoryItem item) =>
-      InventoryItemDraft(
-        itemName: item.itemName,
-        category: item.category,
-        expirationDate: item.expirationDate,
-        amount: item.amount,
-        unit: item.unit,
-        pricePerUnit: item.pricePerUnit,
-        location: item.location,
-        isPreparedMeal: item.isPreparedMeal,
-        ownership: item.ownership,
-      );
-
-  /// [clearExpirationDate]: a plain `expirationDate ?? this.expirationDate`
-  /// cannot distinguish "not provided, keep the current value" from
-  /// "explicitly clear it back to unknown" — both collapse to Dart `null`
-  /// as a parameter. This mirrors the same explicit-clear-flag convention
-  /// [ItemOwnership.copyWith] already uses for `clearOwner` elsewhere in
-  /// this codebase, so the model is internally correct even though no
-  /// current UI sets `clearExpirationDate: true` — the backend's PATCH
-  /// contract has no way to *act* on an explicit clear today (see
-  /// [toRequestJson]), so exposing a "clear expiry" affordance in the edit
-  /// sheet would be speculative UX with no real effect. If that contract
-  /// changes, only the edit sheet needs to change to use this flag — the
-  /// model already supports it correctly.
-  InventoryItemDraft copyWith({
-    String? itemName,
-    String? category,
-    DateTime? expirationDate,
-    bool clearExpirationDate = false,
-    double? amount,
-    String? unit,
-    double? pricePerUnit,
-    StorageLocation? location,
-    bool? isPreparedMeal,
-    ItemOwnership? ownership,
-  }) =>
-      InventoryItemDraft(
-        itemName: itemName ?? this.itemName,
-        category: category ?? this.category,
-        expirationDate: clearExpirationDate
-            ? null
-            : (expirationDate ?? this.expirationDate),
-        amount: amount ?? this.amount,
-        unit: unit ?? this.unit,
-        pricePerUnit: pricePerUnit ?? this.pricePerUnit,
-        location: location ?? this.location,
-        isPreparedMeal: isPreparedMeal ?? this.isPreparedMeal,
-        ownership: ownership ?? this.ownership,
-      );
-
-  /// PATCH body. `expiration_date` is included only when a real date is
-  /// known — never a fabricated one. This is also exactly what the
-  /// backend's PATCH contract already does with the key: `InventoryItemUpdate`
-  /// treats every field as "only write what's actually sent", and
-  /// `update_item` explicitly skips any field whose value is `None`
-  /// (`savvy/domain/inventory/service.py`) — so an omitted key and an
-  /// explicit `null` are already equivalent server-side today. Omitting is
-  /// the more honest wire representation of "nothing to say about expiry
-  /// here" and avoids implying a clear-semantics the backend doesn't
-  /// actually implement.
-  Map<String, dynamic> toRequestJson() {
-    final expiry = expirationDate;
-    return {
-      'item_name': itemName,
-      'category': category,
-      if (expiry != null) 'expiration_date': expiry.toIso8601String().split('T').first,
-      'amount': amount,
-      'unit': unit,
-      'price_per_unit': pricePerUnit,
-      'storage_location': location.apiValue,
-      'is_meal_prep': isPreparedMeal,
-      ...ownership.toRequestJson(),
-    };
-  }
+  static bool? _toApi(FactKnowledge knowledge) => switch (knowledge) {
+        FactKnowledge.known => true,
+        FactKnowledge.unknown => false,
+        FactKnowledge.legacy => null,
+      };
 }
 
 /// Mirrors `ExpiryRadarEntry` — the critical expiry radar list.
@@ -379,27 +355,51 @@ class ExpiryRadarItem {
 }
 
 /// Mirrors the response of `POST /inventory/{ws}/{id}/discard`:
-/// `{item_id, wasted, loss_eur}` — the loss is synchronously booked
-/// into the Finance waste engine on the backend (Principle 3).
+/// `{item_id, wasted, loss_eur, loss_eur_known}`.
+///
+/// SPEC-022A.3 correction: [lossEur] is NOT booked into any Finance
+/// waste-history table — no such canonical table exists in the active
+/// backend schema (see `InventoryRepository.discard`'s doc comment). It is
+/// a real-time, computed-not-persisted figure. [lossKnowledge] (from
+/// `loss_eur_known`) says whether [lossEur] is actually a confirmed fact —
+/// an UNKNOWN or LEGACY item price must never be presented as a real
+/// "€0.00 loss"; use [confirmedLossEur] rather than [lossEur] directly.
 class DiscardResult {
   const DiscardResult({
     required this.itemId,
     required this.wasted,
     required this.lossEur,
+    required this.lossKnowledge,
   });
 
   final int itemId;
   final bool wasted;
   final double lossEur;
+  final FactKnowledge lossKnowledge;
+
+  /// [lossEur] only when [lossKnowledge] is [FactKnowledge.known] —
+  /// `null` for both UNKNOWN and LEGACY, so a caller can never accidentally
+  /// present an unconfirmed compatibility `0.0` as a real loss.
+  double? get confirmedLossEur =>
+      lossKnowledge == FactKnowledge.known ? lossEur : null;
 
   factory DiscardResult.fromJson(Map<String, dynamic> json) => DiscardResult(
         itemId: _asInt(json['item_id']),
         wasted: json['wasted'] as bool? ?? false,
         lossEur: _asDouble(json['loss_eur']),
+        lossKnowledge: FactKnowledge.fromApi(json['loss_eur_known']),
       );
 
-  Map<String, dynamic> toJson() =>
-      {'item_id': itemId, 'wasted': wasted, 'loss_eur': lossEur};
+  Map<String, dynamic> toJson() => {
+        'item_id': itemId,
+        'wasted': wasted,
+        'loss_eur': lossEur,
+        'loss_eur_known': switch (lossKnowledge) {
+          FactKnowledge.known => true,
+          FactKnowledge.unknown => false,
+          FactKnowledge.legacy => null,
+        },
+      };
 }
 
 /// Who a Kitchen Audit candidate might belong to — mirrors the backend's
