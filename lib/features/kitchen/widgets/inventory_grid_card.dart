@@ -5,6 +5,7 @@ import '../../../core/design/world_palette.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/adaptive.dart';
 import '../models/inventory_models.dart';
+import 'inventory_price_label.dart';
 
 /// SPEC-010 · The wide-screen (grid) representation of an inventory item.
 ///
@@ -62,7 +63,7 @@ class InventoryGridCard extends StatelessWidget {
       trailing: Align(
         alignment: Alignment.centerRight,
         child: Text(
-          '${item.totalValue.toStringAsFixed(2)} €',
+          inventoryValueLabel(item),
           style: theme.textTheme.bodySmall
               ?.copyWith(color: AppColors.textMuted, fontWeight: FontWeight.w700),
         ),

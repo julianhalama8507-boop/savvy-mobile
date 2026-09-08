@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../household/models/household_models.dart';
 import '../models/inventory_models.dart';
+import 'inventory_price_label.dart';
 
 /// One inventory row with SPEC-003 interactive swipe actions:
 ///  * swipe right → consume (`POST /inventory/{ws}/{id}/consume`),
@@ -148,7 +149,7 @@ class InventoryTile extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  '${item.totalValue.toStringAsFixed(2)} €',
+                  inventoryValueLabel(item),
                   style: theme.textTheme.bodyMedium
                       ?.copyWith(color: AppColors.textMuted),
                 ),

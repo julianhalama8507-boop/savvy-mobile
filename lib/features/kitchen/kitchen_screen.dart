@@ -12,7 +12,9 @@ import '../../core/widgets/async_view.dart';
 import '../../core/widgets/world_hero.dart';
 import '../household/state/household_controller.dart';
 import '../quick_add/quick_add_sheet.dart';
+import 'kitchen_messages.dart';
 import 'models/inventory_models.dart';
+import 'models/inventory_value_summary.dart';
 import 'state/inventory_controller.dart';
 import 'widgets/expiry_radar_card.dart';
 import 'widgets/inventory_grid_card.dart';
@@ -98,6 +100,20 @@ class KitchenScreen extends ConsumerWidget {
                   _InventorySection(
                     title: 'VORRAT & STAPLES (${data.pantryItems.length})',
                     items: data.pantryItems,
+                    showOwnership: household.isShared,
+                    currentUserId: household.currentUserId,
+                    onConsume: (item) => _consume(context, ref, item),
+                    onDiscard: (item) => _discard(context, ref, item),
+                    onEdit: (item) => _edit(context, ref, item),
+                    onDelete: (item) => _confirmDelete(context, ref, item),
+                  ),
+                  // SPEC-022A.3: an explicitly UNKNOWN storage location is
+                  // never guessed into Kühlschrank/Vorrat from a
+                  // compatibility placeholder — it gets its own honest
+                  // section instead of being hidden or misclassified.
+                  _InventorySection(
+                    title: 'LAGERORT OFFEN (${data.openStorageItems.length})',
+                    items: data.openStorageItems,
                     showOwnership: household.isShared,
                     currentUserId: household.currentUserId,
                     onConsume: (item) => _consume(context, ref, item),
@@ -206,12 +222,7 @@ class KitchenScreen extends ConsumerWidget {
       await ref.read(inventoryControllerProvider.notifier).consume(item);
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '${item.itemName} verzehrt · '
-              '${item.totalValue.toStringAsFixed(2)} € als Verbrauch gebucht.',
-            ),
-          ),
+          SnackBar(content: Text(consumeMessage(item.itemName))),
         );
       }
       return true;
@@ -229,13 +240,7 @@ class KitchenScreen extends ConsumerWidget {
           await ref.read(inventoryControllerProvider.notifier).discard(item);
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '${item.itemName} entsorgt · '
-              '−${result.lossEur.toStringAsFixed(2)} € im Waste-Engine '
-              'der Finanzen gebucht.',
-            ),
-          ),
+          SnackBar(content: Text(discardMessage(item.itemName, result))),
         );
       }
       return true;
@@ -262,19 +267,22 @@ class _FridgeHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final totalValue =
-        data.items.fold<double>(0, (sum, item) => sum + item.totalValue);
+    // SPEC-022A.3: only confirmed prices contribute; an incomplete total
+    // renders as "≥ X €" rather than implying it is exact (see
+    // InventoryValueSummary).
+    final summary = InventoryValueSummary.fromItems(data.items);
     final expiring = data.radar.length;
     final caption = data.isEmpty
         ? 'Vorrat leer — Zeit für den Einkauf.'
         : '${data.items.length} Artikel'
             '${expiring > 0 ? ' · $expiring bald fällig' : ' · alles frisch'}';
+    final amount = summary.confirmedValue.toStringAsFixed(2);
 
     return WorldHero(
       world: SavvyWorld.kitchen,
       icon: Icons.kitchen_rounded,
       eyebrow: 'Kühlschrank',
-      metric: '${totalValue.toStringAsFixed(2)} €',
+      metric: summary.complete ? '$amount €' : '≥ $amount €',
       caption: caption,
     );
   }

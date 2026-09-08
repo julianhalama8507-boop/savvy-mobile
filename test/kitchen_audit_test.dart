@@ -62,8 +62,8 @@ class FakeInventoryRepository implements InventoryRepository {
     required String unit,
     required double pricePerUnit,
     ItemOwnership ownership = const ItemOwnership(),
-    StorageLocation location = StorageLocation.fridge,
-    bool isMealPrep = false,
+    StorageLocation? location,
+    bool? isMealPrep,
   }) async =>
       throw UnimplementedError();
 

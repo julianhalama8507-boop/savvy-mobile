@@ -3,10 +3,33 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:savvy/features/finance/models/finance_models.dart';
 import 'package:savvy/features/finance/state/finance_controller.dart';
-import 'package:savvy/features/household/models/household_models.dart';
 import 'package:savvy/features/kitchen/models/inventory_models.dart';
 import 'package:savvy/features/kitchen/state/inventory_controller.dart';
 import 'package:savvy/features/today/widgets/budget_inventory_chart.dart';
+
+InventoryItem _testItem(double amount, double pricePerUnit,
+        {Object? priceKnown = true}) =>
+    InventoryItem.fromJson({
+      'id': 1,
+      'workspace_id': 'ws',
+      'user_id': 1,
+      'item_name': 'Testartikel',
+      'category': '📦 Sonstiges',
+      'expiration_date': null,
+      'amount': amount,
+      'price_per_unit': pricePerUnit,
+      'icon': '📦',
+      'unit': 'Stk',
+      'source': 'manual',
+      'storage_location': 'pantry',
+      'is_meal_prep': false,
+      'owner_id': null,
+      'owner_name': null,
+      'visibility_tag': 'household',
+      'price_per_unit_known': priceKnown,
+      'storage_location_known': priceKnown,
+      'meal_prep_status_known': priceKnown,
+    });
 
 /// P1-D correction (2nd pass): `BudgetInventoryChartCard` used to
 /// reconstruct a "remaining budget" HISTORY by walking the CURRENT
@@ -148,44 +171,55 @@ void main() {
     );
   });
 
-  group('liveInventoryValueFromKitchen — unknown vs. a real zero', () {
-    InventoryItem item(double amount, double pricePerUnit) => InventoryItem(
-      id: 1,
-      workspaceId: 'ws',
-      userId: 1,
-      itemName: 'Testartikel',
-      category: '📦 Sonstiges',
-      expirationDate: null,
-      amount: amount,
-      pricePerUnit: pricePerUnit,
-      icon: '📦',
-      unit: 'Stk',
-      source: 'manual',
-      location: StorageLocation.pantry,
-      isPreparedMeal: false,
-      ownership: const ItemOwnership(),
-    );
-
+  // SPEC-022A.3 correction: liveInventoryValueFromKitchen now returns a
+  // truth-aware InventoryValueSummary rather than a bare double -- a blind
+  // sum of `InventoryItem.totalValue` (removed) presented UNKNOWN/LEGACY
+  // compatibility prices as if they were confirmed money.
+  group('liveInventoryValueFromKitchen — truth-aware summary (SPEC-022A.3)',
+      () {
     test('inventory not loaded (null) returns null, never a fabricated 0', () {
       expect(liveInventoryValueFromKitchen(null), isNull);
     });
 
     test(
-      'a loaded, genuinely empty inventory returns a real 0.0 (true zero)',
+      'a loaded, genuinely empty inventory returns a real, complete 0.0 '
+      '(true zero)',
       () {
         final kitchen = KitchenData(items: const [], radar: const []);
-        expect(liveInventoryValueFromKitchen(kitchen), 0.0);
+        final summary = liveInventoryValueFromKitchen(kitchen)!;
+        expect(summary.confirmedValue, 0.0);
+        expect(summary.complete, isTrue);
       },
     );
 
     test(
-      'a loaded inventory returns the exact real sum of item totalValue',
+      'a loaded, fully-known inventory returns the exact real sum, complete',
       () {
         final kitchen = KitchenData(
-          items: [item(2.0, 1.5), item(1.0, 4.0)], // 3.0 + 4.0
+          items: [_testItem(2.0, 1.5), _testItem(1.0, 4.0)], // 3.0 + 4.0
           radar: const [],
         );
-        expect(liveInventoryValueFromKitchen(kitchen), 7.0);
+        final summary = liveInventoryValueFromKitchen(kitchen)!;
+        expect(summary.confirmedValue, 7.0);
+        expect(summary.complete, isTrue);
+      },
+    );
+
+    test(
+      'an inventory with an unknown-price item returns only the confirmed '
+      'subtotal, incomplete -- never folding the unknown item in',
+      () {
+        final kitchen = KitchenData(
+          items: [
+            _testItem(2.0, 1.5), // 3.0, known
+            _testItem(10.0, 99.0, priceKnown: false), // excluded
+          ],
+          radar: const [],
+        );
+        final summary = liveInventoryValueFromKitchen(kitchen)!;
+        expect(summary.confirmedValue, 3.0);
+        expect(summary.complete, isFalse);
+        expect(summary.unknownItemCount, 1);
       },
     );
   });
