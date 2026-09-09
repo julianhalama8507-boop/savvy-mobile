@@ -18,7 +18,7 @@ enum ScanMode {
     title: 'Kassenbon scannen',
     subtitle: 'Supermarkt-Haul per OCR',
     description:
-        'Fotografiere deinen Kassenbon — Savvy liest alle Positionen aus, '
+        'Fotografiere deinen Kassenbon — POLAWARE liest alle Positionen aus, '
         'überträgt sie in den Kühlschrank und bucht sie als Inventar-Asset. '
         'Die OCR-Kamera-Anbindung folgt im nächsten Release.',
   );

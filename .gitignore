@@ -117,3 +117,8 @@ app.*.symbols
 !**/ios/**/default.perspectivev3
 !/packages/flutter_tools/test/data/dart_dependencies_test/**/.packages
 !/dev/ci/**/Gemfile.lock
+
+# SPEC-023: savvy-mobile is an application, not a reusable package — a
+# reproducible CI build resolves from a COMMITTED lockfile, never a fresh
+# unconstrained resolution (see .github/workflows/mobile-ci.yml).
+!/pubspec.lock

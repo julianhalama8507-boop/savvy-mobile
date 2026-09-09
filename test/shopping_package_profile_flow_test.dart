@@ -333,7 +333,7 @@ void main() {
       await pumpEditSheet(tester, _autoItem());
 
       expect(find.text('Mindestbestand'), findsOneWidget);
-      expect(find.text('Savvy kauft standardmäßig nur, was für Pläne fehlt.'),
+      expect(find.text('POLAWARE kauft standardmäßig nur, was für Pläne fehlt.'),
           findsOneWidget);
       expect(find.text('Mindestbestand entfernen'), findsNothing);
     });

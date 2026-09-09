@@ -104,7 +104,7 @@ class _KitchenAuditSheetState extends ConsumerState<KitchenAuditSheet> {
                     Text('Bestand erkennen',
                         style: theme.textTheme.titleLarge),
                     Text(
-                      'Beschreibe, was du zu Hause hast. Savvy erkennt '
+                      'Beschreibe, was du zu Hause hast. POLAWARE erkennt '
                       'daraus Vorschläge – gespeichert wird noch nichts.',
                       style: theme.textTheme.bodySmall
                           ?.copyWith(color: AppColors.textMuted),
@@ -213,7 +213,7 @@ class _ResultCard extends StatelessWidget {
           // at all — this must never read as high-confidence AI output.
           if (result.gatewayDisabled) ...[
             Text(
-              'Die KI ist serverseitig nicht konfiguriert – Savvy zeigt '
+              'Die KI ist serverseitig nicht konfiguriert – POLAWARE zeigt '
               'die konservative, lokale Erkennung.',
               style: theme.textTheme.bodySmall
                   ?.copyWith(color: AppColors.textMuted),
@@ -221,7 +221,7 @@ class _ResultCard extends StatelessWidget {
           ] else if (result.degraded) ...[
             Text(
               'Der KI-Dienst war gerade nicht erreichbar '
-              '(${result.errorCode ?? 'unbekannt'}) – Savvy zeigt die '
+              '(${result.errorCode ?? 'unbekannt'}) – POLAWARE zeigt die '
               'konservative, lokale Erkennung.',
               style: theme.textTheme.bodySmall
                   ?.copyWith(color: AppColors.warning),

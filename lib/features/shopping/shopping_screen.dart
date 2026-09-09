@@ -15,6 +15,7 @@ import '../quick_add/quick_add_sheet.dart';
 import '../recipes/recipes_screen.dart';
 import 'models/shopping_models.dart';
 import 'reserve_profiles_screen.dart';
+import 'shopping_messages.dart';
 import 'state/shopping_controller.dart';
 import 'widgets/barcode_purchase_sheet.dart';
 import 'widgets/scan_placeholder_sheet.dart';
@@ -168,11 +169,7 @@ class ShoppingScreen extends ConsumerWidget {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            '${item.itemName} → Kühlschrank verschoben · '
-            '${result.assetCost.toStringAsFixed(2)} € als Inventar-Asset '
-            'in den Finanzen gebucht.',
-          ),
+          content: Text(purchaseMessage(item.itemName, result.assetCost)),
         ),
       );
     } catch (e) {

@@ -145,7 +145,7 @@ class _CenteredHeader extends StatelessWidget {
           shaderCallback: (bounds) =>
               AppColors.accentGradient.createShader(bounds),
           child: Text(
-            'Savvy',
+            'POLAWARE',
             textAlign: TextAlign.center,
             style: theme.textTheme.headlineMedium?.copyWith(
               fontSize: 26,

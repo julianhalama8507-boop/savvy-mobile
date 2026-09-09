@@ -155,7 +155,7 @@ void main() {
       await pumpReadyStep(tester, draft);
       await tester.pumpAndSettle();
 
-      expect(find.text('Savvy ist bereit.'), findsOneWidget);
+      expect(find.text('POLAWARE ist bereit.'), findsOneWidget);
     });
   });
 }

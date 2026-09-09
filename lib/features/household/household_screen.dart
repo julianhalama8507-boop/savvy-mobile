@@ -81,7 +81,7 @@ class HouseholdScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  'Sobald ihr zu zweit seid, wechselt Savvy automatisch in '
+                  'Sobald ihr zu zweit seid, wechselt POLAWARE automatisch in '
                   'den WG-Modus: Kühlschrank-Artikel und Einkaufsliste '
                   'bekommen dann eine Besitzangabe („Ich“, „Haushalt“ oder '
                   'eine Person).',

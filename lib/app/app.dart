@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/theme/app_theme.dart';
 import 'app_gate.dart';
 
-/// Savvy — Personal Life Operating System.
+/// POLAWARE — Personal Life Operating System.
 class SavvyApp extends StatelessWidget {
   const SavvyApp({super.key});
 
@@ -11,7 +11,7 @@ class SavvyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'Savvy',
+      title: 'POLAWARE',
       theme: AppTheme.darkTheme,
       darkTheme: AppTheme.darkTheme,
       themeMode: ThemeMode.dark,

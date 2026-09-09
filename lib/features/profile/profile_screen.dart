@@ -326,7 +326,7 @@ class _SourceBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = baseline.isCalculated ? 'Von Savvy berechnet' : 'Manuell angepasst';
+    final label = baseline.isCalculated ? 'Von POLAWARE berechnet' : 'Manuell angepasst';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(

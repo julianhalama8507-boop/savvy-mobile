@@ -26,7 +26,7 @@ class SyncStep extends ConsumerWidget {
 
     return OnboardingStepScaffold(
       title: 'Haushalt einladen',
-      subtitle: 'Optional: Teile Savvy mit deinem Haushalt. Du kannst das auch später erledigen.',
+      subtitle: 'Optional: Teile POLAWARE mit deinem Haushalt. Du kannst das auch später erledigen.',
       children: [
         Container(
           width: double.infinity,

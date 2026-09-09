@@ -78,7 +78,7 @@ class KickstartStep extends ConsumerWidget {
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  'Bald erkennt Savvy per Sprache oder Scan, was in deiner '
+                  'Bald erkennt POLAWARE per Sprache oder Scan, was in deiner '
                   'Küche steckt, und nutzt das im ganzen System — Rezepte, '
                   'Einkaufsliste, Budget. Noch nicht aktiv; kein Ton wird '
                   'aufgenommen.',

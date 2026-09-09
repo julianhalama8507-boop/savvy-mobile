@@ -83,7 +83,7 @@ class _ReserveProfileSectionState extends State<ReserveProfileSection> {
           const SizedBox(height: 2),
           Text(
             widget.currentTarget == null
-                ? 'Savvy kauft standardmäßig nur, was für Pläne fehlt.'
+                ? 'POLAWARE kauft standardmäßig nur, was für Pläne fehlt.'
                 : 'Du möchtest ${_trim(widget.currentTarget!)} '
                     '${widget.unit} zusätzlich zuhause haben.',
             style:
