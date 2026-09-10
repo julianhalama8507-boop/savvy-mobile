@@ -83,7 +83,7 @@ class _VoiceLogSheet extends StatelessWidget {
               ),
               const SizedBox(height: Spacing.md),
               Text(
-                'Savvy kann Mahlzeiten bald per Sprache erfassen. Diese Funktion '
+                'POLAWARE kann Mahlzeiten bald per Sprache erfassen. Diese Funktion '
                 'ist noch nicht angebunden — es wird kein Ton aufgenommen und '
                 'nichts wird erfunden. Bis dahin: manuell oder per Scan loggen.',
                 style: theme.textTheme.bodyMedium?.copyWith(color: AppColors.textMuted),

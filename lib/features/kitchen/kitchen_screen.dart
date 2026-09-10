@@ -431,7 +431,7 @@ class _KitchenAuditEntryCard extends StatelessWidget {
   const _KitchenAuditEntryCard();
 
   static const String _valueProp =
-      'Beschreibe, was du im Haus hast – Savvy erkennt daraus Vorschläge '
+      'Beschreibe, was du im Haus hast – POLAWARE erkennt daraus Vorschläge '
       'für deinen Bestand.';
 
   @override

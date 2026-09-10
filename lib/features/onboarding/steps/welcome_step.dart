@@ -45,7 +45,7 @@ class WelcomeStep extends StatelessWidget {
             AppearFadeSlide(
               delay: const Duration(milliseconds: 120),
               child: Text(
-                'Hi. Willkommen bei Savvy.',
+                'Hi. Willkommen bei POLAWARE.',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.headlineMedium,
               ),
@@ -54,7 +54,7 @@ class WelcomeStep extends StatelessWidget {
             AppearFadeSlide(
               delay: const Duration(milliseconds: 240),
               child: Text(
-                'Savvy verbindet Ernährung, Küche, Einkauf und Budget zu '
+                'POLAWARE verbindet Ernährung, Küche, Einkauf und Budget zu '
                 'einem System — damit Alltagsentscheidungen sich von '
                 'selbst treffen.',
                 textAlign: TextAlign.center,

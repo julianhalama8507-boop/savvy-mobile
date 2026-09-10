@@ -72,7 +72,7 @@ class ReserveProfilesScreen extends ConsumerWidget {
       builder: (context) => AlertDialog(
         title: const Text('Mindestbestand entfernen?'),
         content: Text(
-          'Savvy berücksichtigt für ${profile.displayName} danach keinen '
+          'POLAWARE berücksichtigt für ${profile.displayName} danach keinen '
           'Mindestbestand mehr.',
         ),
         actions: [

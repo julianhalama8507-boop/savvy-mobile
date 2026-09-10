@@ -101,7 +101,7 @@ class ReadyStep extends ConsumerWidget {
           children: [
             const _PopInCheck(),
             const SizedBox(height: Spacing.xl),
-            Text('Savvy ist bereit.',
+            Text('POLAWARE ist bereit.',
                 style: theme.textTheme.headlineMedium, textAlign: TextAlign.center),
             const SizedBox(height: 8),
             Text(

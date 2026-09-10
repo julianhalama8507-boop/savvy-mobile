@@ -223,12 +223,12 @@ class ApiClient {
       case DioExceptionType.receiveTimeout:
       case DioExceptionType.transformTimeout:
         return const ApiException(
-          message: 'Der Savvy-Server antwortet nicht (Timeout).',
+          message: 'Der POLAWARE-Server antwortet nicht (Timeout).',
           isConnectionError: true,
         );
       case DioExceptionType.connectionError:
         return const ApiException(
-          message: 'Keine Verbindung zum Savvy-Backend möglich.',
+          message: 'Keine Verbindung zum POLAWARE-Backend möglich.',
           isConnectionError: true,
         );
       case DioExceptionType.badResponse:

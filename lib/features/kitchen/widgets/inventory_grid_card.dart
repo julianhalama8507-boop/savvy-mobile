@@ -24,7 +24,7 @@ class InventoryGridCard extends StatelessWidget {
     required this.onEdit,
     required this.onDelete,
     this.showOwnership = false,
-    this.currentUserId = 1,
+    required this.currentUserId,
   });
 
   final InventoryItem item;

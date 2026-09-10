@@ -135,7 +135,7 @@ class _ScannerErrorView extends StatelessWidget {
         ? 'Kamerazugriff verweigert'
         : 'Kamera nicht verfügbar';
     final message = _isPermissionDenied
-        ? 'Savvy braucht Kamerazugriff, um Barcodes zu scannen. Bitte in '
+        ? 'POLAWARE braucht Kamerazugriff, um Barcodes zu scannen. Bitte in '
             'den Geräte-Einstellungen erlauben.'
         : 'Auf diesem Gerät konnte keine Kamera gestartet werden.';
 

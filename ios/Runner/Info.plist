@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Savvy</string>
+	<string>POLAWARE</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -49,6 +49,6 @@
 	     barcode/QR scan entry point. No microphone key is added — the
 	     voice boundary never captures audio. -->
 	<key>NSCameraUsageDescription</key>
-	<string>Savvy nutzt die Kamera, um Barcodes für die Kalorien-Erfassung zu scannen.</string>
+	<string>POLAWARE nutzt die Kamera, um Barcodes für die Kalorien-Erfassung zu scannen.</string>
 </dict>
 </plist>

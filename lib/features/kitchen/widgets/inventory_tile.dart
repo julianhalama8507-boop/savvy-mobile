@@ -27,7 +27,7 @@ class InventoryTile extends StatelessWidget {
     this.onDelete,
     this.pinned = false,
     this.showOwnership = false,
-    this.currentUserId = 1,
+    required this.currentUserId,
   });
 
   final InventoryItem item;

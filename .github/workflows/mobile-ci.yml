@@ -1,0 +1,136 @@
+name: Mobile CI
+
+# SPEC-023 — Continuous Integration.
+#
+# Makes the EXISTING, already-proven local gates (the contract checker's
+# unit tests, the Flutter test suite, the analyzer, a committed,
+# integrity-checked pubspec.lock, and the Mobile -> Backend OpenAPI
+# compatibility check) run automatically on GitHub for every relevant
+# change. This workflow invents no new quality rules — see each job's
+# steps for exactly which existing local command it reproduces. Designed
+# against CURRENT main (not the stale p1e/mobile-ci-completion snapshot —
+# see that branch's own commit for why it was never merged directly).
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One concurrency group per workflow + PR/ref: a later push cancels an
+# in-flight run for the same PR/branch instead of burning CI minutes on a
+# now-obsolete commit.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+# Nothing here writes to the repository, calls a deployment API, or needs
+# any GitHub API scope beyond reading the checked-out code.
+permissions:
+  contents: read
+
+jobs:
+  mobile-quality:
+    name: Mobile Quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out savvy-mobile
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Pinned to the EXACT local Flutter SDK this SPEC was validated
+      # against (`flutter --version` -> Flutter 3.44.8, Dart 3.12.2) —
+      # never a floating `channel: stable` alone, so CI can't silently
+      # pick up a newer Flutter than what is actually developed/tested
+      # against locally.
+      - name: Set up Flutter 3.44.8
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: 3.44.8
+          cache: true
+
+      # savvy-mobile is an application, not a reusable package — a
+      # reproducible build resolves from the COMMITTED pubspec.lock, never
+      # `flutter pub upgrade` and never a fresh unconstrained resolution.
+      - name: Resolve dependencies from committed lockfile
+        run: flutter pub get
+
+      # Proves dependency resolution under this exact Flutter SDK + this
+      # exact pubspec.yaml did not silently mutate the committed lockfile
+      # — same commit + same Flutter SDK must produce the same resolved
+      # dependency graph every time. A drift here means pubspec.lock is
+      # out of date and must be regenerated and committed by a human, not
+      # auto-fixed by CI.
+      - name: Verify pubspec.lock is unchanged
+        run: git diff --exit-code -- pubspec.lock
+
+      # tool/api_contract/check_contract.py's checker unit suite is Python
+      # stdlib-only tooling (see tool/api_contract/README.md) — a
+      # separate, explicit Python runtime, not reused from the Flutter
+      # toolchain, and the same Python major/minor as the Backend (3.12).
+      - name: Set up Python 3.12
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Run API contract checker unit tests
+        run: python -m unittest discover -s tool/api_contract/tests -v
+
+      # Zero-red is required, not a hard-coded pass count — counts grow
+      # over time as tests are added; `flutter test`'s own non-zero exit
+      # on any failure is the actual gate.
+      - name: Run Flutter tests
+        run: flutter test
+
+      - name: Run Flutter analyzer
+        run: flutter analyze
+
+  backend-contract-compatibility:
+    name: Backend Contract Compatibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out savvy-mobile (commit under test)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # A Mobile change is checked against Backend's CURRENT `main`, never
+      # an arbitrary paired feature branch — a Mobile PR must not start
+      # expecting a Backend contract that doesn't exist yet on main (see
+      # tool/api_contract/README.md). This mirrors, in reverse, the
+      # mobile-contract-compatibility job already on savvy-backendV2's own
+      # CI (.github/workflows/backend-ci.yml).
+      #
+      # savvy-backendV2 is a private repository, so the default
+      # GITHUB_TOKEN (scoped only to savvy-mobile) cannot read it. This
+      # step requires a repo secret named SAVVY_CROSS_REPO_READ_TOKEN to
+      # already exist on savvy-mobile — its value is never inspected or
+      # echoed here. Until that secret exists, this checkout step (and
+      # therefore this job) cannot succeed.
+      - name: Check out savvy-backendV2 main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: julianhalama8507-boop/savvy-backendV2
+          ref: main
+          token: ${{ secrets.SAVVY_CROSS_REPO_READ_TOKEN }}
+          path: _contract/backend
+
+      # The checker is Python stdlib-only tooling and only needs the
+      # committed openapi/savvy.openapi.json from the Backend checkout —
+      # no Backend application dependencies (FastAPI/SQLAlchemy/etc.) are
+      # installed in this job, deliberately, to keep it fast.
+      - name: Set up Python 3.12
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      # Run from the Mobile checkout root so --manifest/--lib (both
+      # resolved relative to the checker script's own location — see
+      # check_contract.py's `_TOOL_DIR`/`_MOBILE_ROOT`) correctly pick up
+      # THIS Mobile commit's manifest and lib/**, while --openapi points
+      # at Backend main's committed contract. Fails the job if this
+      # Mobile commit depends on a Backend contract current main does not
+      # actually provide.
+      - name: Check Mobile → Backend API compatibility
+        run: python tool/api_contract/check_contract.py --openapi _contract/backend/openapi/savvy.openapi.json

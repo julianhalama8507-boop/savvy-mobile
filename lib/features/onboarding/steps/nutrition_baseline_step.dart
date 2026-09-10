@@ -45,7 +45,7 @@ class NutritionBaselineStep extends ConsumerWidget {
 
     return OnboardingStepScaffold(
       title: 'Dein Ernährungsziel',
-      subtitle: 'Savvy berechnet dein Kalorien- und Makroziel für dich.',
+      subtitle: 'POLAWARE berechnet dein Kalorien- und Makroziel für dich.',
       children: [
         Text('Was ist dein Ziel?', style: theme.textTheme.titleMedium),
         const SizedBox(height: 12),

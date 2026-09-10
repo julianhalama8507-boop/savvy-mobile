@@ -273,7 +273,7 @@ void main() {
 
     expect(find.text('Mindestbestand entfernen?'), findsOneWidget);
     expect(
-      find.text('Savvy berücksichtigt für Nudeln danach keinen Mindestbestand mehr.'),
+      find.text('POLAWARE berücksichtigt für Nudeln danach keinen Mindestbestand mehr.'),
       findsOneWidget,
     );
 

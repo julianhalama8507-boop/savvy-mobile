@@ -67,11 +67,11 @@
           "amount": {"type": "number", "nullable": false},
           "unit": {"type": "string", "nullable": false},
           "price_per_unit": {"type": "number", "nullable": false},
-          "source": {"type": "string", "nullable": false},
-          "storage_location": {"type": "string", "nullable": false},
-          "is_meal_prep": {"type": "boolean", "nullable": false}
+          "source": {"type": "string", "nullable": false}
         },
         "conditionally_sent": {
+          "storage_location": {"type": "string", "nullable": false},
+          "is_meal_prep": {"type": "boolean", "nullable": false},
           "owner_id": {"type": "integer", "nullable": true},
           "household_owned": {"type": "boolean", "nullable": false},
           "visibility_tag": {"type": "string", "nullable": false}
@@ -1212,22 +1212,5 @@
       "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
     }
   ],
-  "inactive_callsite_allowlist": [
-    {
-      "source_file": "lib/features/ai/data/ai_repository.dart",
-      "method": "chat",
-      "http_method": "POST",
-      "path": "/ai/{workspace_id}/chat",
-      "reason": "Generic AI chat was retired from the current backend architecture (SPEC-021A replaced it with structured Kitchen Audit extraction at POST /ai/{workspace_id}/kitchen-audit/extract). savvy/domain/ai/router.py never mounts a /chat route, and test_chat_route_is_not_mounted locks this in as a backend regression guard.",
-      "evidence": "grep -ri 'features/ai|AiController|AiRepository|AiChatReply|aiController' across lib/** shows every reference confined to features/ai/'s own 3 files (ai_repository.dart, ai_controller.dart, ai_models.dart) plus one unrelated doc-comment mention in kitchen/models/inventory_models.dart explaining why the KitchenAudit response shape is NOT this old shape. lib/app/root_shell.dart's `_destinations`/`pages` list is the app's complete, exhaustive navigation surface (Today, Calories, Kitchen, Shopping, Finance) and does not reference features/ai/ at all — reconfirmed unchanged after the P1-D Finance correction, since no file in features/ai/ or app/ navigation was touched."
-    },
-    {
-      "source_file": "lib/features/ai/data/ai_repository.dart",
-      "method": "fetchStatus",
-      "http_method": "GET",
-      "path": "/ai/{workspace_id}/status",
-      "reason": "Same dead module as `chat` above. This route DOES exist on the current backend (GET /ai/{workspace_id}/status), but aiStatusProvider (ai_controller.dart) that calls this method is never watched by any widget outside features/ai/ itself, so it is unreachable in the current production app regardless.",
-      "evidence": "Same navigation-graph trace as the `chat` entry above — aiStatusProvider has no reader outside features/ai/state/ai_controller.dart's own module."
-    }
-  ]
+  "inactive_callsite_allowlist": []
 }
