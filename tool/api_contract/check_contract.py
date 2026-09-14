@@ -473,6 +473,14 @@ _SUPPORTED_METHODS = {
     "getObject": "GET",
     "getList": "GET",
     "postObject": "POST",
+    # SPEC-024: the receipt-photo upload's multipart/form-data POST — same
+    # path-literal call shape as postObject, just a different ApiClient
+    # method name (see api_client.dart::postMultipartFile). The request
+    # body itself is out of scope for this checker's application/json-only
+    # request validation (see check_operation's requestBody section, which
+    # no-ops when no application/json content is documented) — only the
+    # path/response are checked, exactly as for every other method here.
+    "postMultipartFile": "POST",
     "patchObject": "PATCH",
     "putObject": "PUT",
     "delete": "DELETE",

@@ -11,14 +11,13 @@ import '../../core/widgets/async_view.dart';
 import '../../core/widgets/world_hero.dart';
 import '../household/models/household_models.dart';
 import '../household/state/household_controller.dart';
+import '../purchases/widgets/purchase_capture_screen.dart';
 import '../quick_add/quick_add_sheet.dart';
 import '../recipes/recipes_screen.dart';
 import 'models/shopping_models.dart';
 import 'reserve_profiles_screen.dart';
 import 'shopping_messages.dart';
 import 'state/shopping_controller.dart';
-import 'widgets/barcode_purchase_sheet.dart';
-import 'widgets/scan_placeholder_sheet.dart';
 import 'widgets/shopping_grid_card.dart';
 import 'widgets/shopping_item_edit_sheet.dart';
 
@@ -50,21 +49,27 @@ class ShoppingScreen extends ConsumerWidget {
             ),
           ),
           // SPEC-017C: the AppBar was already at its practical icon limit
-          // with Rezepte + Barcode + Kassenbon — Barcode/Kassenbon/
-          // Mindestbestände now share one overflow menu instead of adding
-          // a 4th independent icon. Recipes stays the one primary,
-          // always-visible action.
-          // SPEC-018A: "Barcode scannen" now opens the real scan -> confirm
-          // -> purchase flow. "Kassenbon scannen" (receipt OCR) is
-          // explicitly out of scope and stays the SPEC-003 placeholder.
+          // with Rezepte + Barcode + Kassenbon — capture/Mindestbestände
+          // share one overflow menu instead of adding a 4th independent
+          // icon. Recipes stays the one primary, always-visible action.
+          // SPEC-024: the previous separate "Barcode scannen" (SPEC-018A,
+          // -> the legacy `/shopping/{ws}/barcode-purchase` endpoint) and
+          // "Kassenbon scannen" (SPEC-003 static placeholder) menu items
+          // are replaced by ONE "Einkauf erfassen" entry point — the
+          // unified Capture Purchase flow, whose barcode input method now
+          // goes through the canonical `/purchases/{workspace_id}` command
+          // instead of the legacy endpoint. See
+          // `widgets/barcode_purchase_sheet.dart`'s module docstring for
+          // why that legacy sheet/endpoint is deliberately left in place,
+          // unreferenced, rather than deleted.
           PopupMenuButton<String>(
             tooltip: 'Weitere Aktionen',
             onSelected: (value) {
               switch (value) {
-                case 'barcode':
-                  showBarcodePurchaseSheet(context);
-                case 'receipt':
-                  showScanPlaceholderSheet(context, ScanMode.receiptOcr);
+                case 'capture':
+                  Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const PurchaseCaptureScreen()),
+                  );
                 case 'reserve':
                   Navigator.of(context).push(
                     MaterialPageRoute(builder: (_) => const ReserveProfilesScreen()),
@@ -72,8 +77,7 @@ class ShoppingScreen extends ConsumerWidget {
               }
             },
             itemBuilder: (context) => const [
-              PopupMenuItem(value: 'barcode', child: Text('Barcode scannen')),
-              PopupMenuItem(value: 'receipt', child: Text('Kassenbon scannen')),
+              PopupMenuItem(value: 'capture', child: Text('Einkauf erfassen')),
               PopupMenuItem(value: 'reserve', child: Text('Mindestbestände')),
             ],
           ),

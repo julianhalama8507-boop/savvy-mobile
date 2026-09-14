@@ -3,6 +3,13 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 
 /// Which SPEC-003 scan flow the placeholder sheet represents.
+///
+/// SPEC-024: this static placeholder is no longer wired to any UI entry
+/// point — real receipt-photo capture now lives in
+/// `purchases/widgets/purchase_capture_screen.dart` (and real barcode
+/// capture also moved there, onto the canonical Purchase command; see
+/// `barcode_purchase_sheet.dart`'s own docstring). Left in place
+/// unreferenced rather than deleted; a later cleanup SPEC can remove it.
 enum ScanMode {
   barcode(
     icon: Icons.qr_code_scanner_rounded,
