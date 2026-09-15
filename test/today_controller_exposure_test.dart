@@ -71,12 +71,20 @@ class _FakeTodayRepository implements TodayRepository {
   bool failNextShown = false;
 
   @override
-  Future<TodayResponse> fetchToday(String workspaceId) async =>
+  Future<TodayResponse> fetchToday(String workspaceId, {Set<TodayContext> context = const {}}) async =>
       TodayResponse.fromJson(_todayJson());
 
   @override
   Future<MagicTapResult> markMealDone(String workspaceId, String planId) =>
       throw UnimplementedError();
+
+  final List<String> replacedExposureIds = [];
+
+  @override
+  Future<TodayActionEventResult> replaced(String workspaceId, String exposureId) async {
+    replacedExposureIds.add(exposureId);
+    return const TodayActionEventResult(id: 1, eventType: 'replaced', exposureId: 'x');
+  }
 
   @override
   Future<TodayActionEventResult> recordShown(

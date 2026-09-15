@@ -50,9 +50,16 @@ class NextBestActionCard extends ConsumerStatefulWidget {
     super.key,
     required this.action,
     required this.dayState,
+    this.alternatives = const [],
   });
 
   final NextBestAction? action;
+
+  /// SPEC-025B: at most two runner-ups from the SAME backend ranking pass
+  /// as [action] — drives the subtle "Andere Idee" affordance below. Never
+  /// rendered as its own list/carousel; only ever consumed one at a time,
+  /// in the SERVER-decided order, via [TodayController.replacePrimaryWithAlternative].
+  final List<NextBestAction> alternatives;
 
   /// `null` action is NOT the same fact as `dayState == 'DAY_COMPLETE'` —
   /// kept as a separate input so the empty state can tell them apart
@@ -72,6 +79,9 @@ class _NextBestActionCardState extends ConsumerState<NextBestActionCard> {
   /// net; this boolean only prevents an avoidable duplicate request.
   bool _isAccepting = false;
   bool _explainExpanded = false;
+  /// SPEC-025B: local, UX-only single-flight guard for "Andere Idee" —
+  /// same role as [_isAccepting], never a correctness authority.
+  bool _isReplacing = false;
 
   @override
   void initState() {
@@ -118,6 +128,20 @@ class _NextBestActionCardState extends ConsumerState<NextBestActionCard> {
       return _EmptyStateCard(dayComplete: widget.dayState == 'DAY_COMPLETE');
     }
 
+    // SPEC-025B: a plain crossfade when the replacement swaps the visible
+    // primary — keyed by `recommendationFingerprint` (the same identity
+    // `didUpdateWidget` above already resets `_explainExpanded` on), never
+    // pretending the swap itself is an accept/completion.
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 220),
+      child: KeyedSubtree(
+        key: ValueKey(current.recommendationFingerprint),
+        child: _buildCard(context, current),
+      ),
+    );
+  }
+
+  Widget _buildCard(BuildContext context, NextBestAction current) {
     final world = SavvyWorld.forTab(_tabFor(current.action.destination));
     final theme = Theme.of(context);
     final explanations = _explanationsFor(current);
@@ -195,51 +219,102 @@ class _NextBestActionCardState extends ConsumerState<NextBestActionCard> {
                         ?.copyWith(color: AppColors.textMuted),
                   ),
                 ],
-                if (explanations.isNotEmpty) ...[
+                if (explanations.isNotEmpty || widget.alternatives.isNotEmpty) ...[
                   const SizedBox(height: 4),
-                  InkWell(
-                    onTap: () =>
-                        setState(() => _explainExpanded = !_explainExpanded),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'Warum diese Empfehlung?',
-                            style: theme.textTheme.labelSmall
-                                ?.copyWith(color: world.accent),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (explanations.isNotEmpty)
+                        InkWell(
+                          onTap: () => setState(
+                              () => _explainExpanded = !_explainExpanded),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Warum diese Empfehlung?',
+                                  style: theme.textTheme.labelSmall
+                                      ?.copyWith(color: world.accent),
+                                ),
+                                Icon(
+                                  _explainExpanded
+                                      ? Icons.expand_less_rounded
+                                      : Icons.expand_more_rounded,
+                                  size: 16,
+                                  color: world.accent,
+                                ),
+                              ],
+                            ),
                           ),
-                          Icon(
-                            _explainExpanded
-                                ? Icons.expand_less_rounded
-                                : Icons.expand_more_rounded,
-                            size: 16,
-                            color: world.accent,
+                        ),
+                      // SPEC-025B: "Andere Idee" — only when the backend
+                      // actually returned a runner-up alongside this
+                      // primary; consumes the FIRST alternative in the
+                      // server-decided order, never a client reordering.
+                      if (widget.alternatives.isNotEmpty) ...[
+                        if (explanations.isNotEmpty) const SizedBox(width: 14),
+                        InkWell(
+                          onTap: _isReplacing ? null : () => _replace(current),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Text(
+                              'Andere Idee',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: AppColors.textMuted,
+                                decoration: TextDecoration.underline,
+                              ),
+                            ),
                           ),
-                        ],
-                      ),
-                    ),
+                        ),
+                      ],
+                    ],
                   ),
                   if (_explainExpanded)
                     Padding(
                       padding: const EdgeInsets.only(top: 4, bottom: 4),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
-                        children: explanations
-                            .map(
-                              (fact) => Padding(
-                                padding: const EdgeInsets.only(bottom: 2),
-                                child: Text(
-                                  '• $fact',
-                                  style: theme.textTheme.bodySmall
-                                      ?.copyWith(color: AppColors.textMuted),
+                        children: [
+                          ...explanations.map(
+                            (fact) => Padding(
+                              padding: const EdgeInsets.only(bottom: 2),
+                              child: Text(
+                                '• $fact',
+                                style: theme.textTheme.bodySmall
+                                    ?.copyWith(color: AppColors.textMuted),
+                              ),
+                            ),
+                          ),
+                          // SPEC-025C: PERSONAL explanation — visually
+                          // distinct (italic, muted) from the SITUATION
+                          // facts above, and only ever rendered from the
+                          // backend's own structured, evidence-backed
+                          // `personal_fit_reasons` — never derived here.
+                          ..._personalFitLinesFor(current).map(
+                            (line) => Padding(
+                              padding: const EdgeInsets.only(bottom: 2),
+                              child: Text(
+                                '• $line',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: AppColors.textMuted,
+                                  fontStyle: FontStyle.italic,
                                 ),
                               ),
-                            )
-                            .toList(growable: false),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
+                ],
+                if (_previewLineFor(current) != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    _previewLineFor(current)!,
+                    style: theme.textTheme.bodySmall
+                        ?.copyWith(color: AppColors.textMuted),
+                  ),
                 ],
                 const SizedBox(height: 10),
                 Align(
@@ -455,6 +530,64 @@ class _NextBestActionCardState extends ConsumerState<NextBestActionCard> {
           e is ApiException ? e.message : 'Erinnerung fehlgeschlagen.';
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
     }
+  }
+
+  /// SPEC-025B: "Andere Idee" — records `replaced` for [current]'s
+  /// exposure and swaps to the FIRST backend-ranked alternative. The UI
+  /// must never imply this was an accept/completion (see
+  /// `TodayController.replacePrimaryWithAlternative`'s docstring) — no
+  /// success snackbar, no haptic celebration, just the plain crossfade
+  /// already wired via [AnimatedSwitcher] above.
+  Future<void> _replace(NextBestAction current) async {
+    if (_isReplacing || widget.alternatives.isEmpty) return;
+    final alternative = widget.alternatives.first;
+    setState(() => _isReplacing = true);
+    HapticFeedback.selectionClick();
+    try {
+      await ref
+          .read(todayControllerProvider.notifier)
+          .replacePrimaryWithAlternative(current, alternative);
+    } catch (e) {
+      if (!mounted) return;
+      final message =
+          e is ApiException ? e.message : 'Andere Idee nicht verfügbar.';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    } finally {
+      if (mounted) setState(() => _isReplacing = false);
+    }
+  }
+
+  /// SPEC-025C: closed-vocabulary PERSONAL lines — one fixed, translated
+  /// label per backend reason code. An unrecognized code (a future
+  /// backend addition this build doesn't know yet) is simply omitted,
+  /// same forward-compatibility rule as [_explanationsFor].
+  static List<String> _personalFitLinesFor(NextBestAction action) {
+    return action.personalFitReasons
+        .map((reason) => switch (reason.code) {
+              'recent_positive_feedback' => 'Dir hat das zuletzt gefallen.',
+              'recent_negative_feedback' => 'Das hat dir zuletzt nicht gefallen.',
+              'recently_completed_same_target' => 'Das hast du zuletzt erledigt.',
+              'recently_accepted_same_target' => 'Das hast du zuletzt gewählt.',
+              'repeated_dont_want_this' => 'Das wolltest du zuletzt öfter nicht.',
+              _ => null,
+            })
+        .whereType<String>()
+        .toList(growable: false);
+  }
+
+  /// SPEC-025C: truthful consequence preview — ONLY ever built from a
+  /// non-null backend value; a `null` `previewKcal`/`previewProteinG`
+  /// (no canonical nutrition data exists for this candidate) renders
+  /// nothing at all, never a fabricated "0 kcal".
+  static String? _previewLineFor(NextBestAction action) {
+    final kcal = action.reasonFacts.previewKcal;
+    final protein = action.reasonFacts.previewProteinG;
+    if (kcal == null && protein == null) return null;
+    final parts = <String>[
+      if (kcal != null) '${kcal.toStringAsFixed(0)} kcal',
+      if (protein != null) '${protein.toStringAsFixed(0)} g Protein',
+    ];
+    return parts.join(' · ');
   }
 
   void _open(BuildContext context, NextBestAction current) {

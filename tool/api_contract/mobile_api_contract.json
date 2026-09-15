@@ -866,7 +866,12 @@
       "path_params": [
         "workspace_id"
       ],
-      "query_params": {},
+      "query_params": {
+        "context": {
+          "required": false,
+          "type": "array"
+        }
+      },
       "headers": {},
       "request": null,
       "response": {
@@ -2780,6 +2785,46 @@
             "nullable": false
           },
           "snooze_window": {
+            "type": "string",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 201,
+        "shape": "object",
+        "tolerant": true,
+        "required": {
+          "id": {
+            "type": "integer",
+            "nullable": false
+          },
+          "event_type": {
+            "type": "string",
+            "nullable": false
+          },
+          "exposure_id": {
+            "type": "string",
+            "nullable": false
+          }
+        }
+      }
+    },
+    {
+      "id": "today_action_replaced",
+      "source_file": "lib/features/today/data/today_repository.dart",
+      "source_method": "replaced",
+      "method": "POST",
+      "path": "/today/{workspace_id}/next-best-action/replaced",
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "exposure_id": {
             "type": "string",
             "nullable": false
           }

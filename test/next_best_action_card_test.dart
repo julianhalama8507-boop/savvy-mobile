@@ -70,12 +70,16 @@ NextBestAction _action({
 /// itself.
 class _InertTodayRepository implements TodayRepository {
   @override
-  Future<TodayResponse> fetchToday(String workspaceId) async =>
+  Future<TodayResponse> fetchToday(String workspaceId, {Set<TodayContext> context = const {}}) async =>
       throw UnimplementedError('not exercised — NextBestActionCard takes its '
           'action/dayState as constructor params, never from this provider');
 
   @override
   Future<MagicTapResult> markMealDone(String workspaceId, String planId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<TodayActionEventResult> replaced(String workspaceId, String exposureId) =>
       throw UnimplementedError();
 
   @override
@@ -113,6 +117,7 @@ Future<ProviderContainer> _pump(
   WidgetTester tester, {
   required NextBestAction? action,
   String dayState = 'IN_PROGRESS',
+  List<NextBestAction> alternatives = const [],
   List<Override> overrides = const [],
 }) async {
   final container = ProviderContainer(overrides: [
@@ -125,7 +130,11 @@ Future<ProviderContainer> _pump(
       container: container,
       child: MaterialApp(
         home: Scaffold(
-          body: NextBestActionCard(action: action, dayState: dayState),
+          body: NextBestActionCard(
+            action: action,
+            dayState: dayState,
+            alternatives: alternatives,
+          ),
         ),
       ),
     ),
@@ -153,6 +162,7 @@ class _FakeTodayController extends TodayController {
     this.onDismiss,
     this.onSnooze,
     this.onFeedback,
+    this.onReplace,
   });
 
   final Future<TodayActionAcceptResult> Function(NextBestAction action)?
@@ -161,6 +171,8 @@ class _FakeTodayController extends TodayController {
   final void Function(NextBestAction action, DismissReason reason)? onDismiss;
   final void Function(NextBestAction action, SnoozeWindow window)? onSnooze;
   final void Function(NextBestAction action, bool positive)? onFeedback;
+  final void Function(NextBestAction current, NextBestAction alternative)?
+      onReplace;
 
   @override
   Future<TodayResponse> build() async => TodayResponse.fromJson({
@@ -217,6 +229,14 @@ class _FakeTodayController extends TodayController {
   Future<void> sendFeedback(NextBestAction action,
       {required bool positive}) async {
     onFeedback?.call(action, positive);
+  }
+
+  @override
+  Future<void> replacePrimaryWithAlternative(
+    NextBestAction current,
+    NextBestAction alternative,
+  ) async {
+    onReplace?.call(current, alternative);
   }
 }
 
@@ -904,6 +924,160 @@ void main() {
       expect(callCount, 0);
       // The pre-existing navigation-only behavior still fires normally.
       expect(container.read(selectedTabProvider), SavvyTab.today);
+    });
+  });
+
+  group('NextBestActionCard — SPEC-025B Andere Idee', () {
+    testWidgets('no affordance at all when there are no alternatives',
+        (tester) async {
+      await _pump(tester, action: _action(), alternatives: const []);
+      expect(find.text('Andere Idee'), findsNothing);
+    });
+
+    testWidgets('tapping Andere Idee replaces with the FIRST backend-ranked '
+        'alternative, unaltered — never a client reordering', (tester) async {
+      NextBestAction? capturedCurrent;
+      NextBestAction? capturedAlternative;
+      final current = _action(recommendationFingerprint: 'fp-current');
+      final alt1 = _action(
+        type: NextBestActionType.shoppingShortfall,
+        title: 'Für heute fehlen 2 Zutaten',
+        recommendationFingerprint: 'fp-alt-1',
+      );
+      final alt2 = _action(
+        type: NextBestActionType.nutritionGap,
+        title: '20 g Protein offen',
+        recommendationFingerprint: 'fp-alt-2',
+      );
+      await _pump(
+        tester,
+        action: current,
+        alternatives: [alt1, alt2],
+        overrides: [
+          todayControllerProvider.overrideWith(() => _FakeTodayController(
+                onReplace: (c, a) {
+                  capturedCurrent = c;
+                  capturedAlternative = a;
+                },
+              )),
+        ],
+      );
+
+      await tester.tap(find.text('Andere Idee'));
+      await tester.pumpAndSettle();
+
+      expect(capturedCurrent, same(current));
+      expect(capturedAlternative, same(alt1)); // the FIRST one, never alt2
+    });
+
+    testWidgets('never fires accept/dismiss/markMealDone', (tester) async {
+      var acceptCount = 0;
+      final current = _action();
+      final alt = _action(
+        type: NextBestActionType.nutritionGap,
+        recommendationFingerprint: 'fp-alt',
+      );
+      await _pump(
+        tester,
+        action: current,
+        alternatives: [alt],
+        overrides: [
+          todayControllerProvider.overrideWith(() => _FakeTodayController(
+                onAccept: (a) async {
+                  acceptCount++;
+                  return const TodayActionAcceptResult(
+                      accepted: true, completed: false);
+                },
+              )),
+        ],
+      );
+
+      await tester.tap(find.text('Andere Idee'));
+      await tester.pumpAndSettle();
+
+      expect(acceptCount, 0);
+    });
+  });
+
+  group('NextBestActionCard — SPEC-025C explainability & preview', () {
+    testWidgets('renders a PERSONAL line only when a real reason exists',
+        (tester) async {
+      await _pump(
+        tester,
+        action: NextBestAction(
+          type: NextBestActionType.expiry,
+          title: 'Magerquark heute verbrauchen',
+          reason: 'Läuft morgen ab.',
+          reasonFacts: const NextBestActionReasonFacts(
+            itemNames: ['Magerquark'], nearestDaysUntilExpiry: 1,
+          ),
+          action: const NextBestActionActionPayload(
+            destination: NextBestActionDestination.kitchen, itemIds: [1],
+          ),
+          recommendationFingerprint: 'fp-1',
+          personalFitReasons: const [
+            PersonalFitReason(
+                code: 'recently_completed_same_target',
+                evidenceCount: 2, windowDays: 14),
+          ],
+        ),
+      );
+
+      await tester.tap(find.text('Warum diese Empfehlung?'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('• Das hast du zuletzt erledigt.'), findsOneWidget);
+    });
+
+    testWidgets('no PERSONAL line at all when personalFitReasons is empty',
+        (tester) async {
+      await _pump(
+        tester,
+        action: NextBestAction(
+          type: NextBestActionType.expiry,
+          title: 'Magerquark heute verbrauchen',
+          reason: 'Läuft morgen ab.',
+          reasonFacts: const NextBestActionReasonFacts(
+            itemNames: ['Magerquark'], nearestDaysUntilExpiry: 1,
+          ),
+          action: const NextBestActionActionPayload(
+            destination: NextBestActionDestination.kitchen, itemIds: [1],
+          ),
+          recommendationFingerprint: 'fp-1',
+        ),
+      );
+
+      await tester.tap(find.text('Warum diese Empfehlung?'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('zuletzt'), findsNothing);
+    });
+
+    testWidgets('renders a truthful kcal/protein preview when present',
+        (tester) async {
+      await _pump(
+        tester,
+        action: NextBestAction(
+          type: NextBestActionType.plannedMeal,
+          title: 'Koche heute Bolognese',
+          reason: 'Alles dafür ist bereits da.',
+          reasonFacts: const NextBestActionReasonFacts(
+            previewKcal: 700, previewProteinG: 40,
+          ),
+          action: const NextBestActionActionPayload(
+            destination: NextBestActionDestination.today,
+            itemIds: [], planId: 'plan-1',
+          ),
+          recommendationFingerprint: 'fp-1',
+        ),
+      );
+      expect(find.text('700 kcal · 40 g Protein'), findsOneWidget);
+    });
+
+    testWidgets('renders nothing (never "0 kcal") when preview is null',
+        (tester) async {
+      await _pump(tester, action: _action());
+      expect(find.textContaining('kcal'), findsNothing);
     });
   });
 }

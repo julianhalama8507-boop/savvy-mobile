@@ -53,11 +53,19 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
               children: [
                 _CenteredHeader(date: data.date),
                 const SizedBox(height: Spacing.lg),
+                // SPEC-025B: ephemeral context row — explicit, in-memory
+                // only (see `TodayController._activeContext`), never a
+                // saved preference. Shown unconditionally so the
+                // affordance is discoverable even before any candidate is
+                // affected by it.
+                const _ContextChipRow(),
+                const SizedBox(height: Spacing.sm),
                 // Dashboard Hero — SPEC-016A's Next Best Action.
                 AppearFadeSlide(
                   child: NextBestActionCard(
                     action: data.nextBestAction,
                     dayState: data.dayState,
+                    alternatives: data.alternatives,
                   ),
                 ),
                 const SizedBox(height: Spacing.md),
@@ -117,6 +125,89 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
   // against `data.plan`'s actual `MealPlanItem` ids (instead of the dead
   // recommendation slot) is a separate, valuable follow-up outside
   // SPEC-016A's scope.
+}
+
+/// SPEC-025B: the ephemeral context toggle row — "Kein Kochen" /
+/// "Unterwegs", reusing the app's standard pill pattern (see
+/// `quick_add/quick_add_sheet.dart::_CategoryPill`). Both flags may
+/// coexist; there is no precedence between them (see
+/// `TodayController.toggleContext`). Deliberately NOT persisted anywhere
+/// on this client — a fresh `ConsumerState`/provider instance (leaving and
+/// reopening Today) always starts with both off.
+class _ContextChipRow extends ConsumerWidget {
+  const _ContextChipRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Rebuild trigger only — `activeContext` itself lives on the notifier
+    // instance (never persisted, see its own docstring), and the notifier
+    // reassigns `state` at the end of `toggleContext`, so watching the
+    // provider's state is what makes the pill highlight update once the
+    // refresh completes.
+    ref.watch(todayControllerProvider);
+    final active = ref.read(todayControllerProvider.notifier).activeContext;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: TodayContext.values
+          .map(
+            (ctx) => _ContextPill(
+              label: ctx.label,
+              selected: active.contains(ctx),
+              onTap: () => ref
+                  .read(todayControllerProvider.notifier)
+                  .toggleContext(ctx),
+            ),
+          )
+          .toList(growable: false),
+    );
+  }
+}
+
+class _ContextPill extends StatelessWidget {
+  const _ContextPill({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+          decoration: BoxDecoration(
+            color: selected
+                ? AppColors.primaryAccent.withValues(alpha: 0.18)
+                : AppColors.surfaceElevated,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: selected ? AppColors.primaryAccent : AppColors.border,
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: selected ? AppColors.primaryAccent : AppColors.textPrimary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// SPEC-003.1 harmonized header: app name, weekday and date perfectly
