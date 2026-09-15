@@ -242,6 +242,19 @@ NextBestActionType? _parseNextBestActionType(String? raw) => switch (raw) {
       _ => null,
     };
 
+/// SPEC-025A: the exact wire value the backend's `NextBestActionType` enum
+/// expects back on every lifecycle write (`shown`/`dismiss`/`snooze`/
+/// `feedback`/`accept`) — the inverse of [_parseNextBestActionType].
+extension NextBestActionTypeWire on NextBestActionType {
+  String get wireValue => switch (this) {
+        NextBestActionType.expiry => 'expiry',
+        NextBestActionType.shoppingShortfall => 'shopping_shortfall',
+        NextBestActionType.nutritionGap => 'nutrition_gap',
+        NextBestActionType.plannedMeal => 'planned_meal',
+        NextBestActionType.recipeSuggestion => 'recipe_suggestion',
+      };
+}
+
 /// Domain-semantic navigation target — mirrors `NextBestActionDestination`.
 /// Never a UI route string; see `NextBestActionCard` for how this maps onto
 /// `selectedTabProvider`. SPEC-016B: `today` routes back to Today's own
@@ -304,6 +317,23 @@ class NextBestActionReasonFacts {
             ?.map((e) => e as String)
             .toList(),
       );
+
+  /// SPEC-025A: echoed back, unmodified, as the optional audit snapshot on
+  /// `POST .../next-best-action/shown` — the server never trusts this as
+  /// authoritative (see `today/actions_service.py`); it is purely
+  /// descriptive. Only the fields this candidate's [NextBestActionType]
+  /// actually populated are non-null — nothing here is ever fabricated
+  /// client-side.
+  Map<String, dynamic> toJson() => {
+        if (count != null) 'count': count,
+        if (itemNames != null) 'item_names': itemNames,
+        if (nearestDaysUntilExpiry != null)
+          'nearest_days_until_expiry': nearestDaysUntilExpiry,
+        if (recipeNames != null) 'recipe_names': recipeNames,
+        if (remainingProteinG != null) 'remaining_protein_g': remainingProteinG,
+        if (recipeName != null) 'recipe_name': recipeName,
+        if (expiringItemNames != null) 'expiring_item_names': expiringItemNames,
+      };
 }
 
 /// Mirrors `NextBestActionActionOut` — the typed navigation payload.
@@ -343,7 +373,30 @@ class NextBestActionActionPayload {
         planId: json['plan_id'] as String?,
         recipeId: json['recipe_id'] as String?,
       );
+
+  /// SPEC-025A: echoed back verbatim on `POST .../next-best-action/accept`
+  /// so the backend can re-derive this exact candidate's target identity
+  /// and verify it against the submitted `recommendation_fingerprint`
+  /// before invoking any canonical domain command — see
+  /// `today/actions_service.py::verify_accept_target`. Never edited
+  /// client-side between receiving it from `GET /today` and sending it
+  /// back here.
+  Map<String, dynamic> toJson() => {
+        'destination': _destinationWireValue(destination),
+        'item_ids': itemIds,
+        'plan_id': planId,
+        'recipe_id': recipeId,
+      };
 }
+
+String _destinationWireValue(NextBestActionDestination destination) =>
+    switch (destination) {
+      NextBestActionDestination.kitchen => 'kitchen',
+      NextBestActionDestination.shopping => 'shopping',
+      NextBestActionDestination.nutrition => 'nutrition',
+      NextBestActionDestination.today => 'today',
+      NextBestActionDestination.recipes => 'recipes',
+    };
 
 /// Mirrors `NextBestActionOut` — SPEC-016A's canonical, cross-domain
 /// Decision Layer contract: exactly one deterministic, explainable top
@@ -357,6 +410,7 @@ class NextBestAction {
     required this.reason,
     required this.reasonFacts,
     required this.action,
+    required this.recommendationFingerprint,
   });
 
   final NextBestActionType type;
@@ -364,6 +418,16 @@ class NextBestAction {
   final String reason;
   final NextBestActionReasonFacts reasonFacts;
   final NextBestActionActionPayload action;
+
+  /// SPEC-025A (corrected): stable, deterministic identity for WHAT this
+  /// recommendation is (see `today/identity.py`) — never random, never
+  /// derived from [title]/[reason]. This is NOT an exposure id: `GET
+  /// /today` never mints or returns one (it stays strictly read-only) —
+  /// an exposure is created only by `TodayController.recordShownOnce`,
+  /// which calls `POST .../next-best-action/shown` exactly when this card
+  /// is actually presented and receives a server-issued `exposure_id` in
+  /// return. See `TodayController`'s module docstring for the full model.
+  final String recommendationFingerprint;
 
   /// Returns `null` for a missing action AND for a `type` this client
   /// build doesn't recognize — SPEC-016A's forward/backward-compatibility
@@ -390,8 +454,105 @@ class NextBestAction {
           json['reason_facts'] as Map<String, dynamic>? ?? const {}),
       action: NextBestActionActionPayload.fromJson(
           json['action'] as Map<String, dynamic>? ?? const {}),
+      recommendationFingerprint:
+          json['recommendation_fingerprint'] as String? ?? '',
     );
   }
+}
+
+/// SPEC-025A: the closed dismiss-reason vocabulary — mirrors the backend's
+/// `TodayActionDismissReason` exactly. No free-text reason in V1.
+enum DismissReason {
+  tooMuchEffort,
+  dontWantThis,
+  notNow,
+  ingredientMissing,
+  alreadyDone,
+}
+
+extension DismissReasonWire on DismissReason {
+  String get wireValue => switch (this) {
+        DismissReason.tooMuchEffort => 'too_much_effort',
+        DismissReason.dontWantThis => 'dont_want_this',
+        DismissReason.notNow => 'not_now',
+        DismissReason.ingredientMissing => 'ingredient_missing',
+        DismissReason.alreadyDone => 'already_done',
+      };
+
+  /// Short, low-friction German label for the dismiss sheet.
+  String get label => switch (this) {
+        DismissReason.tooMuchEffort => 'Zu aufwendig',
+        DismissReason.dontWantThis => 'Keine Lust darauf',
+        DismissReason.notNow => 'Jetzt nicht',
+        DismissReason.ingredientMissing => 'Zutat fehlt',
+        DismissReason.alreadyDone => 'Schon erledigt',
+      };
+}
+
+/// SPEC-025A: the closed semantic snooze-window vocabulary — mirrors the
+/// backend's `TodayActionSnoozeWindow` exactly. Semantic windows, never a
+/// raw timestamp the user would have to pick.
+enum SnoozeWindow { laterToday, tomorrow, thisWeek }
+
+extension SnoozeWindowWire on SnoozeWindow {
+  String get wireValue => switch (this) {
+        SnoozeWindow.laterToday => 'later_today',
+        SnoozeWindow.tomorrow => 'tomorrow',
+        SnoozeWindow.thisWeek => 'this_week',
+      };
+
+  String get label => switch (this) {
+        SnoozeWindow.laterToday => 'Später heute',
+        SnoozeWindow.tomorrow => 'Morgen',
+        SnoozeWindow.thisWeek => 'Diese Woche',
+      };
+}
+
+/// Mirrors `TodayActionEventOut` — the ack response for
+/// shown/dismiss/snooze/feedback.
+class TodayActionEventResult {
+  const TodayActionEventResult({
+    required this.id,
+    required this.eventType,
+    required this.exposureId,
+  });
+
+  final int id;
+  final String eventType;
+  final String exposureId;
+
+  factory TodayActionEventResult.fromJson(Map<String, dynamic> json) =>
+      TodayActionEventResult(
+        id: _asInt(json['id']),
+        eventType: json['event_type'] as String? ?? '',
+        exposureId: json['exposure_id'] as String? ?? '',
+      );
+}
+
+/// Mirrors `TodayActionAcceptOut`. [completed]/[loggedKcal] are only ever
+/// true/non-null for `planned_meal`, where the backend actually invoked
+/// the canonical Meal Completion command and it actually succeeded — see
+/// `today/actions_service.py::accept_recommendation`. Every other type is
+/// navigation-only: [completed] stays false, never fabricated client-side.
+class TodayActionAcceptResult {
+  const TodayActionAcceptResult({
+    required this.accepted,
+    required this.completed,
+    this.loggedKcal,
+  });
+
+  final bool accepted;
+  final bool completed;
+  final double? loggedKcal;
+
+  factory TodayActionAcceptResult.fromJson(Map<String, dynamic> json) =>
+      TodayActionAcceptResult(
+        accepted: json['accepted'] as bool? ?? false,
+        completed: json['completed'] as bool? ?? false,
+        loggedKcal: json['logged_kcal'] == null
+            ? null
+            : _asDouble(json['logged_kcal']),
+      );
 }
 
 /// Mirrors `MacroSummary` — calories + macro targets for today.

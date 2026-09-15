@@ -8,11 +8,23 @@
       "source_method": "fetchInventory",
       "method": "GET",
       "path": "/inventory/{workspace_id}",
-      "path_params": ["workspace_id"],
-      "query_params": {"owner": {"required": false, "type": "string"}},
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {
+        "owner": {
+          "required": false,
+          "type": "string"
+        }
+      },
       "headers": {},
       "request": null,
-      "response": {"status": 200, "shape": "list", "tolerant": true, "required": {}}
+      "response": {
+        "status": 200,
+        "shape": "list",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "inventory_expiry_radar",
@@ -20,11 +32,23 @@
       "source_method": "fetchExpiryRadar",
       "method": "GET",
       "path": "/inventory/{workspace_id}/expiry-radar",
-      "path_params": ["workspace_id"],
-      "query_params": {"days_ahead": {"required": false, "type": "integer"}},
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {
+        "days_ahead": {
+          "required": false,
+          "type": "integer"
+        }
+      },
       "headers": {},
       "request": null,
-      "response": {"status": 200, "shape": "list", "tolerant": true, "required": {}}
+      "response": {
+        "status": 200,
+        "shape": "list",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "inventory_consume",
@@ -32,11 +56,27 @@
       "source_method": "consume",
       "method": "POST",
       "path": "/inventory/{workspace_id}/{item_id}/consume",
-      "path_params": ["workspace_id", "item_id"],
+      "path_params": [
+        "workspace_id",
+        "item_id"
+      ],
       "query_params": {},
       "headers": {},
-      "request": {"always_sent": {"amount": {"type": "number", "nullable": false}}, "conditionally_sent": {}},
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "request": {
+        "always_sent": {
+          "amount": {
+            "type": "number",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "inventory_discard",
@@ -44,11 +84,27 @@
       "source_method": "discard",
       "method": "POST",
       "path": "/inventory/{workspace_id}/{item_id}/discard",
-      "path_params": ["workspace_id", "item_id"],
+      "path_params": [
+        "workspace_id",
+        "item_id"
+      ],
       "query_params": {},
       "headers": {},
-      "request": {"always_sent": {"as_waste": {"type": "boolean", "nullable": false}}, "conditionally_sent": {}},
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "request": {
+        "always_sent": {
+          "as_waste": {
+            "type": "boolean",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "inventory_create",
@@ -56,28 +112,71 @@
       "source_method": "addItem",
       "method": "POST",
       "path": "/inventory/{workspace_id}",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": {
         "always_sent": {
-          "item_name": {"type": "string", "nullable": false},
-          "category": {"type": "string", "nullable": false},
-          "expiration_date": {"type": "string", "nullable": false},
-          "amount": {"type": "number", "nullable": false},
-          "unit": {"type": "string", "nullable": false},
-          "price_per_unit": {"type": "number", "nullable": false},
-          "source": {"type": "string", "nullable": false}
+          "item_name": {
+            "type": "string",
+            "nullable": false
+          },
+          "category": {
+            "type": "string",
+            "nullable": false
+          },
+          "expiration_date": {
+            "type": "string",
+            "nullable": false
+          },
+          "amount": {
+            "type": "number",
+            "nullable": false
+          },
+          "unit": {
+            "type": "string",
+            "nullable": false
+          },
+          "price_per_unit": {
+            "type": "number",
+            "nullable": false
+          },
+          "source": {
+            "type": "string",
+            "nullable": false
+          }
         },
         "conditionally_sent": {
-          "storage_location": {"type": "string", "nullable": false},
-          "is_meal_prep": {"type": "boolean", "nullable": false},
-          "owner_id": {"type": "integer", "nullable": true},
-          "household_owned": {"type": "boolean", "nullable": false},
-          "visibility_tag": {"type": "string", "nullable": false}
+          "storage_location": {
+            "type": "string",
+            "nullable": false
+          },
+          "is_meal_prep": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "owner_id": {
+            "type": "integer",
+            "nullable": true
+          },
+          "household_owned": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "visibility_tag": {
+            "type": "string",
+            "nullable": false
+          }
         }
       },
-      "response": {"status": 201, "shape": "object", "tolerant": true, "required": {}}
+      "response": {
+        "status": 201,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "inventory_update",
@@ -85,11 +184,26 @@
       "source_method": "updateItem",
       "method": "PATCH",
       "path": "/inventory/{workspace_id}/{item_id}",
-      "path_params": ["workspace_id", "item_id"],
+      "path_params": [
+        "workspace_id",
+        "item_id"
+      ],
       "query_params": {},
       "headers": {},
-      "request": {"always_sent": {}, "conditionally_sent": {"*": {"note": "arbitrary PATCH changes map — every key optional by construction"}}},
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "request": {
+        "always_sent": {},
+        "conditionally_sent": {
+          "*": {
+            "note": "arbitrary PATCH changes map — every key optional by construction"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "inventory_delete",
@@ -97,11 +211,18 @@
       "source_method": "deleteItem",
       "method": "DELETE",
       "path": "/inventory/{workspace_id}/{item_id}",
-      "path_params": ["workspace_id", "item_id"],
+      "path_params": [
+        "workspace_id",
+        "item_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": null,
-      "response": {"status": 204, "shape": "empty", "required": {}}
+      "response": {
+        "status": 204,
+        "shape": "empty",
+        "required": {}
+      }
     },
     {
       "id": "kitchen_audit_extract",
@@ -109,21 +230,50 @@
       "source_method": "runKitchenAudit",
       "method": "POST",
       "path": "/ai/{workspace_id}/kitchen-audit/extract",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
-      "request": {"always_sent": {"transcript": {"type": "string", "nullable": false}}, "conditionally_sent": {}},
+      "request": {
+        "always_sent": {
+          "transcript": {
+            "type": "string",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
       "response": {
-        "status": 200, "shape": "object", "tolerant": false,
+        "status": 200,
+        "shape": "object",
+        "tolerant": false,
         "required": {
-          "items": {"type": "array", "nullable": false},
-          "provider": {"type": "string", "nullable": false},
-          "degraded": {"type": "boolean", "nullable": false},
-          "request_id": {"type": "string", "nullable": false}
+          "items": {
+            "type": "array",
+            "nullable": false
+          },
+          "provider": {
+            "type": "string",
+            "nullable": false
+          },
+          "degraded": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "request_id": {
+            "type": "string",
+            "nullable": false
+          }
         },
         "item_required": {
           "path": "items[]",
-          "fields": {"item_name": {"type": "string", "nullable": false}}
+          "fields": {
+            "item_name": {
+              "type": "string",
+              "nullable": false
+            }
+          }
         }
       }
     },
@@ -133,28 +283,62 @@
       "source_method": "extractReceiptDraft",
       "method": "POST",
       "path": "/ai/{workspace_id}/receipt-draft/extract",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": null,
       "_request_note": "multipart/form-data (a single 'file' field) — outside this checker's application/json-only request-body validation; see check_contract.py's request-body section, which no-ops when no application/json content is documented.",
       "response": {
-        "status": 200, "shape": "object", "tolerant": false,
+        "status": 200,
+        "shape": "object",
+        "tolerant": false,
         "required": {
-          "lines": {"type": "array", "nullable": false},
-          "status": {"type": "string", "nullable": false},
-          "provider": {"type": "string", "nullable": false},
-          "degraded": {"type": "boolean", "nullable": false},
-          "error_code": {"type": "string", "nullable": true},
-          "model": {"type": "string", "nullable": true},
-          "request_id": {"type": "string", "nullable": false}
+          "lines": {
+            "type": "array",
+            "nullable": false
+          },
+          "status": {
+            "type": "string",
+            "nullable": false
+          },
+          "provider": {
+            "type": "string",
+            "nullable": false
+          },
+          "degraded": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "error_code": {
+            "type": "string",
+            "nullable": true
+          },
+          "model": {
+            "type": "string",
+            "nullable": true
+          },
+          "request_id": {
+            "type": "string",
+            "nullable": false
+          }
         },
         "item_required": {
           "path": "lines[]",
           "fields": {
-            "raw_text": {"type": "string", "nullable": false},
-            "kind": {"type": "string", "nullable": false},
-            "confidence": {"type": "string", "nullable": false}
+            "raw_text": {
+              "type": "string",
+              "nullable": false
+            },
+            "kind": {
+              "type": "string",
+              "nullable": false
+            },
+            "confidence": {
+              "type": "string",
+              "nullable": false
+            }
           }
         }
       }
@@ -165,11 +349,23 @@
       "source_method": "fetchList",
       "method": "GET",
       "path": "/shopping/{workspace_id}",
-      "path_params": ["workspace_id"],
-      "query_params": {"owner": {"required": false, "type": "string"}},
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {
+        "owner": {
+          "required": false,
+          "type": "string"
+        }
+      },
       "headers": {},
       "request": null,
-      "response": {"status": 200, "shape": "list", "tolerant": true, "required": {}}
+      "response": {
+        "status": 200,
+        "shape": "list",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "shopping_prioritized",
@@ -177,11 +373,18 @@
       "source_method": "fetchPrioritized",
       "method": "GET",
       "path": "/shopping/{workspace_id}/prioritized",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": null,
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "shopping_plan_apply",
@@ -189,11 +392,23 @@
       "source_method": "applyPlan",
       "method": "POST",
       "path": "/shopping/{workspace_id}/plan/apply",
-      "path_params": ["workspace_id"],
-      "query_params": {"days": {"required": false, "type": "integer"}},
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {
+        "days": {
+          "required": false,
+          "type": "integer"
+        }
+      },
       "headers": {},
       "request": null,
-      "response": {"status": 201, "shape": "object", "tolerant": true, "required": {}}
+      "response": {
+        "status": 201,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "shopping_plan_fetch",
@@ -201,11 +416,23 @@
       "source_method": "fetchPlan",
       "method": "GET",
       "path": "/shopping/{workspace_id}/plan",
-      "path_params": ["workspace_id"],
-      "query_params": {"days": {"required": false, "type": "integer"}},
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {
+        "days": {
+          "required": false,
+          "type": "integer"
+        }
+      },
       "headers": {},
       "request": null,
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "shopping_create",
@@ -213,25 +440,59 @@
       "source_method": "addItem",
       "method": "POST",
       "path": "/shopping/{workspace_id}",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": {
         "always_sent": {
-          "item_name": {"type": "string", "nullable": false},
-          "category": {"type": "string", "nullable": false},
-          "amount": {"type": "number", "nullable": false},
-          "unit": {"type": "string", "nullable": false},
-          "est_price": {"type": "number", "nullable": false},
-          "reason": {"type": "string", "nullable": false}
+          "item_name": {
+            "type": "string",
+            "nullable": false
+          },
+          "category": {
+            "type": "string",
+            "nullable": false
+          },
+          "amount": {
+            "type": "number",
+            "nullable": false
+          },
+          "unit": {
+            "type": "string",
+            "nullable": false
+          },
+          "est_price": {
+            "type": "number",
+            "nullable": false
+          },
+          "reason": {
+            "type": "string",
+            "nullable": false
+          }
         },
         "conditionally_sent": {
-          "owner_id": {"type": "integer", "nullable": true},
-          "household_owned": {"type": "boolean", "nullable": false},
-          "visibility_tag": {"type": "string", "nullable": false}
+          "owner_id": {
+            "type": "integer",
+            "nullable": true
+          },
+          "household_owned": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "visibility_tag": {
+            "type": "string",
+            "nullable": false
+          }
         }
       },
-      "response": {"status": 201, "shape": "object", "tolerant": true, "required": {}}
+      "response": {
+        "status": 201,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "shopping_update",
@@ -239,11 +500,26 @@
       "source_method": "updateItem",
       "method": "PATCH",
       "path": "/shopping/{workspace_id}/{list_id}",
-      "path_params": ["workspace_id", "list_id"],
+      "path_params": [
+        "workspace_id",
+        "list_id"
+      ],
       "query_params": {},
       "headers": {},
-      "request": {"always_sent": {}, "conditionally_sent": {"*": {"note": "arbitrary PATCH changes map"}}},
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "request": {
+        "always_sent": {},
+        "conditionally_sent": {
+          "*": {
+            "note": "arbitrary PATCH changes map"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "shopping_delete",
@@ -251,11 +527,18 @@
       "source_method": "deleteItem",
       "method": "DELETE",
       "path": "/shopping/{workspace_id}/{list_id}",
-      "path_params": ["workspace_id", "list_id"],
+      "path_params": [
+        "workspace_id",
+        "list_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": null,
-      "response": {"status": 204, "shape": "empty", "required": {}}
+      "response": {
+        "status": 204,
+        "shape": "empty",
+        "required": {}
+      }
     },
     {
       "id": "shopping_set_checked",
@@ -263,11 +546,27 @@
       "source_method": "setChecked",
       "method": "PATCH",
       "path": "/shopping/{workspace_id}/{list_id}/check",
-      "path_params": ["workspace_id", "list_id"],
+      "path_params": [
+        "workspace_id",
+        "list_id"
+      ],
       "query_params": {},
       "headers": {},
-      "request": {"always_sent": {"checked": {"type": "boolean", "nullable": false}}, "conditionally_sent": {}},
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "request": {
+        "always_sent": {
+          "checked": {
+            "type": "boolean",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "shopping_transfer_one",
@@ -275,11 +574,19 @@
       "source_method": "transferOneToFridge",
       "method": "POST",
       "path": "/shopping/{workspace_id}/{list_id}/transfer-to-fridge",
-      "path_params": ["workspace_id", "list_id"],
+      "path_params": [
+        "workspace_id",
+        "list_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": null,
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "shopping_transfer_checked",
@@ -287,11 +594,18 @@
       "source_method": "transferCheckedToFridge",
       "method": "POST",
       "path": "/shopping/{workspace_id}/transfer-to-fridge",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": null,
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "shopping_reset_procurement",
@@ -299,11 +613,19 @@
       "source_method": "resetProcurement",
       "method": "POST",
       "path": "/shopping/{workspace_id}/{list_id}/reset-procurement",
-      "path_params": ["workspace_id", "list_id"],
+      "path_params": [
+        "workspace_id",
+        "list_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": null,
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "shopping_confirm_package_profile",
@@ -311,11 +633,31 @@
       "source_method": "confirmPackageProfile",
       "method": "PUT",
       "path": "/shopping/{workspace_id}/{list_id}/package-profile",
-      "path_params": ["workspace_id", "list_id"],
+      "path_params": [
+        "workspace_id",
+        "list_id"
+      ],
       "query_params": {},
       "headers": {},
-      "request": {"always_sent": {"package_size": {"type": "number", "nullable": false}, "package_unit": {"type": "string", "nullable": false}}, "conditionally_sent": {}},
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "request": {
+        "always_sent": {
+          "package_size": {
+            "type": "number",
+            "nullable": false
+          },
+          "package_unit": {
+            "type": "string",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "shopping_reserve_profiles_fetch",
@@ -323,11 +665,18 @@
       "source_method": "fetchReserveProfiles",
       "method": "GET",
       "path": "/shopping/{workspace_id}/reserve-profiles",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": null,
-      "response": {"status": 200, "shape": "list", "tolerant": true, "required": {}}
+      "response": {
+        "status": 200,
+        "shape": "list",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "shopping_reserve_profile_upsert",
@@ -335,19 +684,38 @@
       "source_method": "upsertReserveProfile",
       "method": "PUT",
       "path": "/shopping/{workspace_id}/reserve-profiles",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": {
         "always_sent": {
-          "product_key": {"type": "string", "nullable": false},
-          "dimension": {"type": "string", "nullable": false},
-          "reserve_amount": {"type": "number", "nullable": false},
-          "display_name": {"type": "string", "nullable": false}
+          "product_key": {
+            "type": "string",
+            "nullable": false
+          },
+          "dimension": {
+            "type": "string",
+            "nullable": false
+          },
+          "reserve_amount": {
+            "type": "number",
+            "nullable": false
+          },
+          "display_name": {
+            "type": "string",
+            "nullable": false
+          }
         },
         "conditionally_sent": {}
       },
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "shopping_reserve_profile_delete",
@@ -355,11 +723,18 @@
       "source_method": "deleteReserveProfile",
       "method": "DELETE",
       "path": "/shopping/{workspace_id}/reserve-profiles/{profile_id}",
-      "path_params": ["workspace_id", "profile_id"],
+      "path_params": [
+        "workspace_id",
+        "profile_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": null,
-      "response": {"status": 204, "shape": "empty", "required": {}}
+      "response": {
+        "status": 204,
+        "shape": "empty",
+        "required": {}
+      }
     },
     {
       "id": "shopping_barcode_purchase",
@@ -367,25 +742,59 @@
       "source_method": "barcodePurchase",
       "method": "POST",
       "path": "/shopping/{workspace_id}/barcode-purchase",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": {
         "always_sent": {
-          "idempotency_key": {"type": "string", "nullable": false},
-          "item_name": {"type": "string", "nullable": false},
-          "amount": {"type": "number", "nullable": false},
-          "unit": {"type": "string", "nullable": false},
-          "est_price": {"type": "number", "nullable": false}
+          "idempotency_key": {
+            "type": "string",
+            "nullable": false
+          },
+          "item_name": {
+            "type": "string",
+            "nullable": false
+          },
+          "amount": {
+            "type": "number",
+            "nullable": false
+          },
+          "unit": {
+            "type": "string",
+            "nullable": false
+          },
+          "est_price": {
+            "type": "number",
+            "nullable": false
+          }
         },
         "conditionally_sent": {
-          "barcode": {"type": "string", "nullable": false},
-          "owner_id": {"type": "integer", "nullable": true},
-          "household_owned": {"type": "boolean", "nullable": false},
-          "visibility_tag": {"type": "string", "nullable": false}
+          "barcode": {
+            "type": "string",
+            "nullable": false
+          },
+          "owner_id": {
+            "type": "integer",
+            "nullable": true
+          },
+          "household_owned": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "visibility_tag": {
+            "type": "string",
+            "nullable": false
+          }
         }
       },
-      "response": {"status": 201, "shape": "object", "tolerant": true, "required": {}}
+      "response": {
+        "status": 201,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "purchase_confirm",
@@ -393,27 +802,58 @@
       "source_method": "confirmPurchase",
       "method": "POST",
       "path": "/purchases/{workspace_id}",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": {
         "always_sent": {
-          "idempotency_key": {"type": "string", "nullable": false},
-          "lines": {"type": "array", "nullable": false}
+          "idempotency_key": {
+            "type": "string",
+            "nullable": false
+          },
+          "lines": {
+            "type": "array",
+            "nullable": false
+          }
         },
         "conditionally_sent": {
-          "merchant": {"type": "string", "nullable": false},
-          "finance": {"type": "object", "nullable": false}
+          "merchant": {
+            "type": "string",
+            "nullable": false
+          },
+          "finance": {
+            "type": "object",
+            "nullable": false
+          }
         }
       },
       "response": {
-        "status": 201, "shape": "object", "tolerant": true,
+        "status": 201,
+        "shape": "object",
+        "tolerant": true,
         "required": {
-          "id": {"type": "string", "nullable": false},
-          "workspace_id": {"type": "string", "nullable": false},
-          "occurred_at": {"type": "string", "nullable": false},
-          "lines": {"type": "array", "nullable": false},
-          "replayed": {"type": "boolean", "nullable": false}
+          "id": {
+            "type": "string",
+            "nullable": false
+          },
+          "workspace_id": {
+            "type": "string",
+            "nullable": false
+          },
+          "occurred_at": {
+            "type": "string",
+            "nullable": false
+          },
+          "lines": {
+            "type": "array",
+            "nullable": false
+          },
+          "replayed": {
+            "type": "boolean",
+            "nullable": false
+          }
         }
       }
     },
@@ -423,13 +863,23 @@
       "source_method": "fetchToday",
       "method": "GET",
       "path": "/today/{workspace_id}",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": null,
       "response": {
-        "status": 200, "shape": "object", "tolerant": false,
-        "required": {"date": {"type": "string", "format": "date", "nullable": false}}
+        "status": 200,
+        "shape": "object",
+        "tolerant": false,
+        "required": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "nullable": false
+          }
+        }
       }
     },
     {
@@ -438,11 +888,19 @@
       "source_method": "markMealDone",
       "method": "POST",
       "path": "/meals/{workspace_id}/{plan_id}/done",
-      "path_params": ["workspace_id", "plan_id"],
+      "path_params": [
+        "workspace_id",
+        "plan_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": null,
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "onboarding_prereq_save_body_profile",
@@ -455,14 +913,31 @@
       "headers": {},
       "request": {
         "always_sent": {
-          "age": {"type": "integer", "nullable": false},
-          "height_cm": {"type": "number", "nullable": false},
-          "weight_kg": {"type": "number", "nullable": false},
-          "activity_level": {"type": "string", "nullable": false}
+          "age": {
+            "type": "integer",
+            "nullable": false
+          },
+          "height_cm": {
+            "type": "number",
+            "nullable": false
+          },
+          "weight_kg": {
+            "type": "number",
+            "nullable": false
+          },
+          "activity_level": {
+            "type": "string",
+            "nullable": false
+          }
         },
         "conditionally_sent": {}
       },
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "onboarding_prereq_save_dietary_profile",
@@ -473,8 +948,25 @@
       "path_params": [],
       "query_params": {},
       "headers": {},
-      "request": {"always_sent": {"dietary_preference": {"type": "string", "nullable": false}, "restrictions": {"type": "array", "nullable": false}}, "conditionally_sent": {}},
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "request": {
+        "always_sent": {
+          "dietary_preference": {
+            "type": "string",
+            "nullable": false
+          },
+          "restrictions": {
+            "type": "array",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "nutrition_baseline_calculate",
@@ -486,19 +978,52 @@
       "query_params": {},
       "headers": {},
       "request": {
-        "always_sent": {"goal_type": {"type": "string", "nullable": false}},
-        "conditionally_sent": {"weight_change_rate_kg_per_week": {"type": "number", "nullable": false}}
+        "always_sent": {
+          "goal_type": {
+            "type": "string",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {
+          "weight_change_rate_kg_per_week": {
+            "type": "number",
+            "nullable": false
+          }
+        }
       },
       "response": {
-        "status": 200, "shape": "object", "tolerant": false,
+        "status": 200,
+        "shape": "object",
+        "tolerant": false,
         "required": {
-          "daily_calories": {"type": "integer", "nullable": false},
-          "protein_g": {"type": "integer", "nullable": false},
-          "carbs_g": {"type": "integer", "nullable": false},
-          "fat_g": {"type": "integer", "nullable": false},
-          "bmr": {"type": "number", "nullable": false},
-          "tdee": {"type": "number", "nullable": false},
-          "body_profile_updated_at": {"type": "string", "nullable": false}
+          "daily_calories": {
+            "type": "integer",
+            "nullable": false
+          },
+          "protein_g": {
+            "type": "integer",
+            "nullable": false
+          },
+          "carbs_g": {
+            "type": "integer",
+            "nullable": false
+          },
+          "fat_g": {
+            "type": "integer",
+            "nullable": false
+          },
+          "bmr": {
+            "type": "number",
+            "nullable": false
+          },
+          "tdee": {
+            "type": "number",
+            "nullable": false
+          },
+          "body_profile_updated_at": {
+            "type": "string",
+            "nullable": false
+          }
         }
       }
     },
@@ -513,22 +1038,59 @@
       "headers": {},
       "request": {
         "always_sent": {
-          "daily_calories": {"type": "integer", "nullable": false},
-          "protein_g": {"type": "integer", "nullable": false},
-          "carbs_g": {"type": "integer", "nullable": false},
-          "fat_g": {"type": "integer", "nullable": false},
-          "goal_type": {"type": "string", "nullable": false},
-          "body_profile_updated_at": {"type": "string", "nullable": false}
+          "daily_calories": {
+            "type": "integer",
+            "nullable": false
+          },
+          "protein_g": {
+            "type": "integer",
+            "nullable": false
+          },
+          "carbs_g": {
+            "type": "integer",
+            "nullable": false
+          },
+          "fat_g": {
+            "type": "integer",
+            "nullable": false
+          },
+          "goal_type": {
+            "type": "string",
+            "nullable": false
+          },
+          "body_profile_updated_at": {
+            "type": "string",
+            "nullable": false
+          }
         },
-        "conditionally_sent": {"weight_change_rate_kg_per_week": {"type": "number", "nullable": false}}
+        "conditionally_sent": {
+          "weight_change_rate_kg_per_week": {
+            "type": "number",
+            "nullable": false
+          }
+        }
       },
       "response": {
-        "status": 200, "shape": "object", "tolerant": false,
+        "status": 200,
+        "shape": "object",
+        "tolerant": false,
         "required": {
-          "daily_calories": {"type": "integer", "nullable": false},
-          "protein_g": {"type": "integer", "nullable": false},
-          "carbs_g": {"type": "integer", "nullable": false},
-          "fat_g": {"type": "integer", "nullable": false}
+          "daily_calories": {
+            "type": "integer",
+            "nullable": false
+          },
+          "protein_g": {
+            "type": "integer",
+            "nullable": false
+          },
+          "carbs_g": {
+            "type": "integer",
+            "nullable": false
+          },
+          "fat_g": {
+            "type": "integer",
+            "nullable": false
+          }
         }
       }
     },
@@ -543,12 +1105,26 @@
       "headers": {},
       "request": null,
       "response": {
-        "status": 200, "shape": "object", "tolerant": false,
+        "status": 200,
+        "shape": "object",
+        "tolerant": false,
         "required": {
-          "age": {"type": "integer", "nullable": false},
-          "height_cm": {"type": "number", "nullable": false},
-          "weight_kg": {"type": "number", "nullable": false},
-          "updated_at": {"type": "string", "nullable": false}
+          "age": {
+            "type": "integer",
+            "nullable": false
+          },
+          "height_cm": {
+            "type": "number",
+            "nullable": false
+          },
+          "weight_kg": {
+            "type": "number",
+            "nullable": false
+          },
+          "updated_at": {
+            "type": "string",
+            "nullable": false
+          }
         },
         "note": "a 404 is caught and mapped to a Dart null by ProfileRepository — not a response-shape requirement"
       }
@@ -564,20 +1140,46 @@
       "headers": {},
       "request": {
         "always_sent": {
-          "age": {"type": "integer", "nullable": false},
-          "height_cm": {"type": "number", "nullable": false},
-          "weight_kg": {"type": "number", "nullable": false},
-          "activity_level": {"type": "string", "nullable": false}
+          "age": {
+            "type": "integer",
+            "nullable": false
+          },
+          "height_cm": {
+            "type": "number",
+            "nullable": false
+          },
+          "weight_kg": {
+            "type": "number",
+            "nullable": false
+          },
+          "activity_level": {
+            "type": "string",
+            "nullable": false
+          }
         },
         "conditionally_sent": {}
       },
       "response": {
-        "status": 200, "shape": "object", "tolerant": false,
+        "status": 200,
+        "shape": "object",
+        "tolerant": false,
         "required": {
-          "age": {"type": "integer", "nullable": false},
-          "height_cm": {"type": "number", "nullable": false},
-          "weight_kg": {"type": "number", "nullable": false},
-          "updated_at": {"type": "string", "nullable": false}
+          "age": {
+            "type": "integer",
+            "nullable": false
+          },
+          "height_cm": {
+            "type": "number",
+            "nullable": false
+          },
+          "weight_kg": {
+            "type": "number",
+            "nullable": false
+          },
+          "updated_at": {
+            "type": "string",
+            "nullable": false
+          }
         }
       }
     },
@@ -591,7 +1193,18 @@
       "query_params": {},
       "headers": {},
       "request": null,
-      "response": {"status": 200, "shape": "object", "tolerant": false, "required": {"updated_at": {"type": "string", "nullable": false}}, "note": "404 mapped to Dart null by ProfileRepository"}
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": false,
+        "required": {
+          "updated_at": {
+            "type": "string",
+            "nullable": false
+          }
+        },
+        "note": "404 mapped to Dart null by ProfileRepository"
+      }
     },
     {
       "id": "profile_put_dietary_profile",
@@ -602,8 +1215,30 @@
       "path_params": [],
       "query_params": {},
       "headers": {},
-      "request": {"always_sent": {"dietary_preference": {"type": "string", "nullable": false}, "restrictions": {"type": "array", "nullable": false}}, "conditionally_sent": {}},
-      "response": {"status": 200, "shape": "object", "tolerant": false, "required": {"updated_at": {"type": "string", "nullable": false}}}
+      "request": {
+        "always_sent": {
+          "dietary_preference": {
+            "type": "string",
+            "nullable": false
+          },
+          "restrictions": {
+            "type": "array",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": false,
+        "required": {
+          "updated_at": {
+            "type": "string",
+            "nullable": false
+          }
+        }
+      }
     },
     {
       "id": "profile_get_nutrition_baseline",
@@ -616,14 +1251,34 @@
       "headers": {},
       "request": null,
       "response": {
-        "status": 200, "shape": "object", "tolerant": false,
+        "status": 200,
+        "shape": "object",
+        "tolerant": false,
         "required": {
-          "daily_calories": {"type": "integer", "nullable": false},
-          "protein_g": {"type": "integer", "nullable": false},
-          "carbs_g": {"type": "integer", "nullable": false},
-          "fat_g": {"type": "integer", "nullable": false},
-          "source": {"type": "string", "nullable": false},
-          "calculated_at": {"type": "string", "nullable": false}
+          "daily_calories": {
+            "type": "integer",
+            "nullable": false
+          },
+          "protein_g": {
+            "type": "integer",
+            "nullable": false
+          },
+          "carbs_g": {
+            "type": "integer",
+            "nullable": false
+          },
+          "fat_g": {
+            "type": "integer",
+            "nullable": false
+          },
+          "source": {
+            "type": "string",
+            "nullable": false
+          },
+          "calculated_at": {
+            "type": "string",
+            "nullable": false
+          }
         },
         "note": "404 mapped to Dart null by ProfileRepository"
       }
@@ -638,19 +1293,52 @@
       "query_params": {},
       "headers": {},
       "request": {
-        "always_sent": {"goal_type": {"type": "string", "nullable": false}},
-        "conditionally_sent": {"weight_change_rate_kg_per_week": {"type": "number", "nullable": false}}
+        "always_sent": {
+          "goal_type": {
+            "type": "string",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {
+          "weight_change_rate_kg_per_week": {
+            "type": "number",
+            "nullable": false
+          }
+        }
       },
       "response": {
-        "status": 200, "shape": "object", "tolerant": false,
+        "status": 200,
+        "shape": "object",
+        "tolerant": false,
         "required": {
-          "daily_calories": {"type": "integer", "nullable": false},
-          "protein_g": {"type": "integer", "nullable": false},
-          "carbs_g": {"type": "integer", "nullable": false},
-          "fat_g": {"type": "integer", "nullable": false},
-          "bmr": {"type": "number", "nullable": false},
-          "tdee": {"type": "number", "nullable": false},
-          "body_profile_updated_at": {"type": "string", "nullable": false}
+          "daily_calories": {
+            "type": "integer",
+            "nullable": false
+          },
+          "protein_g": {
+            "type": "integer",
+            "nullable": false
+          },
+          "carbs_g": {
+            "type": "integer",
+            "nullable": false
+          },
+          "fat_g": {
+            "type": "integer",
+            "nullable": false
+          },
+          "bmr": {
+            "type": "number",
+            "nullable": false
+          },
+          "tdee": {
+            "type": "number",
+            "nullable": false
+          },
+          "body_profile_updated_at": {
+            "type": "string",
+            "nullable": false
+          }
         }
       }
     },
@@ -665,26 +1353,71 @@
       "headers": {},
       "request": {
         "always_sent": {
-          "daily_calories": {"type": "integer", "nullable": false},
-          "protein_g": {"type": "integer", "nullable": false},
-          "carbs_g": {"type": "integer", "nullable": false},
-          "fat_g": {"type": "integer", "nullable": false},
-          "goal_type": {"type": "string", "nullable": false},
-          "body_profile_updated_at": {"type": "string", "nullable": false}
+          "daily_calories": {
+            "type": "integer",
+            "nullable": false
+          },
+          "protein_g": {
+            "type": "integer",
+            "nullable": false
+          },
+          "carbs_g": {
+            "type": "integer",
+            "nullable": false
+          },
+          "fat_g": {
+            "type": "integer",
+            "nullable": false
+          },
+          "goal_type": {
+            "type": "string",
+            "nullable": false
+          },
+          "body_profile_updated_at": {
+            "type": "string",
+            "nullable": false
+          }
         },
-        "conditionally_sent": {"weight_change_rate_kg_per_week": {"type": "number", "nullable": false}}
+        "conditionally_sent": {
+          "weight_change_rate_kg_per_week": {
+            "type": "number",
+            "nullable": false
+          }
+        }
       },
       "response": {
-        "status": 200, "shape": "object", "tolerant": false,
+        "status": 200,
+        "shape": "object",
+        "tolerant": false,
         "required": {
-          "daily_calories": {"type": "integer", "nullable": false},
-          "protein_g": {"type": "integer", "nullable": false},
-          "carbs_g": {"type": "integer", "nullable": false},
-          "fat_g": {"type": "integer", "nullable": false},
-          "source": {"type": "string", "nullable": false},
-          "calculated_at": {"type": "string", "nullable": false}
+          "daily_calories": {
+            "type": "integer",
+            "nullable": false
+          },
+          "protein_g": {
+            "type": "integer",
+            "nullable": false
+          },
+          "carbs_g": {
+            "type": "integer",
+            "nullable": false
+          },
+          "fat_g": {
+            "type": "integer",
+            "nullable": false
+          },
+          "source": {
+            "type": "string",
+            "nullable": false
+          },
+          "calculated_at": {
+            "type": "string",
+            "nullable": false
+          }
         },
-        "special_status": {"409": "conflict — stale body-profile version; Mobile must not retry automatically"}
+        "special_status": {
+          "409": "conflict — stale body-profile version; Mobile must not retry automatically"
+        }
       }
     },
     {
@@ -696,14 +1429,44 @@
       "path_params": [],
       "query_params": {},
       "headers": {},
-      "request": {"always_sent": {"email": {"type": "string", "nullable": false}, "password": {"type": "string", "nullable": false}, "display_name": {"type": "string", "nullable": false}}, "conditionally_sent": {}},
+      "request": {
+        "always_sent": {
+          "email": {
+            "type": "string",
+            "nullable": false
+          },
+          "password": {
+            "type": "string",
+            "nullable": false
+          },
+          "display_name": {
+            "type": "string",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
       "response": {
-        "status": 201, "shape": "object", "tolerant": false,
+        "status": 201,
+        "shape": "object",
+        "tolerant": false,
         "required": {
-          "user_id": {"type": "integer", "nullable": false},
-          "access_token": {"type": "string", "nullable": false},
-          "refresh_token": {"type": "string", "nullable": false},
-          "expires_at": {"type": "string", "nullable": false}
+          "user_id": {
+            "type": "integer",
+            "nullable": false
+          },
+          "access_token": {
+            "type": "string",
+            "nullable": false
+          },
+          "refresh_token": {
+            "type": "string",
+            "nullable": false
+          },
+          "expires_at": {
+            "type": "string",
+            "nullable": false
+          }
         }
       }
     },
@@ -716,14 +1479,40 @@
       "path_params": [],
       "query_params": {},
       "headers": {},
-      "request": {"always_sent": {"email": {"type": "string", "nullable": false}, "password": {"type": "string", "nullable": false}}, "conditionally_sent": {}},
+      "request": {
+        "always_sent": {
+          "email": {
+            "type": "string",
+            "nullable": false
+          },
+          "password": {
+            "type": "string",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
       "response": {
-        "status": 200, "shape": "object", "tolerant": false,
+        "status": 200,
+        "shape": "object",
+        "tolerant": false,
         "required": {
-          "user_id": {"type": "integer", "nullable": false},
-          "access_token": {"type": "string", "nullable": false},
-          "refresh_token": {"type": "string", "nullable": false},
-          "expires_at": {"type": "string", "nullable": false}
+          "user_id": {
+            "type": "integer",
+            "nullable": false
+          },
+          "access_token": {
+            "type": "string",
+            "nullable": false
+          },
+          "refresh_token": {
+            "type": "string",
+            "nullable": false
+          },
+          "expires_at": {
+            "type": "string",
+            "nullable": false
+          }
         }
       }
     },
@@ -736,14 +1525,36 @@
       "path_params": [],
       "query_params": {},
       "headers": {},
-      "request": {"always_sent": {"refresh_token": {"type": "string", "nullable": false}}, "conditionally_sent": {}},
+      "request": {
+        "always_sent": {
+          "refresh_token": {
+            "type": "string",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
       "response": {
-        "status": 200, "shape": "object", "tolerant": false,
+        "status": 200,
+        "shape": "object",
+        "tolerant": false,
         "required": {
-          "user_id": {"type": "integer", "nullable": false},
-          "access_token": {"type": "string", "nullable": false},
-          "refresh_token": {"type": "string", "nullable": false},
-          "expires_at": {"type": "string", "nullable": false}
+          "user_id": {
+            "type": "integer",
+            "nullable": false
+          },
+          "access_token": {
+            "type": "string",
+            "nullable": false
+          },
+          "refresh_token": {
+            "type": "string",
+            "nullable": false
+          },
+          "expires_at": {
+            "type": "string",
+            "nullable": false
+          }
         }
       }
     },
@@ -756,8 +1567,20 @@
       "path_params": [],
       "query_params": {},
       "headers": {},
-      "request": {"always_sent": {"refresh_token": {"type": "string", "nullable": false}}, "conditionally_sent": {}},
-      "response": {"status": 204, "shape": "empty", "required": {}}
+      "request": {
+        "always_sent": {
+          "refresh_token": {
+            "type": "string",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 204,
+        "shape": "empty",
+        "required": {}
+      }
     },
     {
       "id": "auth_me_bootstrap",
@@ -774,8 +1597,23 @@
       },
       "request": null,
       "response": {
-        "status": 200, "shape": "object", "tolerant": false,
-        "required": {"id": {"type": "integer", "nullable": false}, "email": {"type": "string", "nullable": false}, "display_name": {"type": "string", "nullable": false}}
+        "status": 200,
+        "shape": "object",
+        "tolerant": false,
+        "required": {
+          "id": {
+            "type": "integer",
+            "nullable": false
+          },
+          "email": {
+            "type": "string",
+            "nullable": false
+          },
+          "display_name": {
+            "type": "string",
+            "nullable": false
+          }
+        }
       }
     },
     {
@@ -789,8 +1627,23 @@
       "headers": {},
       "request": null,
       "response": {
-        "status": 200, "shape": "object", "tolerant": false,
-        "required": {"id": {"type": "integer", "nullable": false}, "email": {"type": "string", "nullable": false}, "display_name": {"type": "string", "nullable": false}}
+        "status": 200,
+        "shape": "object",
+        "tolerant": false,
+        "required": {
+          "id": {
+            "type": "integer",
+            "nullable": false
+          },
+          "email": {
+            "type": "string",
+            "nullable": false
+          },
+          "display_name": {
+            "type": "string",
+            "nullable": false
+          }
+        }
       }
     },
     {
@@ -802,10 +1655,33 @@
       "path_params": [],
       "query_params": {},
       "headers": {},
-      "request": {"always_sent": {"display_name": {"type": "string", "nullable": false}}, "conditionally_sent": {}},
+      "request": {
+        "always_sent": {
+          "display_name": {
+            "type": "string",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
       "response": {
-        "status": 200, "shape": "object", "tolerant": false,
-        "required": {"id": {"type": "integer", "nullable": false}, "email": {"type": "string", "nullable": false}, "display_name": {"type": "string", "nullable": false}}
+        "status": 200,
+        "shape": "object",
+        "tolerant": false,
+        "required": {
+          "id": {
+            "type": "integer",
+            "nullable": false
+          },
+          "email": {
+            "type": "string",
+            "nullable": false
+          },
+          "display_name": {
+            "type": "string",
+            "nullable": false
+          }
+        }
       }
     },
     {
@@ -814,11 +1690,23 @@
       "source_method": "search",
       "method": "GET",
       "path": "/products/{workspace_id}/search",
-      "path_params": ["workspace_id"],
-      "query_params": {"query": {"required": true, "type": "string"}},
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {
+        "query": {
+          "required": true,
+          "type": "string"
+        }
+      },
       "headers": {},
       "request": null,
-      "response": {"status": 200, "shape": "list", "tolerant": true, "required": {}}
+      "response": {
+        "status": 200,
+        "shape": "list",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "food_catalog_detail_bls",
@@ -826,11 +1714,19 @@
       "source_method": "getDetail",
       "method": "GET",
       "path": "/products/{workspace_id}/foods/bls/{bls_code}",
-      "path_params": ["workspace_id", "bls_code"],
+      "path_params": [
+        "workspace_id",
+        "bls_code"
+      ],
       "query_params": {},
       "headers": {},
       "request": null,
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "food_catalog_detail_usda",
@@ -838,11 +1734,19 @@
       "source_method": "getDetail",
       "method": "GET",
       "path": "/products/{workspace_id}/foods/usda/{fdc_id}",
-      "path_params": ["workspace_id", "fdc_id"],
+      "path_params": [
+        "workspace_id",
+        "fdc_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": null,
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "calories_fetch_today_logs",
@@ -850,13 +1754,30 @@
       "source_method": "fetchTodayLogs",
       "method": "GET",
       "path": "/nutrition/{workspace_id}/log",
-      "path_params": ["workspace_id"],
-      "query_params": {"date": {"required": true, "type": "string"}},
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {
+        "date": {
+          "required": true,
+          "type": "string"
+        }
+      },
       "headers": {},
       "request": null,
       "response": {
-        "status": 200, "shape": "list", "tolerant": false,
-        "item_required": {"path": "[]", "fields": {"logged_at": {"type": "string", "nullable": false}}}
+        "status": 200,
+        "shape": "list",
+        "tolerant": false,
+        "item_required": {
+          "path": "[]",
+          "fields": {
+            "logged_at": {
+              "type": "string",
+              "nullable": false
+            }
+          }
+        }
       }
     },
     {
@@ -865,21 +1786,51 @@
       "source_method": "logFood",
       "method": "POST",
       "path": "/nutrition/{workspace_id}/log",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": {
         "always_sent": {
-          "description": {"type": "string", "nullable": false},
-          "kcal": {"type": "number", "nullable": false},
-          "protein_g": {"type": "number", "nullable": false},
-          "carbs_g": {"type": "number", "nullable": false},
-          "fat_g": {"type": "number", "nullable": false},
-          "source": {"type": "string", "nullable": false}
+          "description": {
+            "type": "string",
+            "nullable": false
+          },
+          "kcal": {
+            "type": "number",
+            "nullable": false
+          },
+          "protein_g": {
+            "type": "number",
+            "nullable": false
+          },
+          "carbs_g": {
+            "type": "number",
+            "nullable": false
+          },
+          "fat_g": {
+            "type": "number",
+            "nullable": false
+          },
+          "source": {
+            "type": "string",
+            "nullable": false
+          }
         },
         "conditionally_sent": {}
       },
-      "response": {"status": 201, "shape": "object", "tolerant": false, "required": {"logged_at": {"type": "string", "nullable": false}}}
+      "response": {
+        "status": 201,
+        "shape": "object",
+        "tolerant": false,
+        "required": {
+          "logged_at": {
+            "type": "string",
+            "nullable": false
+          }
+        }
+      }
     },
     {
       "id": "calories_delete_log",
@@ -887,11 +1838,18 @@
       "source_method": "deleteLog",
       "method": "DELETE",
       "path": "/nutrition/{workspace_id}/log/{entry_id}",
-      "path_params": ["workspace_id", "entry_id"],
+      "path_params": [
+        "workspace_id",
+        "entry_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": null,
-      "response": {"status": 204, "shape": "empty", "required": {}}
+      "response": {
+        "status": 204,
+        "shape": "empty",
+        "required": {}
+      }
     },
     {
       "id": "calories_log_from_food",
@@ -899,11 +1857,39 @@
       "source_method": "logFromFood",
       "method": "POST",
       "path": "/nutrition/{workspace_id}/logs/from-food",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
-      "request": {"always_sent": {"provider": {"type": "string", "nullable": false}, "external_id": {"type": "string", "nullable": false}, "quantity": {"type": "object", "nullable": false}}, "conditionally_sent": {}},
-      "response": {"status": 201, "shape": "object", "tolerant": false, "required": {"logged_at": {"type": "string", "nullable": false}}}
+      "request": {
+        "always_sent": {
+          "provider": {
+            "type": "string",
+            "nullable": false
+          },
+          "external_id": {
+            "type": "string",
+            "nullable": false
+          },
+          "quantity": {
+            "type": "object",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 201,
+        "shape": "object",
+        "tolerant": false,
+        "required": {
+          "logged_at": {
+            "type": "string",
+            "nullable": false
+          }
+        }
+      }
     },
     {
       "id": "finance_fetch_status",
@@ -911,17 +1897,33 @@
       "source_method": "fetchStatus",
       "method": "GET",
       "path": "/finance/{workspace_id}/status",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": null,
       "response": {
-        "status": 200, "shape": "object", "tolerant": false,
+        "status": 200,
+        "shape": "object",
+        "tolerant": false,
         "required": {
-          "budget": {"type": "number", "nullable": false},
-          "spent": {"type": "number", "nullable": false},
-          "remaining": {"type": "number", "nullable": false},
-          "daily_allowance": {"type": "number", "nullable": false}
+          "budget": {
+            "type": "number",
+            "nullable": false
+          },
+          "spent": {
+            "type": "number",
+            "nullable": false
+          },
+          "remaining": {
+            "type": "number",
+            "nullable": false
+          },
+          "daily_allowance": {
+            "type": "number",
+            "nullable": false
+          }
         },
         "note": "P1-D correction: previously also expected asset_purchases_month/inventory_asset_value (retired backend fields) — removed. Mobile no longer has any expectation for either field."
       }
@@ -932,11 +1934,18 @@
       "source_method": "fetchEfficiency",
       "method": "GET",
       "path": "/finance/{workspace_id}/efficiency-chart",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": null,
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "finance_fetch_ledger",
@@ -944,11 +1953,18 @@
       "source_method": "fetchLedger",
       "method": "GET",
       "path": "/ledger/{workspace_id}",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": null,
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "finance_settle",
@@ -956,11 +1972,30 @@
       "source_method": "settle",
       "method": "POST",
       "path": "/ledger/{workspace_id}/settle",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
-      "request": {"always_sent": {"from_member_id": {"type": "string", "nullable": false}, "to_member_id": {"type": "string", "nullable": false}}, "conditionally_sent": {}},
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "request": {
+        "always_sent": {
+          "from_member_id": {
+            "type": "string",
+            "nullable": false
+          },
+          "to_member_id": {
+            "type": "string",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "finance_update_budget",
@@ -968,11 +2003,26 @@
       "source_method": "updateBudget",
       "method": "PATCH",
       "path": "/finance/{workspace_id}/budget",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
-      "request": {"always_sent": {"monthly_budget": {"type": "number", "nullable": false}}, "conditionally_sent": {}},
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "request": {
+        "always_sent": {
+          "monthly_budget": {
+            "type": "number",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "finance_create_expense",
@@ -980,7 +2030,9 @@
       "source_method": "createExpense",
       "method": "POST",
       "path": "/finance/{workspace_id}/expenses",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {
         "Idempotency-Key": {
@@ -991,15 +2043,46 @@
         }
       },
       "request": {
-        "always_sent": {"amount": {"type": "number", "nullable": false}, "description": {"type": "string", "nullable": false}},
+        "always_sent": {
+          "amount": {
+            "type": "number",
+            "nullable": false
+          },
+          "description": {
+            "type": "string",
+            "nullable": false
+          }
+        },
         "conditionally_sent": {
-          "category": {"type": "string", "nullable": false},
-          "occurred_at": {"type": "string", "nullable": false},
-          "payer_member_id": {"type": "string", "nullable": false},
-          "split": {"type": "object", "nullable": false}
+          "category": {
+            "type": "string",
+            "nullable": false
+          },
+          "occurred_at": {
+            "type": "string",
+            "nullable": false
+          },
+          "payer_member_id": {
+            "type": "string",
+            "nullable": false
+          },
+          "split": {
+            "type": "object",
+            "nullable": false
+          }
         }
       },
-      "response": {"status": 201, "shape": "object", "tolerant": false, "required": {"occurred_at": {"type": "string", "nullable": false}}}
+      "response": {
+        "status": 201,
+        "shape": "object",
+        "tolerant": false,
+        "required": {
+          "occurred_at": {
+            "type": "string",
+            "nullable": false
+          }
+        }
+      }
     },
     {
       "id": "household_fetch",
@@ -1007,11 +2090,18 @@
       "source_method": "fetchHousehold",
       "method": "GET",
       "path": "/household/{workspace_id}",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": null,
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "household_set_mode",
@@ -1019,11 +2109,26 @@
       "source_method": "setMode",
       "method": "PATCH",
       "path": "/household/{workspace_id}",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
-      "request": {"always_sent": {"mode": {"type": "string", "nullable": false}}, "conditionally_sent": {}},
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "request": {
+        "always_sent": {
+          "mode": {
+            "type": "string",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "household_add_member",
@@ -1031,11 +2136,26 @@
       "source_method": "addMember",
       "method": "POST",
       "path": "/household/{workspace_id}/members",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
-      "request": {"always_sent": {"name": {"type": "string", "nullable": false}}, "conditionally_sent": {}},
-      "response": {"status": 201, "shape": "object", "tolerant": true, "required": {}}
+      "request": {
+        "always_sent": {
+          "name": {
+            "type": "string",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 201,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "household_update_member",
@@ -1043,11 +2163,31 @@
       "source_method": "updateMember",
       "method": "PATCH",
       "path": "/household/{workspace_id}/members/{member_id}",
-      "path_params": ["workspace_id", "member_id"],
+      "path_params": [
+        "workspace_id",
+        "member_id"
+      ],
       "query_params": {},
       "headers": {},
-      "request": {"always_sent": {}, "conditionally_sent": {"name": {"type": "string", "nullable": false}, "is_active": {"type": "boolean", "nullable": false}}},
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "request": {
+        "always_sent": {},
+        "conditionally_sent": {
+          "name": {
+            "type": "string",
+            "nullable": false
+          },
+          "is_active": {
+            "type": "boolean",
+            "nullable": false
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "household_create_invitation",
@@ -1055,13 +2195,34 @@
       "source_method": "createInvitation",
       "method": "POST",
       "path": "/household/{workspace_id}/invitations",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": null,
       "response": {
-        "status": 201, "shape": "object", "tolerant": false,
-        "required": {"id": {"type": "string", "nullable": false}, "token": {"type": "string", "nullable": false}, "workspace_id": {"type": "string", "nullable": false}, "expires_at": {"type": "string", "nullable": false}}
+        "status": 201,
+        "shape": "object",
+        "tolerant": false,
+        "required": {
+          "id": {
+            "type": "string",
+            "nullable": false
+          },
+          "token": {
+            "type": "string",
+            "nullable": false
+          },
+          "workspace_id": {
+            "type": "string",
+            "nullable": false
+          },
+          "expires_at": {
+            "type": "string",
+            "nullable": false
+          }
+        }
       }
     },
     {
@@ -1070,13 +2231,33 @@
       "source_method": "listInvitations",
       "method": "GET",
       "path": "/household/{workspace_id}/invitations",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": null,
       "response": {
-        "status": 200, "shape": "list", "tolerant": false,
-        "item_required": {"path": "[]", "fields": {"id": {"type": "string", "nullable": false}, "created_at": {"type": "string", "nullable": false}, "expires_at": {"type": "string", "nullable": false}}}
+        "status": 200,
+        "shape": "list",
+        "tolerant": false,
+        "item_required": {
+          "path": "[]",
+          "fields": {
+            "id": {
+              "type": "string",
+              "nullable": false
+            },
+            "created_at": {
+              "type": "string",
+              "nullable": false
+            },
+            "expires_at": {
+              "type": "string",
+              "nullable": false
+            }
+          }
+        }
       }
     },
     {
@@ -1085,11 +2266,18 @@
       "source_method": "revokeInvitation",
       "method": "DELETE",
       "path": "/household/{workspace_id}/invitations/{invitation_id}",
-      "path_params": ["workspace_id", "invitation_id"],
+      "path_params": [
+        "workspace_id",
+        "invitation_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": null,
-      "response": {"status": 204, "shape": "empty", "required": {}}
+      "response": {
+        "status": 204,
+        "shape": "empty",
+        "required": {}
+      }
     },
     {
       "id": "household_preview_invitation",
@@ -1100,10 +2288,33 @@
       "path_params": [],
       "query_params": {},
       "headers": {},
-      "request": {"always_sent": {"token": {"type": "string", "nullable": false}}, "conditionally_sent": {}},
+      "request": {
+        "always_sent": {
+          "token": {
+            "type": "string",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
       "response": {
-        "status": 200, "shape": "object", "tolerant": false,
-        "required": {"id": {"type": "string", "nullable": false}, "workspace_name": {"type": "string", "nullable": false}, "expires_at": {"type": "string", "nullable": false}}
+        "status": 200,
+        "shape": "object",
+        "tolerant": false,
+        "required": {
+          "id": {
+            "type": "string",
+            "nullable": false
+          },
+          "workspace_name": {
+            "type": "string",
+            "nullable": false
+          },
+          "expires_at": {
+            "type": "string",
+            "nullable": false
+          }
+        }
       }
     },
     {
@@ -1115,10 +2326,33 @@
       "path_params": [],
       "query_params": {},
       "headers": {},
-      "request": {"always_sent": {"token": {"type": "string", "nullable": false}}, "conditionally_sent": {}},
+      "request": {
+        "always_sent": {
+          "token": {
+            "type": "string",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
       "response": {
-        "status": 200, "shape": "object", "tolerant": false,
-        "required": {"workspace_id": {"type": "string", "nullable": false}, "workspace_name": {"type": "string", "nullable": false}, "member": {"type": "object", "nullable": false}}
+        "status": 200,
+        "shape": "object",
+        "tolerant": false,
+        "required": {
+          "workspace_id": {
+            "type": "string",
+            "nullable": false
+          },
+          "workspace_name": {
+            "type": "string",
+            "nullable": false
+          },
+          "member": {
+            "type": "object",
+            "nullable": false
+          }
+        }
       }
     },
     {
@@ -1136,15 +2370,32 @@
       },
       "request": null,
       "response": {
-        "status": 200, "shape": "list", "tolerant": false,
+        "status": 200,
+        "shape": "list",
+        "tolerant": false,
         "item_required": {
           "path": "[]",
           "fields": {
-            "id": {"type": "string", "nullable": false},
-            "name": {"type": "string", "nullable": false},
-            "mode": {"type": "string", "nullable": false},
-            "member_id": {"type": "string", "nullable": false},
-            "is_owner_role": {"type": "boolean", "nullable": false}
+            "id": {
+              "type": "string",
+              "nullable": false
+            },
+            "name": {
+              "type": "string",
+              "nullable": false
+            },
+            "mode": {
+              "type": "string",
+              "nullable": false
+            },
+            "member_id": {
+              "type": "string",
+              "nullable": false
+            },
+            "is_owner_role": {
+              "type": "boolean",
+              "nullable": false
+            }
           }
         }
       }
@@ -1155,11 +2406,18 @@
       "source_method": "fetchRecipes",
       "method": "GET",
       "path": "/recipes/{workspace_id}",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": null,
-      "response": {"status": 200, "shape": "list", "tolerant": true, "required": {}}
+      "response": {
+        "status": 200,
+        "shape": "list",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "recipes_create",
@@ -1167,14 +2425,51 @@
       "source_method": "createRecipe",
       "method": "POST",
       "path": "/recipes/{workspace_id}",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": {
-        "always_sent": {"name": {"type": "string", "nullable": false}, "servings": {"type": "integer", "nullable": false}, "ingredients": {"type": "array", "nullable": false}},
-        "conditionally_sent": {"default_kcal": {"type": "number", "nullable": false}, "default_protein_g": {"type": "number", "nullable": false}, "default_carbs_g": {"type": "number", "nullable": false}, "default_fat_g": {"type": "number", "nullable": false}}
+        "always_sent": {
+          "name": {
+            "type": "string",
+            "nullable": false
+          },
+          "servings": {
+            "type": "integer",
+            "nullable": false
+          },
+          "ingredients": {
+            "type": "array",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {
+          "default_kcal": {
+            "type": "number",
+            "nullable": false
+          },
+          "default_protein_g": {
+            "type": "number",
+            "nullable": false
+          },
+          "default_carbs_g": {
+            "type": "number",
+            "nullable": false
+          },
+          "default_fat_g": {
+            "type": "number",
+            "nullable": false
+          }
+        }
       },
-      "response": {"status": 201, "shape": "object", "tolerant": true, "required": {}}
+      "response": {
+        "status": 201,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "recipes_update",
@@ -1182,11 +2477,35 @@
       "source_method": "updateRecipe",
       "method": "PATCH",
       "path": "/recipes/{workspace_id}/{recipe_id}",
-      "path_params": ["workspace_id", "recipe_id"],
+      "path_params": [
+        "workspace_id",
+        "recipe_id"
+      ],
       "query_params": {},
       "headers": {},
-      "request": {"always_sent": {}, "conditionally_sent": {"name": {"type": "string", "nullable": false}, "servings": {"type": "integer", "nullable": false}, "ingredients": {"type": "array", "nullable": false}}},
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "request": {
+        "always_sent": {},
+        "conditionally_sent": {
+          "name": {
+            "type": "string",
+            "nullable": false
+          },
+          "servings": {
+            "type": "integer",
+            "nullable": false
+          },
+          "ingredients": {
+            "type": "array",
+            "nullable": false
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "recipes_delete",
@@ -1194,11 +2513,18 @@
       "source_method": "deleteRecipe",
       "method": "DELETE",
       "path": "/recipes/{workspace_id}/{recipe_id}",
-      "path_params": ["workspace_id", "recipe_id"],
+      "path_params": [
+        "workspace_id",
+        "recipe_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": null,
-      "response": {"status": 204, "shape": "empty", "required": {}}
+      "response": {
+        "status": 204,
+        "shape": "empty",
+        "required": {}
+      }
     },
     {
       "id": "recipes_plan_meal",
@@ -1206,24 +2532,58 @@
       "source_method": "planMealForRecipe",
       "method": "POST",
       "path": "/meals/{workspace_id}",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": {
         "always_sent": {
-          "date": {"type": "string", "nullable": false},
-          "slot": {"type": "string", "nullable": false},
-          "name": {"type": "string", "nullable": false},
-          "kcal": {"type": "number", "nullable": false},
-          "protein_g": {"type": "number", "nullable": false},
-          "carbs_g": {"type": "number", "nullable": false},
-          "fat_g": {"type": "number", "nullable": false},
-          "recipe_id": {"type": "string", "nullable": false},
-          "servings": {"type": "integer", "nullable": false}
+          "date": {
+            "type": "string",
+            "nullable": false
+          },
+          "slot": {
+            "type": "string",
+            "nullable": false
+          },
+          "name": {
+            "type": "string",
+            "nullable": false
+          },
+          "kcal": {
+            "type": "number",
+            "nullable": false
+          },
+          "protein_g": {
+            "type": "number",
+            "nullable": false
+          },
+          "carbs_g": {
+            "type": "number",
+            "nullable": false
+          },
+          "fat_g": {
+            "type": "number",
+            "nullable": false
+          },
+          "recipe_id": {
+            "type": "string",
+            "nullable": false
+          },
+          "servings": {
+            "type": "integer",
+            "nullable": false
+          }
         },
         "conditionally_sent": {}
       },
-      "response": {"status": 201, "shape": "object", "tolerant": true, "required": {}}
+      "response": {
+        "status": 201,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "onboarding_fetch_status",
@@ -1231,11 +2591,18 @@
       "source_method": "fetchStatus",
       "method": "GET",
       "path": "/onboarding/{workspace_id}",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": null,
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "onboarding_complete",
@@ -1243,11 +2610,18 @@
       "source_method": "completeOnboarding",
       "method": "POST",
       "path": "/onboarding/{workspace_id}/complete",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": null,
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "onboarding_dev_reset",
@@ -1255,11 +2629,18 @@
       "source_method": "resetDevState",
       "method": "POST",
       "path": "/dev/{workspace_id}/reset-state",
-      "path_params": ["workspace_id"],
+      "path_params": [
+        "workspace_id"
+      ],
       "query_params": {},
       "headers": {},
       "request": null,
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     },
     {
       "id": "integrations_lookup_barcode",
@@ -1267,11 +2648,247 @@
       "source_method": "lookupBarcode",
       "method": "GET",
       "path": "/products/{workspace_id}/lookup",
-      "path_params": ["workspace_id"],
-      "query_params": {"barcode": {"required": true, "type": "string"}},
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {
+        "barcode": {
+          "required": true,
+          "type": "string"
+        }
+      },
       "headers": {},
       "request": null,
-      "response": {"status": 200, "shape": "object", "tolerant": true, "required": {}}
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
+    },
+    {
+      "id": "today_action_shown",
+      "source_file": "lib/features/today/data/today_repository.dart",
+      "source_method": "recordShown",
+      "method": "POST",
+      "path": "/today/{workspace_id}/next-best-action/shown",
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "action_type": {
+            "type": "string",
+            "nullable": false
+          },
+          "recommendation_fingerprint": {
+            "type": "string",
+            "nullable": false
+          },
+          "idempotency_key": {
+            "type": "string",
+            "nullable": false
+          },
+          "reason_facts": {
+            "type": "object",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 201,
+        "shape": "object",
+        "tolerant": true,
+        "required": {
+          "id": {
+            "type": "integer",
+            "nullable": false
+          },
+          "event_type": {
+            "type": "string",
+            "nullable": false
+          },
+          "exposure_id": {
+            "type": "string",
+            "nullable": false
+          }
+        }
+      }
+    },
+    {
+      "id": "today_action_dismiss",
+      "source_file": "lib/features/today/data/today_repository.dart",
+      "source_method": "dismiss",
+      "method": "POST",
+      "path": "/today/{workspace_id}/next-best-action/dismiss",
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "exposure_id": {
+            "type": "string",
+            "nullable": false
+          },
+          "dismiss_reason": {
+            "type": "string",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 201,
+        "shape": "object",
+        "tolerant": true,
+        "required": {
+          "id": {
+            "type": "integer",
+            "nullable": false
+          },
+          "event_type": {
+            "type": "string",
+            "nullable": false
+          },
+          "exposure_id": {
+            "type": "string",
+            "nullable": false
+          }
+        }
+      }
+    },
+    {
+      "id": "today_action_snooze",
+      "source_file": "lib/features/today/data/today_repository.dart",
+      "source_method": "snooze",
+      "method": "POST",
+      "path": "/today/{workspace_id}/next-best-action/snooze",
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "exposure_id": {
+            "type": "string",
+            "nullable": false
+          },
+          "snooze_window": {
+            "type": "string",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 201,
+        "shape": "object",
+        "tolerant": true,
+        "required": {
+          "id": {
+            "type": "integer",
+            "nullable": false
+          },
+          "event_type": {
+            "type": "string",
+            "nullable": false
+          },
+          "exposure_id": {
+            "type": "string",
+            "nullable": false
+          }
+        }
+      }
+    },
+    {
+      "id": "today_action_feedback",
+      "source_file": "lib/features/today/data/today_repository.dart",
+      "source_method": "sendFeedback",
+      "method": "POST",
+      "path": "/today/{workspace_id}/next-best-action/feedback",
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "exposure_id": {
+            "type": "string",
+            "nullable": false
+          },
+          "positive": {
+            "type": "boolean",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 201,
+        "shape": "object",
+        "tolerant": true,
+        "required": {
+          "id": {
+            "type": "integer",
+            "nullable": false
+          },
+          "event_type": {
+            "type": "string",
+            "nullable": false
+          },
+          "exposure_id": {
+            "type": "string",
+            "nullable": false
+          }
+        }
+      }
+    },
+    {
+      "id": "today_action_accept",
+      "source_file": "lib/features/today/data/today_repository.dart",
+      "source_method": "accept",
+      "method": "POST",
+      "path": "/today/{workspace_id}/next-best-action/accept",
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "exposure_id": {
+            "type": "string",
+            "nullable": false
+          },
+          "action": {
+            "type": "object",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 201,
+        "shape": "object",
+        "tolerant": true,
+        "required": {
+          "accepted": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "completed": {
+            "type": "boolean",
+            "nullable": false
+          }
+        }
+      }
     }
   ],
   "inactive_callsite_allowlist": []
