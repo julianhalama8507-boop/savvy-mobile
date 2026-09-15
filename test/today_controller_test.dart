@@ -61,6 +61,38 @@ class FakeTodayRepository implements TodayRepository {
         loggedKcal: 500,
         deductions: [],
       );
+
+  // SPEC-025A: minimal stubs — no test in this file exercises the Action
+  // Lifecycle write calls; see `next_best_action_card_test.dart` for that.
+  @override
+  Future<TodayActionEventResult> recordShown(
+          String workspaceId, NextBestAction action,
+          {required String idempotencyKey}) async =>
+      const TodayActionEventResult(id: 1, eventType: 'shown', exposureId: 'x');
+
+  @override
+  Future<TodayActionEventResult> dismiss(
+          String workspaceId, String exposureId, DismissReason reason) async =>
+      const TodayActionEventResult(
+          id: 1, eventType: 'dismissed', exposureId: 'x');
+
+  @override
+  Future<TodayActionEventResult> snooze(
+          String workspaceId, String exposureId, SnoozeWindow window) async =>
+      const TodayActionEventResult(
+          id: 1, eventType: 'snoozed', exposureId: 'x');
+
+  @override
+  Future<TodayActionEventResult> sendFeedback(
+          String workspaceId, String exposureId,
+          {required bool positive}) async =>
+      const TodayActionEventResult(
+          id: 1, eventType: 'feedback_positive', exposureId: 'x');
+
+  @override
+  Future<TodayActionAcceptResult> accept(
+          String workspaceId, String exposureId, NextBestAction action) async =>
+      const TodayActionAcceptResult(accepted: true, completed: false);
 }
 
 void main() {

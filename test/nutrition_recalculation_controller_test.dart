@@ -144,6 +144,33 @@ class FakeTodayRepository implements TodayRepository {
   @override
   Future<MagicTapResult> markMealDone(String workspaceId, String planId) =>
       throw UnimplementedError();
+
+  // SPEC-025A: unused by this test file.
+  @override
+  Future<TodayActionEventResult> recordShown(
+          String workspaceId, NextBestAction action,
+          {required String idempotencyKey}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<TodayActionEventResult> dismiss(
+          String workspaceId, String exposureId, DismissReason reason) =>
+      throw UnimplementedError();
+
+  @override
+  Future<TodayActionEventResult> snooze(
+          String workspaceId, String exposureId, SnoozeWindow window) =>
+      throw UnimplementedError();
+
+  @override
+  Future<TodayActionEventResult> sendFeedback(
+          String workspaceId, String exposureId, {required bool positive}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<TodayActionAcceptResult> accept(
+          String workspaceId, String exposureId, NextBestAction action) =>
+      throw UnimplementedError();
 }
 
 Future<ProviderContainer> _makeContainer(FakeProfileRepository repo, FakeTodayRepository today) async {

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:savvy/app/navigation.dart';
 import 'package:savvy/core/network/api_exception.dart';
 import 'package:savvy/features/recipes/recipes_screen.dart';
+import 'package:savvy/features/today/data/today_repository.dart';
 import 'package:savvy/features/today/models/today_models.dart';
 import 'package:savvy/features/today/state/today_controller.dart';
 import 'package:savvy/features/today/widgets/next_best_action_card.dart';
@@ -14,15 +15,24 @@ import 'package:savvy/features/today/widgets/next_best_action_card.dart';
 /// the right world on tap, and never offers a reroll affordance (the
 /// deterministic Next Best Action has no candidate pool to reroll from).
 ///
-/// SPEC-020A extends this coverage: for `planned_meal` only, an explicit
-/// "Als gegessen markieren" CTA executes the existing canonical
-/// `TodayController.markDone` — the whole-card/header tap itself must stay
-/// navigation-only for every type, including `planned_meal`. The
-/// `_FakeTodayController` below mirrors `meal_timeline_test.dart`'s own
-/// established seam exactly: overriding `todayControllerProvider` puts
-/// `markDone` fully under the test's control without needing to also fake
-/// the other domain controllers `syncAllDomains` touches (already covered
-/// elsewhere, not re-verified here).
+/// SPEC-025A rewrites the execution-CTA coverage in this file: the explicit
+/// primary button ("Öffnen" / "Als gegessen markieren") now calls
+/// `TodayController.accept` (which records `accepted`, and for
+/// `planned_meal` also invokes the real canonical Meal Completion command
+/// server-side) instead of calling `markDone` directly — see
+/// `next_best_action_card.dart`'s module docstring. `_FakeTodayController`
+/// below mirrors `meal_timeline_test.dart`'s established seam (overriding
+/// `todayControllerProvider` puts every lifecycle call fully under the
+/// test's control without needing to also fake `syncAllDomains`'s other
+/// domain controllers, already covered elsewhere).
+///
+/// Every `_pump` call also installs a benign default `todayRepositoryProvider`
+/// override — `NextBestActionCard.initState` now unconditionally calls
+/// `TodayController.recordShownOnce` (SPEC-025A's exposure guard), which
+/// reaches the repository whenever the test does NOT also override
+/// `todayControllerProvider` itself; without a safe default, tests that
+/// only care about rendering/navigation would otherwise attempt a real
+/// network call.
 
 NextBestAction _action({
   NextBestActionType type = NextBestActionType.expiry,
@@ -31,6 +41,7 @@ NextBestAction _action({
   NextBestActionDestination destination = NextBestActionDestination.kitchen,
   String? planId,
   String? recipeId,
+  String recommendationFingerprint = 'fp-1',
 }) =>
     NextBestAction(
       type: type,
@@ -43,7 +54,60 @@ NextBestAction _action({
         planId: planId,
         recipeId: recipeId,
       ),
+      recommendationFingerprint: recommendationFingerprint,
     );
+
+/// A safe, inert default for the SPEC-025A lifecycle calls
+/// `recordShownOnce` fires from `initState`/`didUpdateWidget` — every
+/// method here either no-ops or returns a trivial success value; nothing
+/// performs real I/O. Used only when a test has NOT already overridden
+/// `todayControllerProvider` with `_FakeTodayController` (which takes
+/// precedence — this repository is then never reached at all). The
+/// CONTROLLER's own exposure-caching/idempotency behavior (SPEC-025A's
+/// actual dedup logic) is unit-tested directly against a repository fake
+/// in `today_controller_exposure_test.dart`, not here — this widget test
+/// file only needs lifecycle CALLS to be observable, not exposure minting
+/// itself.
+class _InertTodayRepository implements TodayRepository {
+  @override
+  Future<TodayResponse> fetchToday(String workspaceId) async =>
+      throw UnimplementedError('not exercised — NextBestActionCard takes its '
+          'action/dayState as constructor params, never from this provider');
+
+  @override
+  Future<MagicTapResult> markMealDone(String workspaceId, String planId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<TodayActionEventResult> recordShown(
+          String workspaceId, NextBestAction action,
+          {required String idempotencyKey}) async =>
+      const TodayActionEventResult(id: 1, eventType: 'shown', exposureId: 'x');
+
+  @override
+  Future<TodayActionEventResult> dismiss(
+          String workspaceId, String exposureId, DismissReason reason) async =>
+      const TodayActionEventResult(
+          id: 1, eventType: 'dismissed', exposureId: 'x');
+
+  @override
+  Future<TodayActionEventResult> snooze(
+          String workspaceId, String exposureId, SnoozeWindow window) async =>
+      const TodayActionEventResult(
+          id: 1, eventType: 'snoozed', exposureId: 'x');
+
+  @override
+  Future<TodayActionEventResult> sendFeedback(
+          String workspaceId, String exposureId,
+          {required bool positive}) async =>
+      const TodayActionEventResult(
+          id: 1, eventType: 'feedback_positive', exposureId: 'x');
+
+  @override
+  Future<TodayActionAcceptResult> accept(
+          String workspaceId, String exposureId, NextBestAction action) async =>
+      const TodayActionAcceptResult(accepted: true, completed: false);
+}
 
 Future<ProviderContainer> _pump(
   WidgetTester tester, {
@@ -51,7 +115,10 @@ Future<ProviderContainer> _pump(
   String dayState = 'IN_PROGRESS',
   List<Override> overrides = const [],
 }) async {
-  final container = ProviderContainer(overrides: overrides);
+  final container = ProviderContainer(overrides: [
+    todayRepositoryProvider.overrideWithValue(_InertTodayRepository()),
+    ...overrides,
+  ]);
   addTearDown(container.dispose);
   await tester.pumpWidget(
     UncontrolledProviderScope(
@@ -66,14 +133,34 @@ Future<ProviderContainer> _pump(
   return container;
 }
 
-/// SPEC-020A test double — mirrors `meal_timeline_test.dart`'s
-/// `_FakeTodayController` exactly (same shape, same rationale), kept local
-/// to this file per this repo's existing convention of a small,
-/// file-scoped fake per test file rather than a shared support class.
+/// SPEC-025A test double — every lifecycle write is captured via
+/// caller-supplied callbacks, never sent anywhere real. `onAccept` defaults
+/// to a navigation-only-shaped result (`completed: false`) so tests that
+/// don't care about completion still pump cleanly.
+///
+/// IMPORTANT: `overrideWith` may invoke its factory more than once (e.g.
+/// `autoDispose` recreating the provider) — this class must therefore be
+/// constructed FRESH on every factory call (`() => _FakeTodayController(...)`),
+/// never hoisted to a single shared instance reused across calls (Riverpod
+/// rejects re-initializing the same Notifier instance a second time). Any
+/// state a test wants to inspect afterward is threaded through as a plain
+/// callback into a local variable in the test itself, which safely
+/// accumulates across however many instances actually get created.
 class _FakeTodayController extends TodayController {
-  _FakeTodayController({this.onMarkDone});
+  _FakeTodayController({
+    this.onAccept,
+    this.onShown,
+    this.onDismiss,
+    this.onSnooze,
+    this.onFeedback,
+  });
 
-  final Future<MagicTapResult> Function(String planId)? onMarkDone;
+  final Future<TodayActionAcceptResult> Function(NextBestAction action)?
+      onAccept;
+  final void Function(NextBestAction action)? onShown;
+  final void Function(NextBestAction action, DismissReason reason)? onDismiss;
+  final void Function(NextBestAction action, SnoozeWindow window)? onSnooze;
+  final void Function(NextBestAction action, bool positive)? onFeedback;
 
   @override
   Future<TodayResponse> build() async => TodayResponse.fromJson({
@@ -105,14 +192,31 @@ class _FakeTodayController extends TodayController {
       });
 
   @override
-  Future<MagicTapResult> markDone(String planId) {
-    if (onMarkDone != null) return onMarkDone!(planId);
-    return Future.value(MagicTapResult(
-      planId: planId,
-      status: 'done',
-      loggedKcal: 300,
-      deductions: const [],
-    ));
+  Future<void> recordShownOnce(NextBestAction action) async {
+    onShown?.call(action);
+  }
+
+  @override
+  Future<TodayActionAcceptResult> accept(NextBestAction action) {
+    if (onAccept != null) return onAccept!(action);
+    return Future.value(
+        const TodayActionAcceptResult(accepted: true, completed: false));
+  }
+
+  @override
+  Future<void> dismiss(NextBestAction action, DismissReason reason) async {
+    onDismiss?.call(action, reason);
+  }
+
+  @override
+  Future<void> snooze(NextBestAction action, SnoozeWindow window) async {
+    onSnooze?.call(action, window);
+  }
+
+  @override
+  Future<void> sendFeedback(NextBestAction action,
+      {required bool positive}) async {
+    onFeedback?.call(action, positive);
   }
 }
 
@@ -191,14 +295,25 @@ void main() {
       expect(container.read(selectedTabProvider), SavvyTab.nutrition);
     });
 
-    testWidgets('the "Öffnen" button triggers the same navigation as the tap',
+    testWidgets(
+        'the "Öffnen" button accepts then navigates the same as the tap',
         (tester) async {
+      final fake = _FakeTodayController();
       final container = await _pump(
         tester,
         action: _action(destination: NextBestActionDestination.kitchen),
+        overrides: [
+          todayControllerProvider.overrideWith(() => _FakeTodayController(
+                onAccept: fake.onAccept,
+                onShown: fake.onShown,
+                onDismiss: fake.onDismiss,
+                onSnooze: fake.onSnooze,
+                onFeedback: fake.onFeedback,
+              )),
+        ],
       );
       await tester.tap(find.text('Öffnen'));
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(container.read(selectedTabProvider), SavvyTab.kitchen);
     });
 
@@ -304,7 +419,156 @@ void main() {
     });
   });
 
-  group('NextBestActionCard — SPEC-020A planned_meal execution CTA', () {
+  group('NextBestActionCard — SPEC-025A shown exposure', () {
+    // The actual exposure-minting/idempotency-key/dedup logic now lives
+    // entirely in `TodayController` (SPEC-025A correction — see that
+    // class's docstring) and is unit-tested directly against a repository
+    // fake in `today_controller_exposure_test.dart`. This widget only
+    // needs to prove it ASKS the controller to record shown whenever a
+    // real action renders — on first build AND on every rebuild, since
+    // `TodayController.recordShownOnce` is what's responsible for turning
+    // a same-fingerprint rebuild into a no-op network-wise.
+    testWidgets('asks the controller to record shown when a real action renders',
+        (tester) async {
+      var shownCount = 0;
+      await _pump(
+        tester,
+        action: _action(),
+        overrides: [
+          todayControllerProvider.overrideWith(
+              () => _FakeTodayController(onShown: (_) => shownCount++)),
+        ],
+      );
+      await tester.pumpAndSettle();
+      expect(shownCount, greaterThanOrEqualTo(1));
+    });
+
+    testWidgets('never asks to record shown for a null action', (tester) async {
+      var shownCount = 0;
+      await _pump(
+        tester,
+        action: null,
+        overrides: [
+          todayControllerProvider.overrideWith(
+              () => _FakeTodayController(onShown: (_) => shownCount++)),
+        ],
+      );
+      await tester.pumpAndSettle();
+      expect(shownCount, 0);
+    });
+  });
+
+  group('NextBestActionCard — SPEC-025A Warum explanation', () {
+    testWidgets('shows only backend-provided facts, expandable on tap',
+        (tester) async {
+      await _pump(
+        tester,
+        action: NextBestAction(
+          type: NextBestActionType.expiry,
+          title: 'Magerquark heute verbrauchen',
+          reason: 'Läuft morgen ab.',
+          reasonFacts: const NextBestActionReasonFacts(
+            itemNames: ['Magerquark'],
+            nearestDaysUntilExpiry: 1,
+          ),
+          action: const NextBestActionActionPayload(
+            destination: NextBestActionDestination.kitchen,
+            itemIds: [1],
+          ),
+          recommendationFingerprint: 'fp-1',
+        ),
+      );
+      expect(find.text('Warum diese Empfehlung?'), findsOneWidget);
+      expect(find.textContaining('Betrifft: Magerquark'), findsNothing);
+
+      await tester.tap(find.text('Warum diese Empfehlung?'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Betrifft: Magerquark'), findsOneWidget);
+      expect(find.textContaining('Läuft in 1 Tag(en) ab'), findsOneWidget);
+    });
+  });
+
+  group('NextBestActionCard — SPEC-025A dismiss', () {
+    testWidgets('picking a reason calls dismiss with that closed reason',
+        (tester) async {
+      var dismissCount = 0;
+      DismissReason? lastReason;
+      await _pump(
+        tester,
+        action: _action(),
+        overrides: [
+          todayControllerProvider.overrideWith(() => _FakeTodayController(
+                onDismiss: (_, reason) {
+                  dismissCount++;
+                  lastReason = reason;
+                },
+              )),
+        ],
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Verwerfen'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Jetzt nicht'));
+      await tester.pumpAndSettle();
+
+      expect(dismissCount, 1);
+      expect(lastReason, DismissReason.notNow);
+    });
+
+    testWidgets('closing the sheet without picking a reason dismisses nothing',
+        (tester) async {
+      var dismissCount = 0;
+      await _pump(
+        tester,
+        action: _action(),
+        overrides: [
+          todayControllerProvider.overrideWith(() =>
+              _FakeTodayController(onDismiss: (_, __) => dismissCount++)),
+        ],
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Verwerfen'));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(20, 20)); // dismiss the sheet by tapping outside
+      await tester.pumpAndSettle();
+
+      expect(dismissCount, 0);
+    });
+  });
+
+  group('NextBestActionCard — SPEC-025A snooze', () {
+    testWidgets('picking a window calls snooze with that semantic window',
+        (tester) async {
+      var snoozeCount = 0;
+      SnoozeWindow? lastWindow;
+      await _pump(
+        tester,
+        action: _action(),
+        overrides: [
+          todayControllerProvider.overrideWith(() => _FakeTodayController(
+                onSnooze: (_, window) {
+                  snoozeCount++;
+                  lastWindow = window;
+                },
+              )),
+        ],
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Später erinnern'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Morgen'));
+      await tester.pumpAndSettle();
+
+      expect(snoozeCount, 1);
+      expect(lastWindow, SnoozeWindow.tomorrow);
+    });
+  });
+
+  group('NextBestActionCard — SPEC-025A accept / execution CTA', () {
     testWidgets(
         'renders the explicit execution CTA, not the generic Öffnen button',
         (tester) async {
@@ -334,9 +598,11 @@ void main() {
     });
 
     testWidgets(
-        'missing plan_id renders a disabled CTA and never sends a mutation',
+        'missing plan_id renders a disabled CTA and never calls accept',
         (tester) async {
-      var callCount = 0;
+      final fake = _FakeTodayController(onAccept: (_) async {
+        fail('accept must never be called for a missing plan_id');
+      });
       await _pump(
         tester,
         action: _action(
@@ -345,17 +611,13 @@ void main() {
           planId: null,
         ),
         overrides: [
-          todayControllerProvider.overrideWith(
-            () => _FakeTodayController(onMarkDone: (planId) async {
-              callCount++;
-              return MagicTapResult(
-                planId: planId,
-                status: 'done',
-                loggedKcal: 300,
-                deductions: const [],
-              );
-            }),
-          ),
+          todayControllerProvider.overrideWith(() => _FakeTodayController(
+                onAccept: fake.onAccept,
+                onShown: fake.onShown,
+                onDismiss: fake.onDismiss,
+                onSnooze: fake.onSnooze,
+                onFeedback: fake.onFeedback,
+              )),
         ],
       );
 
@@ -365,7 +627,6 @@ void main() {
       await tester.tap(find.text('Als gegessen markieren'),
           warnIfMissed: false);
       await tester.pumpAndSettle();
-      expect(callCount, 0);
     });
 
     testWidgets('empty (non-null) plan_id also renders a disabled CTA',
@@ -383,9 +644,14 @@ void main() {
     });
 
     testWidgets(
-        'tapping the CTA calls markDone with the exact backend-provided plan id',
+        'tapping the CTA calls accept with the exact backend-provided action',
         (tester) async {
-      String? calledWith;
+      NextBestAction? calledWith;
+      final fake = _FakeTodayController(onAccept: (action) async {
+        calledWith = action;
+        return const TodayActionAcceptResult(
+            accepted: true, completed: true, loggedKcal: 420);
+      });
       await _pump(
         tester,
         action: _action(
@@ -394,29 +660,29 @@ void main() {
           planId: 'plan-xyz-789',
         ),
         overrides: [
-          todayControllerProvider.overrideWith(
-            () => _FakeTodayController(onMarkDone: (planId) async {
-              calledWith = planId;
-              return MagicTapResult(
-                planId: planId,
-                status: 'done',
-                loggedKcal: 420,
-                deductions: const [],
-              );
-            }),
-          ),
+          todayControllerProvider.overrideWith(() => _FakeTodayController(
+                onAccept: fake.onAccept,
+                onShown: fake.onShown,
+                onDismiss: fake.onDismiss,
+                onSnooze: fake.onSnooze,
+                onFeedback: fake.onFeedback,
+              )),
         ],
       );
 
       await tester.tap(find.text('Als gegessen markieren'));
       await tester.pumpAndSettle();
 
-      expect(calledWith, 'plan-xyz-789');
+      expect(calledWith?.action.planId, 'plan-xyz-789');
     });
 
     testWidgets(
         'successful completion shows the success SnackBar with the returned '
         'kcal and restores the CTA', (tester) async {
+      final fake = _FakeTodayController(
+        onAccept: (action) async => const TodayActionAcceptResult(
+            accepted: true, completed: true, loggedKcal: 512),
+      );
       await _pump(
         tester,
         action: _action(
@@ -425,16 +691,13 @@ void main() {
           planId: 'plan-1',
         ),
         overrides: [
-          todayControllerProvider.overrideWith(
-            () => _FakeTodayController(
-              onMarkDone: (planId) async => MagicTapResult(
-                planId: planId,
-                status: 'done',
-                loggedKcal: 512,
-                deductions: const [],
-              ),
-            ),
-          ),
+          todayControllerProvider.overrideWith(() => _FakeTodayController(
+                onAccept: fake.onAccept,
+                onShown: fake.onShown,
+                onDismiss: fake.onDismiss,
+                onSnooze: fake.onSnooze,
+                onFeedback: fake.onFeedback,
+              )),
         ],
       );
 
@@ -447,9 +710,10 @@ void main() {
       expect(find.byType(CircularProgressIndicator), findsNothing);
     });
 
-    testWidgets(
-        'a real ApiException failure surfaces its message, never a false '
-        'success, and restores the CTA', (tester) async {
+    testWidgets('completion feedback thumbs-up calls sendFeedback(positive: true)',
+        (tester) async {
+      var feedbackCount = 0;
+      bool? lastPositive;
       await _pump(
         tester,
         action: _action(
@@ -458,14 +722,48 @@ void main() {
           planId: 'plan-1',
         ),
         overrides: [
-          todayControllerProvider.overrideWith(
-            () => _FakeTodayController(
-              onMarkDone: (planId) async {
-                throw const ApiException(
-                    statusCode: 422, message: 'Nicht genug Zutaten.');
-              },
-            ),
-          ),
+          todayControllerProvider.overrideWith(() => _FakeTodayController(
+                onAccept: (action) async => const TodayActionAcceptResult(
+                    accepted: true, completed: true, loggedKcal: 300),
+                onFeedback: (_, positive) {
+                  feedbackCount++;
+                  lastPositive = positive;
+                },
+              )),
+        ],
+      );
+
+      await tester.tap(find.text('Als gegessen markieren'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.thumb_up_outlined));
+      await tester.pump();
+
+      expect(feedbackCount, 1);
+      expect(lastPositive, true);
+    });
+
+    testWidgets(
+        'a real ApiException failure surfaces its message, never a false '
+        'success, and restores the CTA', (tester) async {
+      final fake = _FakeTodayController(onAccept: (_) async {
+        throw const ApiException(
+            statusCode: 422, message: 'Nicht genug Zutaten.');
+      });
+      await _pump(
+        tester,
+        action: _action(
+          type: NextBestActionType.plannedMeal,
+          destination: NextBestActionDestination.today,
+          planId: 'plan-1',
+        ),
+        overrides: [
+          todayControllerProvider.overrideWith(() => _FakeTodayController(
+                onAccept: fake.onAccept,
+                onShown: fake.onShown,
+                onDismiss: fake.onDismiss,
+                onSnooze: fake.onSnooze,
+                onFeedback: fake.onFeedback,
+              )),
         ],
       );
 
@@ -480,6 +778,9 @@ void main() {
     testWidgets(
         'an unexpected (non-ApiException) failure shows the honest generic '
         'error message', (tester) async {
+      final fake = _FakeTodayController(
+        onAccept: (_) async => throw StateError('boom, not an ApiException'),
+      );
       await _pump(
         tester,
         action: _action(
@@ -488,12 +789,13 @@ void main() {
           planId: 'plan-1',
         ),
         overrides: [
-          todayControllerProvider.overrideWith(
-            () => _FakeTodayController(
-              onMarkDone: (planId) async =>
-                  throw StateError('boom, not an ApiException'),
-            ),
-          ),
+          todayControllerProvider.overrideWith(() => _FakeTodayController(
+                onAccept: fake.onAccept,
+                onShown: fake.onShown,
+                onDismiss: fake.onDismiss,
+                onSnooze: fake.onSnooze,
+                onFeedback: fake.onFeedback,
+              )),
         ],
       );
 
@@ -505,15 +807,14 @@ void main() {
 
     testWidgets(
         'a second tap while the first request is in flight does not trigger '
-        'a second completion call (deterministic Completer control — no '
+        'a second accept call (deterministic Completer control — no '
         'Future.delayed, no timers, no wall-clock timing)', (tester) async {
-      // SPEC-020A test hardening: the first `markDone` call resolves ONLY
-      // when this test explicitly calls `completer.complete(...)` below —
-      // never on a wall-clock delay — so "the first request is still
-      // unresolved" is a fact this test directly controls, not something
-      // it merely hopes a race lands on.
       var callCount = 0;
-      final completer = Completer<MagicTapResult>();
+      final completer = Completer<TodayActionAcceptResult>();
+      final fake = _FakeTodayController(onAccept: (_) async {
+        callCount++;
+        return completer.future;
+      });
       await _pump(
         tester,
         action: _action(
@@ -522,55 +823,41 @@ void main() {
           planId: 'plan-1',
         ),
         overrides: [
-          todayControllerProvider.overrideWith(
-            () => _FakeTodayController(onMarkDone: (planId) async {
-              callCount++;
-              return completer.future;
-            }),
-          ),
+          todayControllerProvider.overrideWith(() => _FakeTodayController(
+                onAccept: fake.onAccept,
+                onShown: fake.onShown,
+                onDismiss: fake.onDismiss,
+                onSnooze: fake.onSnooze,
+                onFeedback: fake.onFeedback,
+              )),
         ],
       );
 
-      // Before the first tap: idle CTA, nothing in flight yet.
       expect(find.text('Als gegessen markieren'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(callCount, 0);
 
       await tester.tap(find.text('Als gegessen markieren'));
-      // Exactly one frame — enough for the synchronous `setState(() =>
-      // _isCompleting = true)` that runs before the `await` on `markDone`
-      // to propagate; `completer.future` is still deliberately unresolved.
       await tester.pump();
 
-      // While the first request is genuinely still pending:
       expect(callCount, 1);
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
       final busyButton = tester.widget<FilledButton>(find.byType(FilledButton));
       expect(busyButton.onPressed, isNull,
-          reason: 'the execution button must be disabled while a '
-              'completion request is in flight');
+          reason: 'the execution button must be disabled while an accept '
+              'request is in flight');
       expect(find.textContaining('Guten Appetit'), findsNothing);
 
-      // Second tap attempt while still pending — targets the actual
-      // FilledButton (not just its now-absent text label), proving the
-      // disabled surface itself receives no actionable callback rather
-      // than merely observing that the label disappeared.
       await tester.tap(find.byType(FilledButton));
       await tester.pump();
 
       expect(callCount, 1,
           reason: 'a tap on the disabled button while the first request '
-              'is pending must never start a second markDone call');
-      expect(find.byType(CircularProgressIndicator), findsOneWidget,
-          reason: 'the original request is still pending');
+              'is pending must never start a second accept call');
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
-      // Now explicitly resolve the original (and only) request.
-      completer.complete(const MagicTapResult(
-        planId: 'plan-1',
-        status: 'done',
-        loggedKcal: 300,
-        deductions: [],
-      ));
+      completer.complete(const TodayActionAcceptResult(
+          accepted: true, completed: true, loggedKcal: 300));
       await tester.pumpAndSettle();
 
       expect(find.text('Guten Appetit! 300 kcal geloggt.'), findsOneWidget);
@@ -583,9 +870,13 @@ void main() {
     });
 
     testWidgets(
-        'tapping the card body/header does NOT trigger markDone — only the '
-        'explicit CTA may mutate', (tester) async {
+        'tapping the card body/header does NOT trigger accept — only the '
+        'explicit CTA may record intent/mutate', (tester) async {
       var callCount = 0;
+      final fake = _FakeTodayController(onAccept: (_) async {
+        callCount++;
+        return const TodayActionAcceptResult(accepted: true, completed: true, loggedKcal: 300);
+      });
       final container = await _pump(
         tester,
         action: _action(
@@ -595,17 +886,13 @@ void main() {
           planId: 'plan-1',
         ),
         overrides: [
-          todayControllerProvider.overrideWith(
-            () => _FakeTodayController(onMarkDone: (planId) async {
-              callCount++;
-              return MagicTapResult(
-                planId: planId,
-                status: 'done',
-                loggedKcal: 300,
-                deductions: const [],
-              );
-            }),
-          ),
+          todayControllerProvider.overrideWith(() => _FakeTodayController(
+                onAccept: fake.onAccept,
+                onShown: fake.onShown,
+                onDismiss: fake.onDismiss,
+                onSnooze: fake.onSnooze,
+                onFeedback: fake.onFeedback,
+              )),
         ],
       );
 

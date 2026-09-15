@@ -35,6 +35,95 @@ class TodayRepository {
     final json = await _client.postObject('/meals/$workspaceId/$planId/done');
     return MagicTapResult.fromJson(json);
   }
+
+  // --- SPEC-025A: Today Action Lifecycle (corrected exposure model) -----
+  //
+  // `POST /today/{workspace_id}/next-best-action/...`. `recordShown` is the
+  // ONLY call that carries `action_type`/`recommendation_fingerprint` — it
+  // mints (or idempotently replays, via [idempotencyKey]) a server-issued
+  // `exposure_id`. Every OTHER lifecycle call (dismiss/snooze/feedback/
+  // accept) carries ONLY that `exposure_id` — the backend looks up its
+  // `action_type`/`recommendation_fingerprint` from the exposure's own
+  // `shown` row (see `today/actions_service.py::_load_exposure`), never
+  // trusting a client-resent value. Never called from a background
+  // fetch/prefetch/retry-of-GET — see `TodayController` for the exposure
+  // cache that decides WHEN `shown` is actually sent and which
+  // `idempotencyKey` a given attempt reuses vs. regenerates.
+
+  /// Records that [action] was actually presented to the user.
+  /// [idempotencyKey] identifies ONE logical shown submission — retrying
+  /// this call with the SAME key always replays the SAME exposure; a
+  /// genuinely new exposure of this recommendation (e.g. after an earlier
+  /// snooze expires) must use a NEW key (see `TodayController`).
+  Future<TodayActionEventResult> recordShown(
+    String workspaceId,
+    NextBestAction action, {
+    required String idempotencyKey,
+  }) async {
+    final json = await _client.postObject(
+      '/today/$workspaceId/next-best-action/shown',
+      body: {
+        'action_type': action.type.wireValue,
+        'recommendation_fingerprint': action.recommendationFingerprint,
+        'idempotency_key': idempotencyKey,
+        'reason_facts': action.reasonFacts.toJson(),
+      },
+    );
+    return TodayActionEventResult.fromJson(json);
+  }
+
+  Future<TodayActionEventResult> dismiss(
+    String workspaceId,
+    String exposureId,
+    DismissReason reason,
+  ) async {
+    final json = await _client.postObject(
+      '/today/$workspaceId/next-best-action/dismiss',
+      body: {'exposure_id': exposureId, 'dismiss_reason': reason.wireValue},
+    );
+    return TodayActionEventResult.fromJson(json);
+  }
+
+  Future<TodayActionEventResult> snooze(
+    String workspaceId,
+    String exposureId,
+    SnoozeWindow window,
+  ) async {
+    final json = await _client.postObject(
+      '/today/$workspaceId/next-best-action/snooze',
+      body: {'exposure_id': exposureId, 'snooze_window': window.wireValue},
+    );
+    return TodayActionEventResult.fromJson(json);
+  }
+
+  Future<TodayActionEventResult> sendFeedback(
+    String workspaceId,
+    String exposureId, {
+    required bool positive,
+  }) async {
+    final json = await _client.postObject(
+      '/today/$workspaceId/next-best-action/feedback',
+      body: {'exposure_id': exposureId, 'positive': positive},
+    );
+    return TodayActionEventResult.fromJson(json);
+  }
+
+  /// Records the user's deliberate intent to follow [action] — and, ONLY
+  /// for `plannedMeal`, atomically invokes the canonical Meal Completion
+  /// command server-side and reports `completed: true` on real success.
+  /// Every other type stays navigation-only (`completed` is always
+  /// false) — see `TodayActionAcceptResult`'s docstring.
+  Future<TodayActionAcceptResult> accept(
+    String workspaceId,
+    String exposureId,
+    NextBestAction action,
+  ) async {
+    final json = await _client.postObject(
+      '/today/$workspaceId/next-best-action/accept',
+      body: {'exposure_id': exposureId, 'action': action.action.toJson()},
+    );
+    return TodayActionAcceptResult.fromJson(json);
+  }
 }
 
 final todayRepositoryProvider = Provider<TodayRepository>(
