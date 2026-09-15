@@ -50,8 +50,12 @@ class FakeTodayRepository implements TodayRepository {
   Map<String, dynamic>? nextBestActionJson;
 
   @override
-  Future<TodayResponse> fetchToday(String workspaceId) async =>
+  Future<TodayResponse> fetchToday(String workspaceId, {Set<TodayContext> context = const {}}) async =>
       TodayResponse.fromJson(_todayJson(nextBestAction: nextBestActionJson));
+
+  @override
+  Future<TodayActionEventResult> replaced(String workspaceId, String exposureId) =>
+      throw UnimplementedError();
 
   @override
   Future<MagicTapResult> markMealDone(String workspaceId, String planId) async =>

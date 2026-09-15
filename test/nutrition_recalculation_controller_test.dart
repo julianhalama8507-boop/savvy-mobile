@@ -116,7 +116,11 @@ class FakeTodayRepository implements TodayRepository {
   int fetchCount = 0;
 
   @override
-  Future<TodayResponse> fetchToday(String workspaceId) async {
+  Future<TodayActionEventResult> replaced(String workspaceId, String exposureId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<TodayResponse> fetchToday(String workspaceId, {Set<TodayContext> context = const {}}) async {
     fetchCount++;
     return TodayResponse.fromJson({
       'workspace_id': workspaceId,

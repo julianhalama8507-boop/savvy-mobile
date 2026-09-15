@@ -60,13 +60,18 @@ class FakeTodayRepository implements TodayRepository {
   double totalOnNextFetch = 0;
 
   @override
-  Future<TodayResponse> fetchToday(String workspaceId) async {
+  Future<TodayResponse> fetchToday(String workspaceId, {Set<TodayContext> context = const {}}) async {
     fetchCount++;
     return TodayResponse.fromJson(_todayJson(total: totalOnNextFetch));
   }
 
   @override
   Future<MagicTapResult> markMealDone(String workspaceId, String planId) =>
+      throw UnimplementedError();
+
+  // SPEC-025B: unused by this test file.
+  @override
+  Future<TodayActionEventResult> replaced(String workspaceId, String exposureId) =>
       throw UnimplementedError();
 
   // SPEC-025A: unused by this test file.

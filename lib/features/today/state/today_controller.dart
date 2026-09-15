@@ -37,18 +37,42 @@ class TodayController extends AutoDisposeAsyncNotifier<TodayResponse> {
   final Map<String, String> _idempotencyKeys = {};
   final Map<String, Future<String>> _exposures = {};
 
+  /// SPEC-025B: explicit, viewer-set, EPHEMERAL context — a plain
+  /// in-memory field, never written to `SharedPreferences` or any
+  /// profile/preference storage. It naturally resets whenever this
+  /// controller itself is recreated (this is an `AutoDispose` notifier —
+  /// leaving the Today screen and coming back starts a fresh instance),
+  /// which is exactly the "reset when Today is freshly opened" rule.
+  Set<TodayContext> _activeContext = {};
+
+  Set<TodayContext> get activeContext => Set.unmodifiable(_activeContext);
+
   @override
   Future<TodayResponse> build() {
-    return ref.watch(todayRepositoryProvider).fetchToday(ref.watch(activeWorkspaceIdProvider));
+    return ref
+        .watch(todayRepositoryProvider)
+        .fetchToday(ref.watch(activeWorkspaceIdProvider), context: _activeContext);
   }
 
   /// Re-fetches the Today payload (pull-to-refresh, retry, cross-domain sync).
   Future<void> refresh() async {
     state = const AsyncLoading<TodayResponse>().copyWithPrevious(state);
     state = await AsyncValue.guard(
-      () =>
-          ref.read(todayRepositoryProvider).fetchToday(ref.read(activeWorkspaceIdProvider)),
+      () => ref
+          .read(todayRepositoryProvider)
+          .fetchToday(ref.read(activeWorkspaceIdProvider), context: _activeContext),
     );
+  }
+
+  /// SPEC-025B: flips [ctx] on/off (both flags may coexist, no hidden
+  /// precedence between them) and re-fetches with the new context — the
+  /// backend remains the sole authority on the resulting candidate set;
+  /// this method never filters/reranks anything itself.
+  Future<void> toggleContext(TodayContext ctx) async {
+    final next = Set<TodayContext>.of(_activeContext);
+    if (!next.remove(ctx)) next.add(ctx);
+    _activeContext = next;
+    await refresh();
   }
 
   /// The Magic Tap: `POST /meals/{ws}/{plan_id}/done`, then a full
@@ -182,6 +206,64 @@ class TodayController extends AutoDisposeAsyncNotifier<TodayResponse> {
         .accept(ref.read(activeWorkspaceIdProvider), exposureId, action);
     await syncAllDomains(ref);
     return result;
+  }
+
+  // --- SPEC-025B: replacement ("Andere Idee") ----------------------------
+
+  /// Replaces [current] (the presently-shown primary) with [alternative] —
+  /// one of the SAME `TodayResponse.alternatives` the backend already
+  /// returned alongside [current], never a client-computed reordering.
+  ///
+  /// Records `replaced` for [current]'s exposure (weaker than dismiss —
+  /// see `actions_service.py::record_replaced`; it does NOT suppress
+  /// [current] from resurfacing on a later, independent refresh), then
+  /// swaps the visible primary LOCALLY and immediately — no network
+  /// round-trip is needed to show the alternative, since the backend
+  /// already sent it in this same payload. `NextBestActionCard`'s own
+  /// `didUpdateWidget` reacts to the fingerprint change and records a NEW
+  /// `shown` for [alternative] exactly as it would for any other new
+  /// primary — no special-casing needed there.
+  ///
+  /// This never mutates any domain state (no inventory/meal/shopping
+  /// change happens here), so unlike [accept]/[markDone] it deliberately
+  /// does NOT call `syncAllDomains` — Principle 3 only applies to actions
+  /// that actually change shared system state.
+  Future<void> replacePrimaryWithAlternative(
+    NextBestAction current,
+    NextBestAction alternative,
+  ) async {
+    final exposureId = await _exposureIdFor(current);
+    try {
+      await ref
+          .read(todayRepositoryProvider)
+          .replaced(ref.read(activeWorkspaceIdProvider), exposureId);
+    } finally {
+      // Concluded either way: even if the write failed in flight, this
+      // exposure's presentation is over from the UI's point of view —
+      // matches dismiss/snooze's same finally-less-but-equivalent
+      // behavior (a failed write there still calls _concludeExposure
+      // via the caller's own error handling at the widget layer).
+      _concludeExposure(current);
+    }
+
+    final previous = state.value;
+    if (previous == null) return; // stale/disposed — nothing to swap locally.
+    final remainingAlternatives = previous.alternatives
+        .where((a) => a.recommendationFingerprint != alternative.recommendationFingerprint)
+        .toList(growable: false);
+    state = AsyncData(
+      TodayResponse(
+        workspaceId: previous.workspaceId,
+        date: previous.date,
+        dayState: previous.dayState,
+        recommendation: previous.recommendation,
+        nextBestAction: alternative,
+        alternatives: remainingAlternatives,
+        tiles: previous.tiles,
+        macros: previous.macros,
+        plan: previous.plan,
+      ),
+    );
   }
 }
 

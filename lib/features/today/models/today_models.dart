@@ -286,6 +286,8 @@ class NextBestActionReasonFacts {
     this.remainingProteinG,
     this.recipeName,
     this.expiringItemNames,
+    this.previewKcal,
+    this.previewProteinG,
   });
 
   final int? count;
@@ -296,6 +298,12 @@ class NextBestActionReasonFacts {
   // SPEC-016B (planned_meal only).
   final String? recipeName;
   final List<String>? expiringItemNames;
+  // SPEC-025C: truthful consequence preview — ONLY ever non-null when the
+  // backend's own canonical nutrition fact actually exists (a planned
+  // meal's already-stored kcal/protein, or a recipe's optional nutrition
+  // snapshot). `null` means "unknown", never rendered as `0`.
+  final double? previewKcal;
+  final double? previewProteinG;
 
   factory NextBestActionReasonFacts.fromJson(Map<String, dynamic> json) =>
       NextBestActionReasonFacts(
@@ -316,6 +324,12 @@ class NextBestActionReasonFacts {
         expiringItemNames: (json['expiring_item_names'] as List<dynamic>?)
             ?.map((e) => e as String)
             .toList(),
+        previewKcal: json['preview_kcal'] == null
+            ? null
+            : _asDouble(json['preview_kcal']),
+        previewProteinG: json['preview_protein_g'] == null
+            ? null
+            : _asDouble(json['preview_protein_g']),
       );
 
   /// SPEC-025A: echoed back, unmodified, as the optional audit snapshot on
@@ -398,6 +412,28 @@ String _destinationWireValue(NextBestActionDestination destination) =>
       NextBestActionDestination.recipes => 'recipes',
     };
 
+/// SPEC-025C: one PERSONAL explanation entry — closed vocabulary only
+/// (mirrors `today/schemas.py::PersonalFitReason`). Never rendered as
+/// free-form prose; the UI maps [code] to a fixed, translated label.
+class PersonalFitReason {
+  const PersonalFitReason({
+    required this.code,
+    required this.evidenceCount,
+    required this.windowDays,
+  });
+
+  final String code;
+  final int evidenceCount;
+  final int windowDays;
+
+  factory PersonalFitReason.fromJson(Map<String, dynamic> json) =>
+      PersonalFitReason(
+        code: json['code'] as String? ?? '',
+        evidenceCount: _asInt(json['evidence_count']),
+        windowDays: _asInt(json['window_days']),
+      );
+}
+
 /// Mirrors `NextBestActionOut` — SPEC-016A's canonical, cross-domain
 /// Decision Layer contract: exactly one deterministic, explainable top
 /// candidate (see `savvy/domain/today/decision.py`). This is the field the
@@ -411,6 +447,8 @@ class NextBestAction {
     required this.reasonFacts,
     required this.action,
     required this.recommendationFingerprint,
+    this.personalFitReasons = const [],
+    this.contextEffects = const [],
   });
 
   final NextBestActionType type;
@@ -428,6 +466,17 @@ class NextBestAction {
   /// is actually presented and receives a server-issued `exposure_id` in
   /// return. See `TodayController`'s module docstring for the full model.
   final String recommendationFingerprint;
+
+  /// SPEC-025C: PERSONAL explanation entries — viewer-specific,
+  /// event-derived, minimum-evidence-gated. Empty whenever the backend
+  /// found no qualifying evidence; never computed or guessed client-side
+  /// (see `mobile_c` scope rule: mobile may only DISPLAY this).
+  final List<PersonalFitReason> personalFitReasons;
+
+  /// SPEC-025B: which ephemeral context flags (`no_cooking_active`/
+  /// `away_active`) were active for THIS exact decision — purely
+  /// descriptive, echoed back from the request the client itself sent.
+  final List<String> contextEffects;
 
   /// Returns `null` for a missing action AND for a `type` this client
   /// build doesn't recognize — SPEC-016A's forward/backward-compatibility
@@ -456,8 +505,37 @@ class NextBestAction {
           json['action'] as Map<String, dynamic>? ?? const {}),
       recommendationFingerprint:
           json['recommendation_fingerprint'] as String? ?? '',
+      personalFitReasons: (json['personal_fit_reasons'] as List<dynamic>?)
+              ?.map((e) => PersonalFitReason.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          const [],
+      contextEffects: (json['context_effects'] as List<dynamic>?)
+              ?.map((e) => e as String)
+              .toList() ??
+          const [],
     );
   }
+}
+
+/// SPEC-025B: the closed, ephemeral context vocabulary — mirrors the
+/// backend's `TodayContextOption` exactly. Explicit, request-scoped only:
+/// NEVER persisted to `SharedPreferences` or any user profile — see
+/// `TodayController`'s context state for where this actually lives (a
+/// plain in-memory `Set`, reset whenever the controller itself is
+/// recreated, i.e. whenever the Today screen is freshly opened).
+enum TodayContext { noCooking, away }
+
+extension TodayContextWire on TodayContext {
+  String get wireValue => switch (this) {
+        TodayContext.noCooking => 'no_cooking',
+        TodayContext.away => 'away',
+      };
+
+  /// Short, low-friction German label for the context chip row.
+  String get label => switch (this) {
+        TodayContext.noCooking => 'Kein Kochen',
+        TodayContext.away => 'Unterwegs',
+      };
 }
 
 /// SPEC-025A: the closed dismiss-reason vocabulary — mirrors the backend's
@@ -646,6 +724,7 @@ class TodayResponse {
     required this.dayState,
     required this.recommendation,
     required this.nextBestAction,
+    this.alternatives = const [],
     required this.tiles,
     required this.macros,
     required this.plan,
@@ -668,6 +747,12 @@ class TodayResponse {
   /// is still very much in progress (see `NextBestActionCard`'s empty
   /// state, which keeps the two meanings visually distinct).
   final NextBestAction? nextBestAction;
+
+  /// SPEC-025B: at most two runner-up candidates from the SAME backend
+  /// ranking pass [nextBestAction] came from — never client-reranked, never
+  /// rendered as a list. See `TodayController.replacePrimaryWithAlternative`
+  /// for the ONE place this is consumed (the "Andere Idee" affordance).
+  final List<NextBestAction> alternatives;
   final List<StatusTileData> tiles;
   final MacroSummary macros;
   final List<MealPlanItem> plan;
@@ -682,6 +767,10 @@ class TodayResponse {
             json['recommendation'] as Map<String, dynamic>? ?? const {}),
         nextBestAction: NextBestAction.fromJson(
             json['next_best_action'] as Map<String, dynamic>?),
+        alternatives: (json['alternatives'] as List<dynamic>? ?? const [])
+            .map((a) => NextBestAction.fromJson(a as Map<String, dynamic>))
+            .whereType<NextBestAction>()
+            .toList(),
         tiles: (json['tiles'] as List<dynamic>? ?? const [])
             .map((t) => StatusTileData.fromJson(t as Map<String, dynamic>))
             .toList(),

@@ -22,8 +22,20 @@ class TodayRepository {
 
   final ApiClient _client;
 
-  Future<TodayResponse> fetchToday(String workspaceId) async {
-    final json = await _client.getObject('/today/$workspaceId');
+  /// SPEC-025B: [context] is explicit, request-scoped only — sent as
+  /// repeated `context=` query parameters, never persisted anywhere on
+  /// this client (see `TodayController`'s in-memory-only context state).
+  /// Omitting it (the default) behaves exactly as before.
+  Future<TodayResponse> fetchToday(
+    String workspaceId, {
+    Set<TodayContext> context = const {},
+  }) async {
+    final json = await _client.getObject(
+      '/today/$workspaceId',
+      query: context.isEmpty
+          ? null
+          : {'context': context.map((c) => c.wireValue).toList()},
+    );
     return TodayResponse.fromJson(json);
   }
 
@@ -92,6 +104,23 @@ class TodayRepository {
     final json = await _client.postObject(
       '/today/$workspaceId/next-best-action/snooze',
       body: {'exposure_id': exposureId, 'snooze_window': window.wireValue},
+    );
+    return TodayActionEventResult.fromJson(json);
+  }
+
+  /// SPEC-025B: records that the currently shown [exposureId] was replaced
+  /// by "Andere Idee". Weaker than dismiss/snooze — never enters
+  /// persistent suppression or SPEC-025C's personal-fit learning (see
+  /// `actions_service.py::record_replaced`). The caller is responsible for
+  /// then recording a NEW `shown` for whichever alternative becomes the
+  /// new visible primary — this call never does that itself.
+  Future<TodayActionEventResult> replaced(
+    String workspaceId,
+    String exposureId,
+  ) async {
+    final json = await _client.postObject(
+      '/today/$workspaceId/next-best-action/replaced',
+      body: {'exposure_id': exposureId},
     );
     return TodayActionEventResult.fromJson(json);
   }
