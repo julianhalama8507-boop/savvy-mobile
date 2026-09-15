@@ -15,10 +15,17 @@ dependencies:
   cupertino_icons: ^1.0.8
   dio: ^5.7.0
   flutter_riverpod: ^2.6.1
+  # Direct dependency (not just transitive-via-dio) so ApiClient can
+  # explicitly type the receipt-photo upload's Content-Type.
+  http_parser: ^4.0.2
 
   # SPEC-011B Phase 2 — real barcode/QR scanning for the Calories scan
   # entry point (camera -> backend product-lookup -> confirm -> log).
   mobile_scanner: ^5.2.3
+  # SPEC-024 — receipt-photo capture (camera or gallery) for Purchase
+  # Draft extraction. The image is read into memory client-side and
+  # uploaded once as multipart form data; never persisted locally.
+  image_picker: ^1.1.2
   # SPEC-011B Phase 2 — local-only onboarding resume cache (UX helper,
   # never authoritative; the backend onboarding gate remains the source
   # of truth — see features/onboarding/data/onboarding_local_cache.dart).

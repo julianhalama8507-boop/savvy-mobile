@@ -128,6 +128,38 @@
       }
     },
     {
+      "id": "receipt_draft_extract",
+      "source_file": "lib/features/purchases/data/purchases_repository.dart",
+      "source_method": "extractReceiptDraft",
+      "method": "POST",
+      "path": "/ai/{workspace_id}/receipt-draft/extract",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "_request_note": "multipart/form-data (a single 'file' field) — outside this checker's application/json-only request-body validation; see check_contract.py's request-body section, which no-ops when no application/json content is documented.",
+      "response": {
+        "status": 200, "shape": "object", "tolerant": false,
+        "required": {
+          "lines": {"type": "array", "nullable": false},
+          "status": {"type": "string", "nullable": false},
+          "provider": {"type": "string", "nullable": false},
+          "degraded": {"type": "boolean", "nullable": false},
+          "error_code": {"type": "string", "nullable": true},
+          "model": {"type": "string", "nullable": true},
+          "request_id": {"type": "string", "nullable": false}
+        },
+        "item_required": {
+          "path": "lines[]",
+          "fields": {
+            "raw_text": {"type": "string", "nullable": false},
+            "kind": {"type": "string", "nullable": false},
+            "confidence": {"type": "string", "nullable": false}
+          }
+        }
+      }
+    },
+    {
       "id": "shopping_fetch_list",
       "source_file": "lib/features/shopping/data/shopping_repository.dart",
       "source_method": "fetchList",
@@ -354,6 +386,36 @@
         }
       },
       "response": {"status": 201, "shape": "object", "tolerant": true, "required": {}}
+    },
+    {
+      "id": "purchase_confirm",
+      "source_file": "lib/features/purchases/data/purchases_repository.dart",
+      "source_method": "confirmPurchase",
+      "method": "POST",
+      "path": "/purchases/{workspace_id}",
+      "path_params": ["workspace_id"],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "idempotency_key": {"type": "string", "nullable": false},
+          "lines": {"type": "array", "nullable": false}
+        },
+        "conditionally_sent": {
+          "merchant": {"type": "string", "nullable": false},
+          "finance": {"type": "object", "nullable": false}
+        }
+      },
+      "response": {
+        "status": 201, "shape": "object", "tolerant": true,
+        "required": {
+          "id": {"type": "string", "nullable": false},
+          "workspace_id": {"type": "string", "nullable": false},
+          "occurred_at": {"type": "string", "nullable": false},
+          "lines": {"type": "array", "nullable": false},
+          "replayed": {"type": "boolean", "nullable": false}
+        }
+      }
     },
     {
       "id": "today_fetch",

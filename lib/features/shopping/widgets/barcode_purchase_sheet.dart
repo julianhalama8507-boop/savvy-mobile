@@ -29,6 +29,16 @@ import '../state/shopping_controller.dart';
 /// purchase itself (see `ShoppingRepository.barcodePurchase`'s docstring) —
 /// a provider outage degrades this screen to manual entry, never blocks a
 /// confirmed purchase.
+///
+/// SPEC-024: no longer wired to any UI entry point — Shopping's overflow
+/// menu now opens `purchases/widgets/purchase_capture_screen.dart`'s
+/// unified Capture Purchase flow instead, whose own barcode input method
+/// goes through the canonical `POST /purchases/{workspace_id}` command
+/// rather than `POST /shopping/{ws}/barcode-purchase`. This sheet (and the
+/// backend endpoint it calls, and `ShoppingController.purchaseByBarcode`)
+/// is left in place, still covered by `test/barcode_purchase_flow_test.dart`,
+/// rather than deleted — no known external caller of the endpoint has been
+/// ruled out, so removing it is deferred to a dedicated later cleanup SPEC.
 Future<void> showBarcodePurchaseSheet(BuildContext context) {
   return Navigator.of(context).push(
     MaterialPageRoute(fullscreenDialog: true, builder: (_) => const _BarcodePurchaseFlow()),

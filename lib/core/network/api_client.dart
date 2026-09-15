@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http_parser/http_parser.dart';
 
 import '../../features/auth/state/session_controller.dart';
 import '../config/app_config.dart';
@@ -145,6 +146,34 @@ class ApiClient {
         queryParameters: query,
         cancelToken: cancelToken,
         options: headers != null ? Options(headers: headers) : null,
+      ),
+    );
+    return response ?? const <String, dynamic>{};
+  }
+
+  /// POST a single binary file as `multipart/form-data`, returning a JSON
+  /// object. SPEC-024: used for receipt-photo upload — the field name is
+  /// always `file`, matching the backend's `UploadFile = File(...)`
+  /// parameter (`savvy/domain/ai/router.py::extract_receipt_draft`).
+  Future<Map<String, dynamic>> postMultipartFile(
+    String path, {
+    required List<int> bytes,
+    required String filename,
+    required String contentType,
+    CancelToken? cancelToken,
+  }) async {
+    final formData = FormData.fromMap({
+      'file': MultipartFile.fromBytes(
+        bytes,
+        filename: filename,
+        contentType: MediaType.parse(contentType),
+      ),
+    });
+    final response = await _request<Map<String, dynamic>>(
+      () => _dio.post<Map<String, dynamic>>(
+        path,
+        data: formData,
+        cancelToken: cancelToken,
       ),
     );
     return response ?? const <String, dynamic>{};

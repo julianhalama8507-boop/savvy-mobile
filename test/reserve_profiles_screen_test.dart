@@ -4,12 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:savvy/features/auth/state/session_controller.dart';
 import 'package:savvy/features/household/models/household_models.dart';
 import 'package:savvy/features/household/state/household_controller.dart';
+import 'package:savvy/features/purchases/widgets/purchase_capture_screen.dart';
 import 'package:savvy/features/shopping/data/shopping_repository.dart';
 import 'package:savvy/features/shopping/models/shopping_models.dart';
 import 'package:savvy/features/shopping/reserve_profiles_screen.dart';
 import 'package:savvy/features/shopping/shopping_screen.dart';
 import 'package:savvy/features/shopping/state/reserve_profiles_controller.dart';
-import 'package:savvy/features/shopping/widgets/scan_placeholder_sheet.dart';
 
 /// SPEC-017C: focused tests for the reserve-management screen — list,
 /// empty state, canonical-unit copy, edit/delete flows through the shared
@@ -355,7 +355,7 @@ void main() {
       await tester.pump();
     }
 
-    testWidgets('lists exactly the three overflow actions, no 4th AppBar icon',
+    testWidgets('lists exactly the two overflow actions, no 4th AppBar icon',
         (tester) async {
       await pumpShoppingScreen(tester, FakeShoppingRepository());
 
@@ -366,37 +366,32 @@ void main() {
       await tester.tap(find.byTooltip('Weitere Aktionen'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Barcode scannen'), findsOneWidget);
-      expect(find.text('Kassenbon scannen'), findsOneWidget);
+      // SPEC-024: the old separate "Barcode scannen" (SPEC-018A) and
+      // "Kassenbon scannen" (SPEC-003 placeholder) entries are replaced by
+      // one unified "Einkauf erfassen" entry point.
+      expect(find.text('Einkauf erfassen'), findsOneWidget);
+      expect(find.text('Barcode scannen'), findsNothing);
+      expect(find.text('Kassenbon scannen'), findsNothing);
       expect(find.text('Mindestbestände'), findsOneWidget);
     });
 
     testWidgets(
-        'SPEC-018A: Barcode scannen now opens the real barcode-purchase flow, not the placeholder',
+        'SPEC-024: Einkauf erfassen opens the unified Capture Purchase screen, not the old placeholder/legacy flows',
         (tester) async {
       await pumpShoppingScreen(tester, FakeShoppingRepository());
       await tester.tap(find.byTooltip('Weitere Aktionen'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Barcode scannen'));
+      await tester.tap(find.text('Einkauf erfassen'));
       await tester.pumpAndSettle();
 
-      // The placeholder's distinguishing body copy (unlike its title/menu
-      // label, which coincidentally also reads "Barcode scannen") must be
-      // gone — the real flow was opened instead.
-      expect(find.text(ScanMode.barcode.description), findsNothing);
+      expect(find.byType(PurchaseCaptureScreen), findsOneWidget);
+      // The new screen's own empty-state entry points are visible — this
+      // is the real unified flow, not the SPEC-003 static placeholder.
+      expect(find.text('Kassenbon fotografieren'), findsOneWidget);
+      expect(find.text('Barcode scannen'), findsOneWidget);
+      expect(find.text('Manuell erfassen'), findsOneWidget);
       // A new full-screen route was pushed on top of the Shopping AppBar.
       expect(find.text('Einkauf'), findsNothing);
-    });
-
-    testWidgets('Kassenbon scannen still opens the existing scan placeholder sheet',
-        (tester) async {
-      await pumpShoppingScreen(tester, FakeShoppingRepository());
-      await tester.tap(find.byTooltip('Weitere Aktionen'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Kassenbon scannen'));
-      await tester.pumpAndSettle();
-
-      expect(find.text(ScanMode.receiptOcr.title), findsOneWidget);
     });
 
     testWidgets('Mindestbestände pushes ReserveProfilesScreen', (tester) async {
