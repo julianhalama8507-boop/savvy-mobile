@@ -44,4 +44,55 @@ abstract final class AppConfig {
   /// Network timeouts.
   static const Duration connectTimeout = Duration(seconds: 8);
   static const Duration receiveTimeout = Duration(seconds: 12);
+
+  // --- SPEC-028: observability configuration ------------------------------
+  //
+  // Same dart-define pattern as [apiBaseUrl] above, extended for the beta
+  // analytics/crash-reporting gates. Every value here is either a build
+  // classifier (environment/commit) or a vendor PUBLIC client identifier
+  // (PostHog project API key, Sentry DSN) — both are designed by their
+  // vendors to be safe to embed in a shipped client, exactly like this file
+  // already carries no API secrets (see the class doc comment above). A
+  // vendor SERVER-side secret (Sentry auth token, PostHog personal API key)
+  // must never be added here — those belong only in CI release tooling.
+
+  /// `dev` (default), `beta`, or `production` — a build classifier, never
+  /// inferred from `kDebugMode` alone: a beta/TestFlight build is a release
+  /// build, not a debug one, so it needs its own explicit value.
+  static const String environment = String.fromEnvironment(
+    'SAVVY_ENVIRONMENT',
+    defaultValue: 'dev',
+  );
+
+  /// Build-time gate: `--dart-define=SAVVY_ANALYTICS_ENABLED=true`. Defaults
+  /// to disabled, mirroring [crashReportingEnabled]'s own default-off
+  /// contract — analytics must be an explicit per-build opt-in.
+  static const bool analyticsEnabled = bool.fromEnvironment(
+    'SAVVY_ANALYTICS_ENABLED',
+    defaultValue: false,
+  );
+
+  /// PostHog project API key — a public, write-only client identifier by
+  /// vendor design (safe to embed; see PostHog's own docs). Empty when
+  /// unset, which [ObservabilityBootstrap] treats as "not configured".
+  static const String posthogApiKey = String.fromEnvironment('SAVVY_POSTHOG_API_KEY');
+
+  /// PostHog EU Cloud ingestion host. Defaults to the real EU endpoint so a
+  /// build that sets the key but forgets the host still lands in the
+  /// correct region rather than silently falling back to US Cloud.
+  static const String posthogHost = String.fromEnvironment(
+    'SAVVY_POSTHOG_HOST',
+    defaultValue: 'https://eu.i.posthog.com',
+  );
+
+  /// Sentry DSN — a public client identifier by vendor design (the legacy
+  /// "secret" half of a DSN is deprecated and ignored by current SDKs; see
+  /// Sentry's own DSN docs). Empty when unset.
+  static const String sentryDsn = String.fromEnvironment('SAVVY_SENTRY_DSN');
+
+  /// Git commit SHA, injected by CI (`--dart-define=SAVVY_BUILD_SHA=$GITHUB_SHA`)
+  /// — never hand-entered per release. Empty when not supplied (local dev
+  /// builds), which [ReleaseMetadata] represents truthfully as "unknown"
+  /// rather than a fabricated value.
+  static const String buildSha = String.fromEnvironment('SAVVY_BUILD_SHA');
 }

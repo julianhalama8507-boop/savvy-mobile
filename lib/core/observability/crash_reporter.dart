@@ -1,13 +1,26 @@
-import 'package:flutter/foundation.dart';
+import 'dart:async';
 
-/// Crash-reporting abstraction (SPEC-023).
+import 'package:flutter/foundation.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
+
+/// Crash-reporting abstraction (SPEC-023, vendor wired in SPEC-028).
 ///
-/// No third-party crash SDK (Sentry, Crashlytics, ...) is wired yet: doing
-/// so needs a real vendor DSN/API key, which is not safely available in
-/// this environment and must never be fabricated (see CLAUDE.md "Secrets
-/// and safety"). This interface plus the environment gate in this file are
-/// the foundation a real vendor implementation plugs into later, behind
-/// [crashReporter], without touching any call site.
+/// [SentryCrashReporter] is the real vendor implementation, installed by
+/// [ObservabilityBootstrap] behind [crashReporter]. This interface is used
+/// for two DIFFERENT things, deliberately kept explicit rather than
+/// conflated (see `ObservabilityBootstrap.CrashOwnership`):
+///
+///  * EXPLICIT non-fatal capture ([recordError]) — application code
+///    deliberately reporting a caught-but-notable failure. Always routed
+///    through this interface, in every ownership mode.
+///  * AUTOMATIC uncaught-error capture ([recordFlutterError], plus
+///    [recordError] as called from `PlatformDispatcher.instance.onError`) —
+///    only wired to POLAWARE's own manual hooks in `main.dart` when Sentry
+///    itself is NOT the configured owner (see
+///    `ObservabilityBootstrap.CrashOwnership.manual`). When Sentry owns
+///    uncaught-error capture, its own SDK integrations handle this
+///    automatically and POLAWARE's manual hooks are never installed at
+///    all — see `ObservabilityBootstrap.run`.
 abstract class CrashReporter {
   /// Records a non-fatal error. [context] must never contain user-entered
   /// free text, item/recipe names, receipt content, or any other sensitive
@@ -55,6 +68,53 @@ const bool crashReportingEnabled = bool.fromEnvironment(
   defaultValue: false,
 );
 
-/// The process-wide crash reporter. A real vendor implementation, once a
-/// DSN is available, replaces this single line — no other file changes.
-final CrashReporter crashReporter = const NoOpCrashReporter();
+/// Sentry EU adapter (SPEC-028 architecture freeze).
+///
+/// Used for EXPLICIT non-fatal capture in every ownership mode — see
+/// [CrashReporter]'s class doc comment. When Sentry also owns AUTOMATIC
+/// uncaught-error capture (`ObservabilityBootstrap.CrashOwnership.sentrySdk`),
+/// that automatic path goes through Sentry's OWN SDK integrations directly
+/// (installed by `SentryFlutter.init` itself, using only its public,
+/// documented `appRunner` lifecycle — see `ObservabilityBootstrap.run`),
+/// never through this class's methods — so there is exactly one path per
+/// uncaught error (Sentry's own integration) and exactly one path per
+/// explicit call (this class), never both for the same error.
+class SentryCrashReporter implements CrashReporter {
+  const SentryCrashReporter();
+
+  @override
+  void recordError(Object error, StackTrace? stackTrace, {String? context}) {
+    // Fire-and-forget: crash reporting must never throw into, or block, the
+    // caller's own error-handling path (SPEC-028 network-resilience
+    // contract). [context] is caller-supplied and, per this class's own
+    // contract (inherited from [CrashReporter]), must already exclude any
+    // free text/sensitive payload — this method trusts, never re-validates,
+    // that contract, exactly like [NoOpCrashReporter] does.
+    unawaited(
+      Sentry.captureException(
+        error,
+        stackTrace: stackTrace,
+        hint: context != null ? Hint.withMap({'context': context}) : null,
+      ),
+    );
+  }
+
+  @override
+  void recordFlutterError(FlutterErrorDetails details) {
+    unawaited(
+      Sentry.captureException(
+        details.exception,
+        stackTrace: details.stack,
+      ),
+    );
+  }
+}
+
+/// The process-wide crash reporter. [ObservabilityBootstrap] replaces this
+/// with a real [SentryCrashReporter] when crash reporting is enabled AND a
+/// DSN is configured — no other file changes. Deliberately NOT `final`:
+/// unlike a Riverpod provider, this must be settable before `runApp` even
+/// exists (see [analytics]'s identical, established pattern in
+/// `analytics.dart`) — the only writer is [ObservabilityBootstrap], never
+/// feature code.
+CrashReporter crashReporter = const NoOpCrashReporter();

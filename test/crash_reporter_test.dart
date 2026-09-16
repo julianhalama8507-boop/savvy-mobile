@@ -28,7 +28,27 @@ void main() {
     expect(crashReportingEnabled, isFalse);
   });
 
-  test('the process-wide crashReporter is the safe no-op until a vendor is wired', () {
+  test('the process-wide crashReporter is the safe no-op by default', () {
     expect(crashReporter, isA<NoOpCrashReporter>());
+  });
+
+  group('SentryCrashReporter (SPEC-028)', () {
+    const reporter = SentryCrashReporter();
+
+    test('recordError never throws even when Sentry.init was never called — '
+        'the Sentry Dart SDK\'s own documented uninitialized-no-op '
+        'contract, exercised here so a `flutter test` run never gains a '
+        'real network dependency', () {
+      expect(() => reporter.recordError(Exception('boom'), StackTrace.current), returnsNormally);
+      expect(
+        () => reporter.recordError(Exception('boom'), StackTrace.current, context: 'unit-test'),
+        returnsNormally,
+      );
+    });
+
+    test('recordFlutterError never throws when uninitialized', () {
+      final details = FlutterErrorDetails(exception: Exception('framework boom'));
+      expect(() => reporter.recordFlutterError(details), returnsNormally);
+    });
   });
 }

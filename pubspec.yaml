@@ -35,6 +35,9 @@ dependencies:
   # access/refresh token pair. Deliberately NOT shared_preferences (that
   # store is plaintext on disk): see features/auth/data/token_storage.dart.
   flutter_secure_storage: ^10.3.4
+  posthog_flutter: ^5.43.1
+  sentry_flutter: ^8.14.2
+  package_info_plus: ^10.2.1
 
 dev_dependencies:
   flutter_test:
