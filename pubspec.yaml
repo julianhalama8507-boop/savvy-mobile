@@ -21,7 +21,7 @@ dependencies:
 
   # SPEC-011B Phase 2 — real barcode/QR scanning for the Calories scan
   # entry point (camera -> backend product-lookup -> confirm -> log).
-  mobile_scanner: ^5.2.3
+  mobile_scanner: ^6.0.11
   # SPEC-024 — receipt-photo capture (camera or gallery) for Purchase
   # Draft extraction. The image is read into memory client-side and
   # uploaded once as multipart form data; never persisted locally.
