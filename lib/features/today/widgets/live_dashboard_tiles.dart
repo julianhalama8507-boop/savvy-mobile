@@ -98,7 +98,7 @@ class LiveExpiryTile extends ConsumerWidget {
       child: kitchen.when(
         skipLoadingOnRefresh: true,
         loading: () => const _TileLoading(),
-        error: (_, __) => const _TileMessage('Küche offline — Tab prüfen.'),
+        error: (_, _) => const _TileMessage('Küche offline — Tab prüfen.'),
         data: (data) {
           if (data.radar.isEmpty) {
             return const _TileMessage('Nichts läuft in den nächsten 48h ab. 🎉');
@@ -186,7 +186,7 @@ class LiveShoppingTile extends ConsumerWidget {
       child: shopping.when(
         skipLoadingOnRefresh: true,
         loading: () => const _TileLoading(),
-        error: (_, __) => const _TileMessage('Einkauf offline — Tab prüfen.'),
+        error: (_, _) => const _TileMessage('Einkauf offline — Tab prüfen.'),
         data: (data) {
           final open =
               data.items.where((i) => !i.checked).toList(growable: false);

@@ -545,7 +545,7 @@ void main() {
         action: _action(),
         overrides: [
           todayControllerProvider.overrideWith(() =>
-              _FakeTodayController(onDismiss: (_, __) => dismissCount++)),
+              _FakeTodayController(onDismiss: (_, _) => dismissCount++)),
         ],
       );
       await tester.pumpAndSettle();

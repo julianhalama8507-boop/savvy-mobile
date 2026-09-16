@@ -51,7 +51,7 @@ class ExpiryRadarCard extends StatelessWidget {
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: radar.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 10),
+              separatorBuilder: (_, _) => const SizedBox(width: 10),
               itemBuilder: (context, index) => _RadarEntryCard(
                 entry: radar[index],
                 onUse: () => onUseInTodaysRecipe(radar[index]),

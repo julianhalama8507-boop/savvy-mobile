@@ -74,7 +74,7 @@ Future<ProviderContainer> makeContainer(FakeFoodCatalogRepository repo) async {
   // one on the next read, losing the pending Timer/CancelToken entirely.
   // A live subscription is the standard way to keep an autoDispose
   // provider alive for the duration of a test.
-  container.listen(foodSearchControllerProvider, (_, __) {});
+  container.listen(foodSearchControllerProvider, (_, _) {});
   return container;
 }
 

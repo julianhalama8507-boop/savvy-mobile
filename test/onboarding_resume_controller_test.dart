@@ -71,7 +71,7 @@ Future<ProviderContainer> makeContainer(FakeOnboardingRepository repo) async {
   // — the next read then sees a fresh state instead of the mutated one.
   // This retained listener reproduces what a real widget's `ref.watch`
   // does for the screen's lifetime, without changing production code.
-  final subscription = container.listen(onboardingFlowProvider, (_, __) {});
+  final subscription = container.listen(onboardingFlowProvider, (_, _) {});
   addTearDown(subscription.close);
 
   return container;
