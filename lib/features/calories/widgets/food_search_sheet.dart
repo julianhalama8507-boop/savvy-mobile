@@ -254,7 +254,7 @@ class _ResultsArea extends StatelessWidget {
       FoodSearchStatus.data => ListView.separated(
           padding: const EdgeInsets.symmetric(horizontal: Spacing.lg),
           itemCount: search.results.length,
-          separatorBuilder: (_, __) => const Divider(height: 1),
+          separatorBuilder: (_, _) => const Divider(height: 1),
           itemBuilder: (context, index) {
             final result = search.results[index];
             return _FoodResultTile(result: result, onTap: () => onSelect(result));
