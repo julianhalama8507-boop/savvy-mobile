@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/state/session_controller.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../core/observability/analytics.dart';
+import '../../../core/observability/analytics_events.dart';
 import '../../finance/data/finance_repository.dart';
 import '../data/onboarding_local_cache.dart';
 import '../data/onboarding_prerequisites_repository.dart';
@@ -178,6 +180,11 @@ class OnboardingFlowController
     extends AutoDisposeNotifier<OnboardingFlowState> {
   @override
   OnboardingFlowState build() {
+    // SPEC-028: fires exactly once per flow entry — this `build()` runs
+    // once per genuine (re-)creation of this autoDispose controller, i.e.
+    // once each time the user actually enters onboarding (fresh or
+    // resumed from cache), never on a rebuild of an already-live instance.
+    analytics.capture(const OnboardingStarted());
     final cached = ref.watch(onboardingLocalCacheProvider).load();
     if (cached != null) {
       return OnboardingFlowState(step: cached.step, draft: cached.draft);
@@ -511,6 +518,12 @@ class OnboardingFlowController
       // Deliberately no `isSubmitting: false` here on the success path —
       // this controller is about to be disposed as the gate swaps away.
     } on ApiException catch (e) {
+      // SPEC-028: final submit is a deliberate, meaningful user action —
+      // see RecoverableErrorEvent.forFlow's doc comment for why only
+      // genuine infrastructure failures (never a 4xx prerequisite-missing
+      // response) ever actually emit anything here.
+      final event = RecoverableErrorEvent.forFlow(RecoverableErrorFlow.onboarding, e);
+      if (event != null) analytics.capture(event);
       state = state.copyWith(isSubmitting: false, submitError: e.message);
     } catch (e) {
       state = state.copyWith(

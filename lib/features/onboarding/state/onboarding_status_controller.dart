@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/state/session_controller.dart';
+import '../../../core/observability/analytics.dart';
+import '../../../core/observability/analytics_events.dart';
 import '../data/onboarding_local_cache.dart';
 import '../data/onboarding_repository.dart';
 
@@ -60,6 +62,12 @@ class OnboardingStatusController extends AsyncNotifier<bool> {
     final status = await ref
         .read(onboardingRepositoryProvider)
         .completeOnboarding(workspaceId);
+    // SPEC-028: fired only when the backend itself confirms completion —
+    // never speculatively on a bare non-throwing call. Onboarding answers/
+    // profile values are never attached.
+    if (status.hasCompletedOnboarding) {
+      analytics.capture(const OnboardingCompleted());
+    }
     state = AsyncData(status.hasCompletedOnboarding);
   }
 

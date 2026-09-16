@@ -7,6 +7,7 @@ class ApiException implements Exception {
     required this.message,
     this.statusCode,
     this.isConnectionError = false,
+    this.isTimeout = false,
     this.isCancelled = false,
     this.detail,
   });
@@ -18,7 +19,18 @@ class ApiException implements Exception {
   final int? statusCode;
 
   /// True when the backend was unreachable (timeout, refused, no network).
+  /// Always true when [isTimeout] is — see that field for the finer-grained
+  /// distinction a caller doing SPEC-028 reliability classification needs.
   final bool isConnectionError;
+
+  /// True specifically for a connect/send/receive/transform TIMEOUT, as
+  /// opposed to a refused/unreachable connection with no timeout involved.
+  /// [isConnectionError] is also true in this case — this field only adds a
+  /// finer distinction on top, it never contradicts it. Added for SPEC-028
+  /// so `RecoverableErrorEvent`'s `timeout` vs `offline_or_connection`
+  /// categories reflect a real, deliberately-classified fact rather than a
+  /// guess.
+  final bool isTimeout;
 
   /// True when *we* aborted the request via a `CancelToken` — the user left
   /// the screen or tapped "Abbrechen".

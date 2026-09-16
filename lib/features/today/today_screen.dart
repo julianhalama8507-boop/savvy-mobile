@@ -5,6 +5,8 @@ import '../../app/world_shell.dart';
 import '../../core/design/animation_system.dart';
 import '../../core/design/spacing.dart';
 import '../../core/design/world_palette.dart';
+import '../../core/observability/analytics.dart';
+import '../../core/observability/analytics_events.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/async_view.dart';
 import 'models/today_models.dart';
@@ -32,6 +34,17 @@ class TodayScreen extends ConsumerStatefulWidget {
 }
 
 class _TodayScreenState extends ConsumerState<TodayScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // SPEC-028: fires once per screen mount, not per rebuild. Note this
+    // world tab is kept alive by WorldShell's PageView + AutomaticKeepAlive
+    // (see world_shell.dart) — so this fires once per app session per tab
+    // mount, not once per tab revisit. A documented, deliberate limitation
+    // rather than an inferred/guessed higher-frequency signal.
+    analytics.capture(const TodayOpened());
+  }
+
   @override
   Widget build(BuildContext context) {
     final today = ref.watch(todayControllerProvider);
