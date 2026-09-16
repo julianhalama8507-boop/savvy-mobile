@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/domain_sync.dart';
+import '../../../core/observability/analytics.dart';
+import '../../../core/observability/analytics_events.dart';
 import '../../../core/utils/idempotency_key.dart';
 import '../../auth/state/session_controller.dart';
 import '../data/today_repository.dart';
@@ -48,10 +50,23 @@ class TodayController extends AutoDisposeAsyncNotifier<TodayResponse> {
   Set<TodayContext> get activeContext => Set.unmodifiable(_activeContext);
 
   @override
-  Future<TodayResponse> build() {
-    return ref
-        .watch(todayRepositoryProvider)
-        .fetchToday(ref.watch(activeWorkspaceIdProvider), context: _activeContext);
+  Future<TodayResponse> build() async {
+    try {
+      return await ref
+          .watch(todayRepositoryProvider)
+          .fetchToday(ref.watch(activeWorkspaceIdProvider), context: _activeContext);
+    } catch (error) {
+      // SPEC-028: the initial Today load — a clean, user-initiated boundary
+      // (opening the Today tab). Deliberately NOT mirrored in [refresh]
+      // below: that method is also called by `syncAllDomains` after ANY
+      // other domain's mutation (see `domain_sync.dart`), so it cannot
+      // reliably distinguish a user's pull-to-refresh from a background,
+      // cross-domain sync — and background/sync failures must never emit
+      // this analytics signal.
+      final event = RecoverableErrorEvent.forFlow(RecoverableErrorFlow.today, error);
+      if (event != null) analytics.capture(event);
+      rethrow;
+    }
   }
 
   /// Re-fetches the Today payload (pull-to-refresh, retry, cross-domain sync).
@@ -113,6 +128,9 @@ class TodayController extends AutoDisposeAsyncNotifier<TodayResponse> {
               ref.read(activeWorkspaceIdProvider), action,
               idempotencyKey: idempotencyKey,
             );
+        // SPEC-028: fired only now — after the backend `shown` write above
+        // has already succeeded — never speculatively on every rebuild.
+        analytics.capture(RecommendationPresented(action.type));
         return result.exposureId;
       } catch (e) {
         // Allow a later retry to reuse the SAME idempotency key (a
@@ -159,6 +177,7 @@ class TodayController extends AutoDisposeAsyncNotifier<TodayResponse> {
     await ref
         .read(todayRepositoryProvider)
         .dismiss(ref.read(activeWorkspaceIdProvider), exposureId, reason);
+    analytics.capture(RecommendationDismissed(action.type, reason));
     _concludeExposure(action);
     await refresh();
   }
@@ -181,6 +200,7 @@ class TodayController extends AutoDisposeAsyncNotifier<TodayResponse> {
     await ref.read(todayRepositoryProvider).sendFeedback(
           ref.read(activeWorkspaceIdProvider), exposureId, positive: positive,
         );
+    analytics.capture(RecommendationFeedback(action.type, positive: positive));
   }
 
   /// Records the user's deliberate acceptance of [action] and — ONLY for
@@ -204,6 +224,12 @@ class TodayController extends AutoDisposeAsyncNotifier<TodayResponse> {
     final result = await ref
         .read(todayRepositoryProvider)
         .accept(ref.read(activeWorkspaceIdProvider), exposureId, action);
+    analytics.capture(RecommendationAccepted(action.type));
+    // Only ever true for `plannedMeal` today — see
+    // `TodayRepository.accept`'s doc comment.
+    if (result.completed) {
+      analytics.capture(RecommendationCompleted(action.type));
+    }
     await syncAllDomains(ref);
     return result;
   }
@@ -237,6 +263,7 @@ class TodayController extends AutoDisposeAsyncNotifier<TodayResponse> {
       await ref
           .read(todayRepositoryProvider)
           .replaced(ref.read(activeWorkspaceIdProvider), exposureId);
+      analytics.capture(RecommendationReplaced(current.type));
     } finally {
       // Concluded either way: even if the write failed in flight, this
       // exposure's presentation is over from the UI's point of view —

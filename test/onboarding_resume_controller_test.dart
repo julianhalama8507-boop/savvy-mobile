@@ -28,6 +28,12 @@ class FakeOnboardingRepository implements OnboardingRepository {
   int resetCallCount = 0;
   bool completeShouldFail = false;
 
+  /// SPEC-028: when set, takes precedence over [completeShouldFail] and is
+  /// thrown as-is — lets a test supply a real `ApiException` to exercise
+  /// the `recoverable_error(flow: onboarding)` boundary, which
+  /// [completeShouldFail]'s generic `Exception` deliberately cannot.
+  Object? completeError;
+
   @override
   Future<OnboardingStatus> fetchStatus(String workspaceId) async =>
       const OnboardingStatus(hasCompletedOnboarding: false);
@@ -35,6 +41,7 @@ class FakeOnboardingRepository implements OnboardingRepository {
   @override
   Future<OnboardingStatus> completeOnboarding(String workspaceId) async {
     completeCallCount++;
+    if (completeError != null) throw completeError!;
     if (completeShouldFail) {
       throw Exception('backend unreachable');
     }

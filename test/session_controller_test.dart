@@ -1,10 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:savvy/core/network/api_exception.dart';
+import 'package:savvy/core/observability/analytics.dart';
+import 'package:savvy/core/observability/analytics_events.dart';
 import 'package:savvy/features/auth/data/auth_repository.dart';
 import 'package:savvy/features/auth/data/token_storage.dart';
 import 'package:savvy/features/auth/data/workspace_repository.dart';
 import 'package:savvy/features/auth/models/auth_models.dart';
 import 'package:savvy/features/auth/state/session_controller.dart';
+
+import 'support/fake_analytics.dart';
 
 /// SPEC-014A — multi-workspace session bootstrap and in-session workspace
 /// selection. No network: fake repositories are injected via provider
@@ -17,9 +22,16 @@ class FakeAuthRepository implements AuthRepository {
   final String displayName;
   int refreshCallCount = 0;
 
+  /// SPEC-028: when set, `login`/`register` throw this instead of
+  /// succeeding — lets a test exercise the `recoverable_error` boundary
+  /// without needing a real Dio failure.
+  Object? nextLoginError;
+
   @override
-  Future<AuthTokens> login({required String email, required String password}) async =>
-      _tokens();
+  Future<AuthTokens> login({required String email, required String password}) async {
+    if (nextLoginError != null) throw nextLoginError!;
+    return _tokens();
+  }
 
   @override
   Future<AuthTokens> register({
@@ -282,6 +294,135 @@ void main() {
 
       expect(container.read(sessionControllerProvider).value, isNull);
       expect(storage.storedRefreshToken, isNull);
+    });
+  });
+
+  group('SPEC-028 analytics identity', () {
+    late FakeAnalytics fake;
+
+    setUp(() {
+      fake = FakeAnalytics();
+      analytics = fake;
+    });
+
+    tearDown(() {
+      // Never leaves the process-wide singleton pointed at a test double
+      // for any test file that runs after this one.
+      analytics = const NoOpAnalytics();
+    });
+
+    test('login identifies with an opaque id derived from the numeric user id — '
+        'never email or display name', () async {
+      final auth = FakeAuthRepository(userId: 11);
+      final workspaces = FakeWorkspaceRepository([_personal(11)]);
+      final container = makeContainer(auth: auth, workspaces: workspaces);
+
+      await container
+          .read(sessionControllerProvider.notifier)
+          .login(email: 'k@example.com', password: 'x');
+
+      expect(fake.identifyCalls, hasLength(1));
+      final call = fake.identifyCalls.single;
+      expect(call.userId, 'savvy_user_11');
+      expect(call.userId, isNot(contains('@')));
+      expect(call.workspaceMode, 'single');
+    });
+
+    test('register identifies AND fires signup_completed, only after the '
+        'backend call succeeds', () async {
+      final auth = FakeAuthRepository(userId: 12);
+      final workspaces = FakeWorkspaceRepository([_personal(12)]);
+      final container = makeContainer(auth: auth, workspaces: workspaces);
+
+      await container.read(sessionControllerProvider.notifier).register(
+            email: 'l@example.com',
+            password: 'x',
+            displayName: 'Test',
+          );
+
+      expect(fake.identifyCalls, hasLength(1));
+      expect(fake.captured, hasLength(1));
+      expect(fake.captured.single, isA<SignupCompleted>());
+    });
+
+    test('a raw workspace_id never appears in an identify call', () async {
+      final auth = FakeAuthRepository(userId: 13);
+      final workspaces = FakeWorkspaceRepository([_personal(13), _shared]);
+      final container = makeContainer(auth: auth, workspaces: workspaces);
+
+      await container
+          .read(sessionControllerProvider.notifier)
+          .login(email: 'm@example.com', password: 'x');
+
+      final call = fake.identifyCalls.single;
+      expect(call.workspaceMode, isNot(contains('user-13-workspace')));
+      expect(call.workspaceMode, 'single');
+    });
+
+    test('logout resets the analytics identity', () async {
+      final auth = FakeAuthRepository(userId: 14);
+      final workspaces = FakeWorkspaceRepository([_personal(14)]);
+      final container = makeContainer(auth: auth, workspaces: workspaces);
+      await container
+          .read(sessionControllerProvider.notifier)
+          .login(email: 'n@example.com', password: 'x');
+      expect(fake.resetCount, 0);
+
+      await container.read(sessionControllerProvider.notifier).logout();
+
+      expect(fake.resetCount, 1);
+    });
+
+    test('a silent token refresh re-identifies the SAME opaque id, never a '
+        'different one', () async {
+      final auth = FakeAuthRepository(userId: 15);
+      final workspaces = FakeWorkspaceRepository([_personal(15)]);
+      final container = makeContainer(auth: auth, workspaces: workspaces);
+      await container
+          .read(sessionControllerProvider.notifier)
+          .login(email: 'o@example.com', password: 'x');
+
+      await container.read(sessionControllerProvider.notifier).handleUnauthorized();
+
+      expect(fake.identifyCalls, hasLength(2));
+      expect(fake.identifyCalls.map((c) => c.userId).toSet(), {'savvy_user_15'});
+    });
+  });
+
+  group('SPEC-028 hardening: recoverable_error(auth) boundary', () {
+    late FakeAnalytics fake;
+
+    setUp(() => analytics = fake = FakeAnalytics());
+    tearDown(() => analytics = const NoOpAnalytics());
+
+    test('a genuine infrastructure failure on login emits '
+        'recoverable_error(flow: auth, category: offline_or_connection)', () async {
+      final auth = FakeAuthRepository(userId: 16)
+        ..nextLoginError = const ApiException(message: 'x', isConnectionError: true);
+      final workspaces = FakeWorkspaceRepository([_personal(16)]);
+      final container = makeContainer(auth: auth, workspaces: workspaces);
+
+      await container
+          .read(sessionControllerProvider.notifier)
+          .login(email: 'p@example.com', password: 'x');
+
+      final event = fake.captured.whereType<RecoverableErrorEvent>().single;
+      expect(event.flow, RecoverableErrorFlow.auth);
+      expect(event.category, RecoverableErrorCategory.offlineOrConnection);
+    });
+
+    test('a wrong-password (401) login failure never emits recoverable_error '
+        '— an expected, already-handled outcome, not a reliability signal', () async {
+      final auth = FakeAuthRepository(userId: 17)
+        ..nextLoginError = const ApiException(message: 'x', statusCode: 401);
+      final workspaces = FakeWorkspaceRepository([_personal(17)]);
+      final container = makeContainer(auth: auth, workspaces: workspaces);
+
+      await container
+          .read(sessionControllerProvider.notifier)
+          .login(email: 'q@example.com', password: 'wrong');
+
+      expect(fake.captured.whereType<RecoverableErrorEvent>(), isEmpty);
     });
   });
 }

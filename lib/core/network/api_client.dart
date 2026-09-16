@@ -245,6 +245,17 @@ class ApiClient {
   }
 
   /// Maps every Dio failure mode to a single, clean [ApiException].
+  ///
+  /// SPEC-028 hardening: this chokepoint CLASSIFIES (sets [ApiException.
+  /// isConnectionError]/[ApiException.isTimeout]/`statusCode`, the honest,
+  /// reusable technical facts every caller already needed) but never itself
+  /// emits analytics — classification is not the same thing as a product
+  /// reliability signal. `ApiClient` is shared by every feature, including
+  /// background/cross-domain sync calls whose failure is not a meaningful
+  /// user-facing event; deciding THAT is a per-flow judgment call, made at
+  /// specific controller boundaries via `RecoverableErrorEvent.forFlow`
+  /// (see `SessionController`/`TodayController`/`OnboardingFlowController`/
+  /// `HouseholdScreen`), never here.
   static ApiException _mapDioError(DioException error) {
     switch (error.type) {
       case DioExceptionType.connectionTimeout:
@@ -254,6 +265,7 @@ class ApiClient {
         return const ApiException(
           message: 'Der POLAWARE-Server antwortet nicht (Timeout).',
           isConnectionError: true,
+          isTimeout: true,
         );
       case DioExceptionType.connectionError:
         return const ApiException(

@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/domain_sync.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../core/observability/analytics.dart';
+import '../../../core/observability/analytics_events.dart';
 import '../../../core/utils/idempotency_key.dart';
 import '../../auth/state/session_controller.dart';
 import '../../finance/models/finance_models.dart';
@@ -130,6 +132,16 @@ class PurchaseDraftController extends AutoDisposeNotifier<PurchaseDraftState> {
         receiptMessage: result.isUnavailable ? _messageForGatewayCode(result.errorCode) : null,
         clearReceiptMessage: !result.isUnavailable,
       );
+      if (result.isUnavailable) {
+        // SPEC-028 hardening: a degraded gateway response is a real
+        // receipt-extraction failure — undercounting it against
+        // purchase_capture_started was the original metric bug this fixes.
+        analytics.capture(CaptureFailed.forReceiptExtraction(gatewayErrorCode: result.errorCode));
+      } else if (newLines.isNotEmpty) {
+        // Only when extraction actually produced at least one reviewable
+        // line does a draft become "ready".
+        analytics.capture(const CaptureDraftReady());
+      }
     } on ApiException catch (e) {
       state = state.copyWith(
         receiptStatus: e.isConflict || e.isRateLimited
@@ -137,11 +149,13 @@ class PurchaseDraftController extends AutoDisposeNotifier<PurchaseDraftState> {
             : ReceiptExtractionStatus.error,
         receiptMessage: e.errorCode != null ? _messageForGatewayCode(e.errorCode) : e.message,
       );
-    } catch (_) {
+      analytics.capture(CaptureFailed.forReceiptExtraction(error: e));
+    } catch (e) {
       state = state.copyWith(
         receiptStatus: ReceiptExtractionStatus.error,
         receiptMessage: 'Kassenbon konnte nicht verarbeitet werden.',
       );
+      analytics.capture(CaptureFailed.forReceiptExtraction(error: e));
     }
   }
 
@@ -316,6 +330,10 @@ class PurchaseDraftController extends AutoDisposeNotifier<PurchaseDraftState> {
       final workspaceId = ref.read(activeWorkspaceIdProvider);
       final result =
           await ref.read(purchasesRepositoryProvider).confirmPurchase(workspaceId, state.draft);
+      // SPEC-028: fired only now — the canonical backend PurchaseTransaction
+      // has already been created above. Non-authoritative mirror; that row
+      // remains the metric-of-record (see analytics_events.dart).
+      analytics.capture(const CaptureConfirmed());
       // Principle 3: one confirmed purchase updates Kitchen/Shopping/
       // Finance/Today/Household together, immediately.
       await syncAllDomains(ref);
@@ -326,9 +344,11 @@ class PurchaseDraftController extends AutoDisposeNotifier<PurchaseDraftState> {
       // unchanged key (should not happen given _touchAfterEdit, but is
       // reported honestly rather than silently retried automatically —
       // no hidden retry loop, matching the AI gateway's own philosophy).
+      analytics.capture(CaptureFailed.forConfirmation(e));
       state = state.copyWith(isSubmitting: false, submitError: e.message);
       return null;
-    } catch (_) {
+    } catch (e) {
+      analytics.capture(CaptureFailed.forConfirmation(e));
       state = state.copyWith(
         isSubmitting: false,
         submitError: 'Kauf konnte nicht bestätigt werden.',

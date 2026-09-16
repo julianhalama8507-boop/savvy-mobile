@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../core/observability/analytics.dart';
+import '../../../core/observability/analytics_events.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../household/state/household_controller.dart';
 import '../../finance/models/finance_models.dart';
@@ -28,6 +30,13 @@ class PurchaseCaptureScreen extends ConsumerStatefulWidget {
 class _PurchaseCaptureScreenState extends ConsumerState<PurchaseCaptureScreen> {
   final _picker = ImagePicker();
 
+  @override
+  void initState() {
+    super.initState();
+    // SPEC-028: fires once per Capture Purchase screen entry.
+    analytics.capture(const PurchaseCaptureStarted());
+  }
+
   String _guessContentType(XFile file) {
     if (file.mimeType != null && file.mimeType!.isNotEmpty) return file.mimeType!;
     final lower = file.name.toLowerCase();
@@ -36,7 +45,16 @@ class _PurchaseCaptureScreenState extends ConsumerState<PurchaseCaptureScreen> {
     return 'image/jpeg';
   }
 
+  /// SPEC-028: the barcode/manual entry points have no repository call of
+  /// their own to instrument — this is the narrowest reliable boundary for
+  /// a pure UI method-selection choice.
+  void _selectMethodThen(CaptureMethod method, VoidCallback action) {
+    analytics.capture(CaptureMethodSelected(method));
+    action();
+  }
+
   Future<void> _pickReceipt(ImageSource source) async {
+    analytics.capture(const CaptureMethodSelected(CaptureMethod.receipt));
     final XFile? file;
     try {
       file = await _picker.pickImage(source: source, imageQuality: 85);
@@ -80,12 +98,24 @@ class _PurchaseCaptureScreenState extends ConsumerState<PurchaseCaptureScreen> {
                 receiptMessage: state.receiptMessage,
                 onPhotoCamera: () => _pickReceipt(ImageSource.camera),
                 onPhotoGallery: () => _pickReceipt(ImageSource.gallery),
-                onBarcode: () => startBarcodeCaptureFlow(context),
-                onManual: () => showManualLineSheet(context),
+                onBarcode: () => _selectMethodThen(
+                  CaptureMethod.barcode,
+                  () => startBarcodeCaptureFlow(context),
+                ),
+                onManual: () => _selectMethodThen(
+                  CaptureMethod.manual,
+                  () => showManualLineSheet(context),
+                ),
               )
             : _DraftReviewBody(
-                onAddBarcode: () => startBarcodeCaptureFlow(context),
-                onAddManual: () => showManualLineSheet(context),
+                onAddBarcode: () => _selectMethodThen(
+                  CaptureMethod.barcode,
+                  () => startBarcodeCaptureFlow(context),
+                ),
+                onAddManual: () => _selectMethodThen(
+                  CaptureMethod.manual,
+                  () => showManualLineSheet(context),
+                ),
                 onAddReceipt: () => _pickReceipt(ImageSource.camera),
               ),
       ),

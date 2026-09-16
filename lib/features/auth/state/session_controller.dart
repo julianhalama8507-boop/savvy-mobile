@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/observability/analytics.dart';
+import '../../../core/observability/analytics_events.dart';
 import '../data/auth_repository.dart';
 import '../data/token_storage.dart';
 import '../data/workspace_repository.dart';
@@ -48,9 +50,19 @@ class SessionController extends AsyncNotifier<SessionData?> {
   Future<void> login({required String email, required String password}) async {
     state = const AsyncLoading<SessionData?>().copyWithPrevious(state);
     state = await AsyncValue.guard(() async {
-      final tokens =
-          await ref.read(authRepositoryProvider).login(email: email, password: password);
-      return _resolveSession(tokens);
+      try {
+        final tokens =
+            await ref.read(authRepositoryProvider).login(email: email, password: password);
+        return await _resolveSession(tokens);
+      } catch (error) {
+        // SPEC-028: login is a meaningful, deliberate user action — an
+        // infrastructure failure here (never a wrong-password/validation
+        // outcome, which `forFlow` itself filters out) is a genuine
+        // reliability signal. Rethrown unchanged so AsyncValue.guard still
+        // captures it exactly as before.
+        _captureRecoverableError(error);
+        rethrow;
+      }
     });
   }
 
@@ -61,13 +73,27 @@ class SessionController extends AsyncNotifier<SessionData?> {
   }) async {
     state = const AsyncLoading<SessionData?>().copyWithPrevious(state);
     state = await AsyncValue.guard(() async {
-      final tokens = await ref.read(authRepositoryProvider).register(
-            email: email,
-            password: password,
-            displayName: displayName,
-          );
-      return _resolveSession(tokens);
+      try {
+        final tokens = await ref.read(authRepositoryProvider).register(
+              email: email,
+              password: password,
+              displayName: displayName,
+            );
+        final session = await _resolveSession(tokens);
+        // SPEC-028: fired only after the backend account-creation call
+        // above has already succeeded — never speculatively.
+        analytics.capture(const SignupCompleted());
+        return session;
+      } catch (error) {
+        _captureRecoverableError(error);
+        rethrow;
+      }
     });
+  }
+
+  static void _captureRecoverableError(Object error) {
+    final event = RecoverableErrorEvent.forFlow(RecoverableErrorFlow.auth, error);
+    if (event != null) analytics.capture(event);
   }
 
   Future<void> logout() async {
@@ -83,6 +109,10 @@ class SessionController extends AsyncNotifier<SessionData?> {
       }
     }
     await ref.read(tokenStorageProvider).clear();
+    // SPEC-028: clears the analytics identity so a later login (same or
+    // different account, same device) never inherits this session's
+    // history — see Analytics.reset's doc comment.
+    analytics.reset();
     state = const AsyncData<SessionData?>(null);
   }
 
@@ -160,6 +190,14 @@ class SessionController extends AsyncNotifier<SessionData?> {
           userId: tokens.userId,
         );
 
+    // SPEC-028: the ONE place every session-resolution path (cold-start
+    // restore, login, register, silent refresh) converges — see
+    // Analytics.identify's doc comment for why this carries only an opaque,
+    // pseudonymous id derived from the internal numeric user id (never
+    // email/displayName) plus the closed household-mode vocabulary, never
+    // the raw workspace id itself.
+    _identify(userId: tokens.userId, workspaceId: workspaceId, workspaces: memberships);
+
     return SessionData(
       userId: tokens.userId,
       email: user.email,
@@ -169,6 +207,16 @@ class SessionController extends AsyncNotifier<SessionData?> {
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
     );
+  }
+
+  static void _identify({
+    required int userId,
+    required String workspaceId,
+    required List<WorkspaceSummary> workspaces,
+  }) {
+    final matches = workspaces.where((w) => w.id == workspaceId);
+    final workspaceMode = matches.isEmpty ? null : matches.first.mode;
+    analytics.identify('savvy_user_$userId', workspaceMode: workspaceMode);
   }
 
   /// Default-selection rule (SPEC-014A):

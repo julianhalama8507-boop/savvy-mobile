@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/network/api_exception.dart';
+import '../../core/observability/analytics.dart';
+import '../../core/observability/analytics_events.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/async_view.dart';
 import '../auth/state/session_controller.dart';
@@ -132,11 +134,18 @@ class HouseholdScreen extends ConsumerWidget {
   /// SPEC-014A: creates a 7-day invitation and shows it once — the raw
   /// token never appears anywhere else in the app after this dialog closes.
   Future<void> _invitePerson(BuildContext context, WidgetRef ref) async {
+    // SPEC-028: fired at the deterministic start of the invite-creation
+    // flow — before the network call, so it reflects the user's action
+    // regardless of whether creation itself succeeds.
+    analytics.capture(const InviteStarted());
     InvitationCreateResult invitation;
     try {
       invitation =
           await ref.read(invitationsControllerProvider.notifier).createInvitation();
     } catch (e) {
+      // SPEC-028: invite creation is a deliberate, meaningful user action.
+      final event = RecoverableErrorEvent.forFlow(RecoverableErrorFlow.household, e);
+      if (event != null) analytics.capture(event);
       if (!context.mounted) return;
       final message = e is ApiException ? e.message : 'Einladung fehlgeschlagen.';
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
@@ -452,6 +461,11 @@ class _InvitationCreatedDialog extends StatelessWidget {
         TextButton(
           onPressed: () async {
             await Clipboard.setData(ClipboardData(text: invitation.token));
+            // SPEC-028: copying the code IS the one user-visible invite
+            // action this dialog offers — the deterministic "completed"
+            // boundary (see analytics_events.dart). Never carries the
+            // token itself.
+            analytics.capture(const InviteCompleted());
             if (context.mounted) {
               ScaffoldMessenger.of(context)
                   .showSnackBar(const SnackBar(content: Text('Code kopiert.')));
@@ -516,8 +530,18 @@ class _JoinHouseholdDialogState extends ConsumerState<_JoinHouseholdDialog> {
     });
     try {
       final result = await ref.read(householdRepositoryProvider).acceptInvitation(token);
+      // SPEC-028: fired only now — the backend membership fact above has
+      // already been created. Never carries the token, workspace id, or
+      // any name.
+      analytics.capture(const WorkspaceJoined());
       if (mounted) Navigator.of(context).pop(result);
     } catch (e) {
+      // SPEC-028: accepting an invite is a deliberate, meaningful user
+      // action — an expired/already-used/not-found token (404/409/410)
+      // is never emitted (see RecoverableErrorEvent.forFlow), only a
+      // genuine infrastructure failure is.
+      final event = RecoverableErrorEvent.forFlow(RecoverableErrorFlow.household, e);
+      if (event != null) analytics.capture(event);
       setState(() {
         _error = _mapError(e);
         _preview = null; // Force re-entry — the token's state has moved on.
