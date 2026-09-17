@@ -26,15 +26,27 @@ class TodayRepository {
   /// repeated `context=` query parameters, never persisted anywhere on
   /// this client (see `TodayController`'s in-memory-only context state).
   /// Omitting it (the default) behaves exactly as before.
+  ///
+  /// SPEC-029A: [busy] is a SEPARATE, CONFIDENT-only, on-device-derived
+  /// fact — never a manual toggle, and deliberately NOT a member of
+  /// [TodayContext] (see that enum's doc comment: it must never become a
+  /// user-selectable chip). Sent as one more `context=busy` value
+  /// alongside whatever [context] already carries, only when `true` — see
+  /// `AvailabilityController.computeAvailabilityForToday` for the ONLY
+  /// caller that ever passes `true` here, and only for a CONFIDENT busy
+  /// read (never for `free`/`unknown`).
   Future<TodayResponse> fetchToday(
     String workspaceId, {
     Set<TodayContext> context = const {},
+    bool busy = false,
   }) async {
+    final contextValues = [
+      ...context.map((c) => c.wireValue),
+      if (busy) 'busy',
+    ];
     final json = await _client.getObject(
       '/today/$workspaceId',
-      query: context.isEmpty
-          ? null
-          : {'context': context.map((c) => c.wireValue).toList()},
+      query: contextValues.isEmpty ? null : {'context': contextValues},
     );
     return TodayResponse.fromJson(json);
   }

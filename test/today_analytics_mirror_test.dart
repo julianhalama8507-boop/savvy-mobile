@@ -5,12 +5,14 @@ import 'package:savvy/core/network/api_client.dart';
 import 'package:savvy/core/network/api_exception.dart';
 import 'package:savvy/core/observability/analytics.dart';
 import 'package:savvy/core/observability/analytics_events.dart';
+import 'package:savvy/features/availability/state/availability_controller.dart';
 import 'package:savvy/features/auth/state/session_controller.dart';
 import 'package:savvy/features/today/data/today_repository.dart';
 import 'package:savvy/features/today/models/today_models.dart';
 import 'package:savvy/features/today/state/today_controller.dart';
 
 import 'support/fake_analytics.dart';
+import 'support/fake_availability_controller.dart';
 import 'support/fake_session_controller.dart';
 
 /// SPEC-028: proves the Today Action Lifecycle mirrors are non-authoritative
@@ -40,7 +42,7 @@ class _FakeTodayRepository implements TodayRepository {
   Object fetchError = UnimplementedError();
 
   @override
-  Future<TodayResponse> fetchToday(String workspaceId, {Set<TodayContext> context = const {}}) =>
+  Future<TodayResponse> fetchToday(String workspaceId, {Set<TodayContext> context = const {}, bool busy = false}) =>
       throw fetchError;
 
   @override
@@ -101,6 +103,7 @@ Future<(ProviderContainer, _FakeTodayRepository)> _makeContainer() async {
   final container = ProviderContainer(overrides: [
     todayRepositoryProvider.overrideWithValue(repo),
     sessionControllerProvider.overrideWith(FakeSessionController.new),
+    availabilityControllerProvider.overrideWith(FakeAvailabilityController.new),
     apiClientProvider.overrideWithValue(
       ApiClient(dio: Dio(BaseOptions(baseUrl: 'http://127.0.0.1:1'))),
     ),

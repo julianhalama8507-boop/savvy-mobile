@@ -5,6 +5,7 @@ import '../../core/network/api_exception.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/async_view.dart';
 import '../auth/state/session_controller.dart';
+import '../availability/widgets/availability_profile_section.dart';
 import 'data/profile_repository.dart';
 import 'models/profile_models.dart';
 import 'state/profile_controller.dart';
@@ -51,6 +52,10 @@ class ProfileScreen extends ConsumerWidget {
                 _SectionLabel('ERNÄHRUNGSPRÄFERENZEN'),
                 const SizedBox(height: 10),
                 _DietarySection(state: state),
+                const SizedBox(height: 20),
+                _SectionLabel('VERFÜGBARKEIT'),
+                const SizedBox(height: 10),
+                const AvailabilityProfileSection(),
               ],
             ),
           ),

@@ -373,3 +373,41 @@ final class RecoverableErrorEvent extends AnalyticsEvent {
     return null;
   }
 }
+
+// --- Availability (SPEC-029A) ----------------------------------------------
+//
+// Permission lifecycle only — never the derived busy/free/unknown value,
+// never exact times, never event counts, never a calendar/provider/account
+// name. See `AvailabilityController`, the only caller of all four events
+// below.
+
+/// Fired right before the OS permission dialog is shown — i.e. immediately
+/// after the user taps "Connect calendar" in Profile, following the
+/// value-explanation copy (see `AvailabilityController.connect`). Never
+/// fired from onboarding, app startup, or any background/retry path.
+final class AvailabilityPermissionPrompted extends AnalyticsEvent {
+  const AvailabilityPermissionPrompted();
+  @override
+  String get name => 'availability_permission_prompted';
+}
+
+final class AvailabilityPermissionGranted extends AnalyticsEvent {
+  const AvailabilityPermissionGranted();
+  @override
+  String get name => 'availability_permission_granted';
+}
+
+final class AvailabilityPermissionDenied extends AnalyticsEvent {
+  const AvailabilityPermissionDenied();
+  @override
+  String get name => 'availability_permission_denied';
+}
+
+/// Fired when the user explicitly disables POLAWARE's own calendar usage
+/// (see `AvailabilityController.disconnect`) — never implies the OS-level
+/// grant was revoked.
+final class AvailabilityDisconnected extends AnalyticsEvent {
+  const AvailabilityDisconnected();
+  @override
+  String get name => 'availability_disconnected';
+}

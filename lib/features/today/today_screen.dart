@@ -73,6 +73,15 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                 // affected by it.
                 const _ContextChipRow(),
                 const SizedBox(height: Spacing.sm),
+                // SPEC-029A: purely a presentation cue, read straight off
+                // the backend's own truthful `context_effects` — never a
+                // client-computed guess, and never changes which action is
+                // shown below (see `AvailabilityController` for how/when
+                // `busy_active` gets here).
+                if (data.nextBestAction?.contextEffects.contains('busy_active') ?? false) ...[
+                  const _BusyBanner(),
+                  const SizedBox(height: Spacing.sm),
+                ],
                 // Dashboard Hero — SPEC-016A's Next Best Action.
                 AppearFadeSlide(
                   child: NextBestActionCard(
@@ -218,6 +227,44 @@ class _ContextPill extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// SPEC-029A: subtle, non-alarming presentation cue shown ONLY when the
+/// backend's own `context_effects` truthfully reports `busy_active` for
+/// the currently-shown recommendation (see `TodayScreen.build` above).
+/// Deliberately never hides the card, never reranks, never disables the
+/// action button below it — the recommendation itself is unchanged; this
+/// is explanation only ("this is your next step when you're free"), never
+/// a claim about duration, schedule fit, or free time.
+class _BusyBanner extends StatelessWidget {
+  const _BusyBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceElevated,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.event_busy_rounded, size: 16, color: AppColors.textMuted),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Du bist gerade beschäftigt. Das ist dein nächster Schritt, '
+              'sobald du wieder frei bist.',
+              style: theme.textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
+            ),
+          ),
+        ],
       ),
     );
   }

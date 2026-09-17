@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:savvy/features/availability/state/availability_controller.dart';
 import 'package:savvy/features/calories/data/calories_repository.dart';
 import 'package:savvy/features/calories/models/calories_models.dart';
 import 'package:savvy/features/calories/models/food_search_models.dart';
@@ -10,6 +11,7 @@ import 'package:savvy/features/today/models/today_models.dart';
 import 'package:savvy/features/today/state/today_controller.dart';
 import 'package:savvy/features/auth/state/session_controller.dart';
 
+import 'support/fake_availability_controller.dart';
 import 'support/fake_session_controller.dart';
 
 /// SPEC-011B Phase 1 / SPEC-015C — no network: fake repositories are
@@ -60,7 +62,7 @@ class FakeTodayRepository implements TodayRepository {
   double totalOnNextFetch = 0;
 
   @override
-  Future<TodayResponse> fetchToday(String workspaceId, {Set<TodayContext> context = const {}}) async {
+  Future<TodayResponse> fetchToday(String workspaceId, {Set<TodayContext> context = const {}, bool busy = false}) async {
     fetchCount++;
     return TodayResponse.fromJson(_todayJson(total: totalOnNextFetch));
   }
@@ -174,6 +176,7 @@ Future<ProviderContainer> makeContainer(
     caloriesRepositoryProvider.overrideWithValue(caloriesRepo),
     todayRepositoryProvider.overrideWithValue(todayRepo),
     fakeSessionOverride,
+    availabilityControllerProvider.overrideWith(FakeAvailabilityController.new),
   ]);
   addTearDown(container.dispose);
   // AsyncNotifier.build() always completes via a microtask, even with no
