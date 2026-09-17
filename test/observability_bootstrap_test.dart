@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:savvy/core/observability/analytics.dart';
 import 'package:savvy/core/observability/crash_reporter.dart';
 import 'package:savvy/core/observability/observability_bootstrap.dart';
@@ -195,6 +196,24 @@ void main() {
       expect(platformHandler, isNotNull);
       platformHandler!(Exception('probe'), StackTrace.current);
       expect(spy.recordErrorCallCount, 0);
+    });
+  });
+
+  group('sentry_flutter 9.4.0 hotfix: no new automatic telemetry', () {
+    test('_configureSentryOptions explicitly disables ANR detection '
+        '(sentry_flutter 9.x defaults anrEnabled to true)', () {
+      final options = SentryFlutterOptions();
+
+      ObservabilityBootstrap.configureSentryOptionsForTest(
+        options,
+        dsn: _fakeDsn,
+        release: _release,
+      );
+
+      expect(options.anrEnabled, isFalse);
+      expect(options.tracesSampleRate, 0);
+      expect(options.sendDefaultPii, isFalse);
+      expect(options.attachScreenshot, isFalse);
     });
   });
 }
