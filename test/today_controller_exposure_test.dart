@@ -2,11 +2,13 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:savvy/core/network/api_client.dart';
+import 'package:savvy/features/availability/state/availability_controller.dart';
 import 'package:savvy/features/auth/state/session_controller.dart';
 import 'package:savvy/features/today/data/today_repository.dart';
 import 'package:savvy/features/today/models/today_models.dart';
 import 'package:savvy/features/today/state/today_controller.dart';
 
+import 'support/fake_availability_controller.dart';
 import 'support/fake_session_controller.dart';
 
 /// SPEC-025A (corrected): unit tests for `TodayController`'s exposure-
@@ -71,7 +73,7 @@ class _FakeTodayRepository implements TodayRepository {
   bool failNextShown = false;
 
   @override
-  Future<TodayResponse> fetchToday(String workspaceId, {Set<TodayContext> context = const {}}) async =>
+  Future<TodayResponse> fetchToday(String workspaceId, {Set<TodayContext> context = const {}, bool busy = false}) async =>
       TodayResponse.fromJson(_todayJson());
 
   @override
@@ -151,6 +153,7 @@ Future<(ProviderContainer, _FakeTodayRepository)> _makeContainer() async {
   final container = ProviderContainer(overrides: [
     todayRepositoryProvider.overrideWithValue(repo),
     sessionControllerProvider.overrideWith(FakeSessionController.new),
+    availabilityControllerProvider.overrideWith(FakeAvailabilityController.new),
     // `TodayController.accept` triggers `syncAllDomains` (real production
     // behavior — see that method's docstring), which reads every OTHER
     // domain's repository via the real `apiClientProvider`. Pointed at a

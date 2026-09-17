@@ -5,6 +5,7 @@ import 'package:savvy/core/network/api_client.dart';
 import 'package:savvy/core/network/api_exception.dart';
 import 'package:savvy/core/observability/analytics.dart';
 import 'package:savvy/core/observability/analytics_events.dart';
+import 'package:savvy/features/availability/state/availability_controller.dart';
 import 'package:savvy/features/auth/state/session_controller.dart';
 import 'package:savvy/features/purchases/data/purchases_repository.dart';
 import 'package:savvy/features/purchases/models/purchase_draft.dart';
@@ -13,6 +14,7 @@ import 'package:savvy/features/today/data/today_repository.dart';
 import 'package:savvy/features/today/models/today_models.dart';
 
 import 'support/fake_analytics.dart';
+import 'support/fake_availability_controller.dart';
 
 /// SPEC-028: `capture_draft_ready`/`capture_confirmed`/`capture_failed`
 /// instrumentation. A small dedicated fake — deliberately not shared with
@@ -55,7 +57,7 @@ class _FakePurchasesRepository implements PurchasesRepository {
 /// `syncAllDomains` call could ever reach it fresh).
 class _StubTodayRepository implements TodayRepository {
   @override
-  Future<TodayResponse> fetchToday(String workspaceId, {Set<TodayContext> context = const {}}) async =>
+  Future<TodayResponse> fetchToday(String workspaceId, {Set<TodayContext> context = const {}, bool busy = false}) async =>
       TodayResponse.fromJson({
         'workspace_id': workspaceId,
         'date': '2026-01-01',
@@ -99,6 +101,7 @@ ProviderContainer _buildContainer(_FakePurchasesRepository repo) {
     purchasesRepositoryProvider.overrideWithValue(repo),
     activeWorkspaceIdProvider.overrideWithValue('ws-1'),
     todayRepositoryProvider.overrideWithValue(_StubTodayRepository()),
+    availabilityControllerProvider.overrideWith(FakeAvailabilityController.new),
     // confirm() calls syncAllDomains(ref) after firing capture_confirmed —
     // pointed at a reserved, always-refused port (same pattern as
     // today_controller_exposure_test.dart) so those OTHER domains' real

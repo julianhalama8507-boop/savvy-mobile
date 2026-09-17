@@ -6,6 +6,12 @@
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
+    <!-- SPEC-029A: Availability Foundation — READ-ONLY device-calendar
+         access via POLAWARE's own first-party MethodChannel bridge (see
+         MainActivity.kt). READ_CALENDAR ONLY: android.permission.WRITE_CALENDAR
+         must NEVER appear here or anywhere else in this app — POLAWARE
+         never writes to the calendar, at any layer, in V1. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR"/>
     <application
         android:label="POLAWARE"
         android:name="${applicationName}"

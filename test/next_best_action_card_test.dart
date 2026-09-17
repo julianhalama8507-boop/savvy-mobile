@@ -70,7 +70,7 @@ NextBestAction _action({
 /// itself.
 class _InertTodayRepository implements TodayRepository {
   @override
-  Future<TodayResponse> fetchToday(String workspaceId, {Set<TodayContext> context = const {}}) async =>
+  Future<TodayResponse> fetchToday(String workspaceId, {Set<TodayContext> context = const {}, bool busy = false}) async =>
       throw UnimplementedError('not exercised — NextBestActionCard takes its '
           'action/dayState as constructor params, never from this provider');
 

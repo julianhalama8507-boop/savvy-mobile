@@ -1,10 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:savvy/features/availability/state/availability_controller.dart';
 import 'package:savvy/features/auth/state/session_controller.dart';
 import 'package:savvy/features/today/data/today_repository.dart';
 import 'package:savvy/features/today/models/today_models.dart';
 import 'package:savvy/features/today/state/today_controller.dart';
 
+import 'support/fake_availability_controller.dart';
 import 'support/fake_session_controller.dart';
 
 /// SPEC-016A — `TodayController` surfaces `next_best_action` exactly as the
@@ -50,7 +52,7 @@ class FakeTodayRepository implements TodayRepository {
   Map<String, dynamic>? nextBestActionJson;
 
   @override
-  Future<TodayResponse> fetchToday(String workspaceId, {Set<TodayContext> context = const {}}) async =>
+  Future<TodayResponse> fetchToday(String workspaceId, {Set<TodayContext> context = const {}, bool busy = false}) async =>
       TodayResponse.fromJson(_todayJson(nextBestAction: nextBestActionJson));
 
   @override
@@ -105,6 +107,7 @@ void main() {
     final container = ProviderContainer(overrides: [
       todayRepositoryProvider.overrideWithValue(repo),
       sessionControllerProvider.overrideWith(FakeSessionController.new),
+      availabilityControllerProvider.overrideWith(FakeAvailabilityController.new),
     ]);
     addTearDown(container.dispose);
     await container.read(sessionControllerProvider.future);
@@ -126,6 +129,7 @@ void main() {
     final container = ProviderContainer(overrides: [
       todayRepositoryProvider.overrideWithValue(repo),
       sessionControllerProvider.overrideWith(FakeSessionController.new),
+      availabilityControllerProvider.overrideWith(FakeAvailabilityController.new),
     ]);
     addTearDown(container.dispose);
     await container.read(sessionControllerProvider.future);

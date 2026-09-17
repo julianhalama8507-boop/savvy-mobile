@@ -1,10 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:savvy/features/auth/state/session_controller.dart';
+import 'package:savvy/features/availability/state/availability_controller.dart';
 import 'package:savvy/features/today/data/today_repository.dart';
 import 'package:savvy/features/today/models/today_models.dart';
 import 'package:savvy/features/today/state/today_controller.dart';
 
+import 'support/fake_availability_controller.dart';
 import 'support/fake_session_controller.dart';
 
 /// SPEC-025B/C: `TodayController`'s context toggling and "Andere Idee"
@@ -60,7 +62,7 @@ class _FakeTodayRepository implements TodayRepository {
   List<Map<String, dynamic>> alternativesJson = const [];
 
   @override
-  Future<TodayResponse> fetchToday(String workspaceId, {Set<TodayContext> context = const {}}) async {
+  Future<TodayResponse> fetchToday(String workspaceId, {Set<TodayContext> context = const {}, bool busy = false}) async {
     fetchContextCalls.add(context);
     return TodayResponse.fromJson(
       _todayJson(nextBestAction: nextBestActionJson, alternatives: alternativesJson),
@@ -109,6 +111,7 @@ void main() {
     final container = ProviderContainer(overrides: [
       todayRepositoryProvider.overrideWithValue(repo),
       sessionControllerProvider.overrideWith(FakeSessionController.new),
+      availabilityControllerProvider.overrideWith(FakeAvailabilityController.new),
     ]);
     addTearDown(container.dispose);
     await container.read(sessionControllerProvider.future);
@@ -124,6 +127,7 @@ void main() {
     final container = ProviderContainer(overrides: [
       todayRepositoryProvider.overrideWithValue(repo),
       sessionControllerProvider.overrideWith(FakeSessionController.new),
+      availabilityControllerProvider.overrideWith(FakeAvailabilityController.new),
     ]);
     addTearDown(container.dispose);
     await container.read(sessionControllerProvider.future);
@@ -156,6 +160,7 @@ void main() {
     final container = ProviderContainer(overrides: [
       todayRepositoryProvider.overrideWithValue(repo),
       sessionControllerProvider.overrideWith(FakeSessionController.new),
+      availabilityControllerProvider.overrideWith(FakeAvailabilityController.new),
     ]);
     addTearDown(container.dispose);
     await container.read(sessionControllerProvider.future);
@@ -188,6 +193,7 @@ void main() {
     final container = ProviderContainer(overrides: [
       todayRepositoryProvider.overrideWithValue(repo),
       sessionControllerProvider.overrideWith(FakeSessionController.new),
+      availabilityControllerProvider.overrideWith(FakeAvailabilityController.new),
     ]);
     addTearDown(container.dispose);
     await container.read(sessionControllerProvider.future);

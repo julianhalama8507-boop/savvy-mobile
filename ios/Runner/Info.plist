@@ -50,5 +50,18 @@
 	     voice boundary never captures audio. -->
 	<key>NSCameraUsageDescription</key>
 	<string>POLAWARE nutzt die Kamera, um Barcodes für die Kalorien-Erfassung zu scannen.</string>
+	<!-- SPEC-029A: Availability Foundation — READ-ONLY device-calendar
+	     access (see AppDelegate.swift). Both keys are required to support
+	     this app's iOS 15.5 deployment floor: iOS 15.5–16 read the legacy
+	     NSCalendarsUsageDescription key; iOS 17+ requires
+	     NSCalendarsFullAccessUsageDescription instead (Apple has no
+	     read-only EventKit usage-description key — POLAWARE itself still
+	     only ever reads, never writes, regardless of which dialog the OS
+	     shows). No write-only usage description is added: this app never
+	     requests write-only access. -->
+	<key>NSCalendarsUsageDescription</key>
+	<string>POLAWARE nutzt deinen Kalender nur, um zu erkennen, ob gerade ein ungünstiger Moment für eine Empfehlung ist. Termininhalte bleiben auf deinem Gerät und werden nie angezeigt oder verändert.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>POLAWARE nutzt deinen Kalender nur, um zu erkennen, ob gerade ein ungünstiger Moment für eine Empfehlung ist. Termininhalte bleiben auf deinem Gerät und werden nie angezeigt oder verändert.</string>
 </dict>
 </plist>

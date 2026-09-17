@@ -5,6 +5,8 @@ import '../../../core/observability/analytics.dart';
 import '../../../core/observability/analytics_events.dart';
 import '../../../core/utils/idempotency_key.dart';
 import '../../auth/state/session_controller.dart';
+import '../../availability/models/availability_models.dart';
+import '../../availability/state/availability_controller.dart';
 import '../data/today_repository.dart';
 import '../models/today_models.dart';
 
@@ -52,9 +54,19 @@ class TodayController extends AutoDisposeAsyncNotifier<TodayResponse> {
   @override
   Future<TodayResponse> build() async {
     try {
-      return await ref
-          .watch(todayRepositoryProvider)
-          .fetchToday(ref.watch(activeWorkspaceIdProvider), context: _activeContext);
+      // SPEC-029A: CHECK-ONLY — never shows an OS permission dialog (see
+      // `AvailabilityController.computeAvailabilityForToday`'s own
+      // doc comment). Resolves to `unknown` (-> no `busy` sent) for a
+      // disabled feature, an ungranted permission, or any failure —
+      // fail-open, so a calendar problem can never break Today itself.
+      final availability = await ref
+          .read(availabilityControllerProvider.notifier)
+          .computeAvailabilityForToday();
+      return await ref.watch(todayRepositoryProvider).fetchToday(
+            ref.watch(activeWorkspaceIdProvider),
+            context: _activeContext,
+            busy: availability == AvailabilityState.busy,
+          );
     } catch (error) {
       // SPEC-028: the initial Today load — a clean, user-initiated boundary
       // (opening the Today tab). Deliberately NOT mirrored in [refresh]
@@ -72,11 +84,17 @@ class TodayController extends AutoDisposeAsyncNotifier<TodayResponse> {
   /// Re-fetches the Today payload (pull-to-refresh, retry, cross-domain sync).
   Future<void> refresh() async {
     state = const AsyncLoading<TodayResponse>().copyWithPrevious(state);
-    state = await AsyncValue.guard(
-      () => ref
-          .read(todayRepositoryProvider)
-          .fetchToday(ref.read(activeWorkspaceIdProvider), context: _activeContext),
-    );
+    state = await AsyncValue.guard(() async {
+      // SPEC-029A: see [build]'s identical comment — CHECK-ONLY, fail-open.
+      final availability = await ref
+          .read(availabilityControllerProvider.notifier)
+          .computeAvailabilityForToday();
+      return ref.read(todayRepositoryProvider).fetchToday(
+            ref.read(activeWorkspaceIdProvider),
+            context: _activeContext,
+            busy: availability == AvailabilityState.busy,
+          );
+    });
   }
 
   /// SPEC-025B: flips [ctx] on/off (both flags may coexist, no hidden
