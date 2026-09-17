@@ -153,6 +153,17 @@ class ObservabilityBootstrap {
     };
   }
 
+  /// Test-only alias for [_configureSentryOptions] — the SPEC-028 freeze
+  /// (plus the sentry_flutter 9.4.0 hotfix's `anrEnabled` addition) is
+  /// otherwise unobservable from outside this file, since `SentryFlutter.
+  /// init` never exposes the resolved options object back to the caller.
+  @visibleForTesting
+  static void configureSentryOptionsForTest(
+    SentryFlutterOptions options, {
+    required String dsn,
+    required ReleaseMetadata release,
+  }) => _configureSentryOptions(options, dsn: dsn, release: release);
+
   static void _configureSentryOptions(
     SentryFlutterOptions options, {
     required String dsn,
@@ -170,6 +181,10 @@ class ObservabilityBootstrap {
     options.attachScreenshot = false;
     // ignore: experimental_member_use
     options.attachViewHierarchy = false;
+    // sentry_flutter 9.x defaults Android ANR (App Not Responding)
+    // detection to on — explicitly kept off to preserve this freeze's
+    // no-new-automatic-telemetry posture.
+    options.anrEnabled = false;
 
     options.debug = kDebugMode;
   }
