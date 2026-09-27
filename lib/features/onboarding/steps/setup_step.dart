@@ -25,6 +25,11 @@ class SetupStep extends ConsumerWidget {
     final controller = ref.read(onboardingFlowProvider.notifier);
     final theme = Theme.of(context);
     final livesWithOthers = draft.householdModel != HouseholdModel.single;
+    // POL-57: `monthlyBudget` is now nullable (no fake 400 default) — this
+    // is a display-only starting position for a user who hasn't touched the
+    // slider yet. It is never written to `OnboardingDraft` on its own;
+    // `setMonthlyBudget` only fires from a real user drag.
+    final displayedBudget = draft.monthlyBudget ?? 400;
 
     return OnboardingStepScaffold(
       title: 'Dein Haushalt',
@@ -105,20 +110,22 @@ class SetupStep extends ConsumerWidget {
             style: theme.textTheme.titleMedium),
         const SizedBox(height: 4),
         Text(
-          '${draft.monthlyBudget.round()} € / Monat',
+          draft.monthlyBudget == null
+              ? 'Noch nicht festgelegt'
+              : '${displayedBudget.round()} € / Monat',
           style: theme.textTheme.headlineMedium
               ?.copyWith(color: AppColors.primaryAccent, fontSize: 28),
         ),
         Slider(
-          value: draft.monthlyBudget,
+          value: displayedBudget,
           min: 100,
           max: 2000,
           divisions: 190,
-          label: '${draft.monthlyBudget.round()} €',
+          label: '${displayedBudget.round()} €',
           onChanged: controller.setMonthlyBudget,
           onChangeEnd: (_) => HapticFeedback.selectionClick(),
         ),
-        _DerivedBudgetRow(monthly: draft.monthlyBudget),
+        _DerivedBudgetRow(monthly: displayedBudget),
       ],
     );
   }

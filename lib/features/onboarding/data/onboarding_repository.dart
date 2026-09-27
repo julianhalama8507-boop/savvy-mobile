@@ -42,6 +42,23 @@ class OnboardingRepository {
     return OnboardingStatus.fromJson(json);
   }
 
+  /// `PATCH /onboarding/{workspace_id}/active-workspace` (POL-57). Records
+  /// WHICH of the authenticated user's workspaces is authoritative for
+  /// their onboarding — the backend independently verifies real membership
+  /// via `require_workspace_member` before accepting this, so a client
+  /// cannot grant itself an active workspace it doesn't actually belong to.
+  /// Called right after a successful invitation acceptance (see
+  /// `OnboardingFlowController.acceptPreviewedInvitation`), once
+  /// [workspaceId] is already known-real from
+  /// `SessionController.refreshWorkspacesAndSelect`'s own result — never
+  /// with a client-invented id.
+  Future<OnboardingStatus> setActiveWorkspace(String workspaceId) async {
+    final json = await _client.patchObject(
+      '/onboarding/$workspaceId/active-workspace',
+    );
+    return OnboardingStatus.fromJson(json);
+  }
+
   /// Marks onboarding complete. Callers must ensure every canonical
   /// prerequisite (body profile, dietary profile, confirmed nutrition
   /// baseline, budget) has already been persisted via its own endpoint —

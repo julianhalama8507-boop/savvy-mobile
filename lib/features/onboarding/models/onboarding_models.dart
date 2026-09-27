@@ -39,6 +39,8 @@
 ///    `OnboardingFlowState.canAdvance` in `onboarding_flow_controller.dart`).
 library;
 
+import '../../household/models/household_models.dart' show InvitationPreview;
+
 /// Step: household composition. Drives budget-per-head framing later on.
 ///
 /// Unlike [DietaryPreference]/[GoalType], `single` remains a genuine
@@ -59,8 +61,11 @@ enum HouseholdModel {
   final String label;
   final String subtitle;
 
-  static HouseholdModel fromApi(String? value) => HouseholdModel.values
-      .firstWhere((m) => m.apiValue == value, orElse: () => HouseholdModel.single);
+  static HouseholdModel fromApi(String? value) =>
+      HouseholdModel.values.firstWhere(
+        (m) => m.apiValue == value,
+        orElse: () => HouseholdModel.single,
+      );
 }
 
 /// Dietary preference. Mirrors `savvy.domain.profile.models.DietaryPreference`
@@ -98,7 +103,11 @@ enum ActivityLevel {
   light('light', 'Leicht aktiv', '1–2× Sport pro Woche'),
   moderate('moderate', 'Mäßig aktiv', '3–5× Sport pro Woche'),
   active('active', 'Aktiv', '6–7× Sport pro Woche'),
-  veryActive('very_active', 'Sehr aktiv', 'Tägliches intensives Training oder körperliche Arbeit');
+  veryActive(
+    'very_active',
+    'Sehr aktiv',
+    'Tägliches intensives Training oder körperliche Arbeit',
+  );
 
   const ActivityLevel(this.apiValue, this.label, this.subtitle);
 
@@ -125,8 +134,16 @@ enum ActivityLevel {
 enum GoalType {
   health('health', 'Gesünder essen', 'Erhaltung, bewusstere Ernährung'),
   muscleGain('muscle_gain', 'Muskeln aufbauen', 'Leichter Kalorienüberschuss'),
-  weightChange('weight_change', 'Gewicht verändern', 'Ab- oder zunehmen, mit Tempo'),
-  organization('organization', 'Einfach organisiert sein', 'Erhaltung, weniger Entscheidungen treffen');
+  weightChange(
+    'weight_change',
+    'Gewicht verändern',
+    'Ab- oder zunehmen, mit Tempo',
+  ),
+  organization(
+    'organization',
+    'Einfach organisiert sein',
+    'Erhaltung, weniger Entscheidungen treffen',
+  );
 
   const GoalType(this.apiValue, this.label, this.subtitle);
 
@@ -140,6 +157,171 @@ enum GoalType {
     }
     return null;
   }
+}
+
+/// POL-57 / Premium Onboarding V2 — character PRESENTATION only, not a
+/// gender-identity field. No accessories, no personal-identity inference.
+/// Mirrors `savvy.domain.profile.models.CharacterVariant` exactly.
+enum CharacterVariant {
+  neutral('neutral'),
+  poldi('poldi'),
+  polina('polina'),
+  diverse('diverse');
+
+  const CharacterVariant(this.apiValue);
+
+  final String apiValue;
+
+  static CharacterVariant? fromApi(String? value) {
+    for (final variant in CharacterVariant.values) {
+      if (variant.apiValue == value) return variant;
+    }
+    return null;
+  }
+}
+
+/// POL-57 — the user's primary product goal, chosen once during onboarding.
+/// Deliberately a separate, distinct concept from [GoalType] (a
+/// nutrition-calculation input) — this is a coarse product-experience
+/// preference and must never be conflated with or substituted for it.
+/// Mirrors `savvy.domain.profile.models.PrimaryGoal` exactly.
+enum PrimaryGoal {
+  reduceMentalLoad('reduce_mental_load'),
+  eatBetter('eat_better'),
+  shopSmarter('shop_smarter'),
+  reduceWaste('reduce_waste');
+
+  const PrimaryGoal(this.apiValue);
+
+  final String apiValue;
+
+  static PrimaryGoal? fromApi(String? value) {
+    for (final goal in PrimaryGoal.values) {
+      if (goal.apiValue == value) return goal;
+    }
+    return null;
+  }
+}
+
+/// Mirrors `ExperienceProfileOut` — `GET`/`PATCH /users/me/experience-profile`
+/// (POL-57). Every field stays nullable until explicitly chosen; no
+/// client-side default ever invents a choice the user never made.
+class UserExperienceProfile {
+  const UserExperienceProfile({
+    this.characterVariant,
+    this.primaryGoal,
+    this.nutritionPersonalizationEnabled,
+    required this.updatedAt,
+  });
+
+  final CharacterVariant? characterVariant;
+  final PrimaryGoal? primaryGoal;
+  final bool? nutritionPersonalizationEnabled;
+
+  /// Raw ISO-8601 string, never reformatted — matches the
+  /// `BodyProfile.updatedAt`/`DietaryProfile.updatedAt` convention.
+  final String updatedAt;
+
+  factory UserExperienceProfile.fromJson(Map<String, dynamic> json) =>
+      UserExperienceProfile(
+        characterVariant: CharacterVariant.fromApi(
+          json['character_variant'] as String?,
+        ),
+        primaryGoal: PrimaryGoal.fromApi(json['primary_goal'] as String?),
+        nutritionPersonalizationEnabled:
+            json['nutrition_personalization_enabled'] as bool?,
+        updatedAt: json['updated_at'] as String,
+      );
+}
+
+/// POL-57 — the onboarding "Household Reality" screen's three choices.
+/// Purely local orchestration state: the backend has no matching field, it
+/// only ever sees the resulting actions this choice drives (a `setMode`
+/// call, or the invitation accept flow) — see
+/// `OnboardingFlowController`'s household-join methods.
+enum HouseholdJoinChoice { solo, createShared, joinExisting }
+
+/// POL-57 — whether Inventory Genesis was completed or explicitly skipped.
+/// Purely local: no backend endpoint exists for this signal. Read by
+/// [FirstProofEligibility] so a later proof step can truthfully know
+/// whether it may claim inventory awareness.
+enum InventoryGenesisStatus { completed, skipped }
+
+/// POL-57 — transient state for the "I have an invite code" onboarding
+/// sub-flow. Deliberately NOT part of [OnboardingDraft] / the local resume
+/// cache: a raw invite token and its preview are ephemeral, per-attempt
+/// data — a relaunch should never resurrect a possibly-stale/expired one.
+enum HouseholdInvitationStatus {
+  idle,
+  previewing,
+  previewed,
+  accepting,
+  accepted,
+  error,
+}
+
+class HouseholdInvitationState {
+  const HouseholdInvitationState({
+    this.status = HouseholdInvitationStatus.idle,
+    this.token,
+    this.preview,
+    this.joinedWorkspaceId,
+    this.error,
+  });
+
+  final HouseholdInvitationStatus status;
+  final String? token;
+  final InvitationPreview? preview;
+  final String? joinedWorkspaceId;
+  final String? error;
+
+  bool get isPreviewed =>
+      status == HouseholdInvitationStatus.previewed && preview != null;
+  bool get isAccepted => status == HouseholdInvitationStatus.accepted;
+
+  HouseholdInvitationState copyWith({
+    HouseholdInvitationStatus? status,
+    String? token,
+    InvitationPreview? preview,
+    bool clearPreview = false,
+    String? joinedWorkspaceId,
+    String? error,
+    bool clearError = false,
+  }) {
+    return HouseholdInvitationState(
+      status: status ?? this.status,
+      token: token ?? this.token,
+      preview: clearPreview ? null : (preview ?? this.preview),
+      joinedWorkspaceId: joinedWorkspaceId ?? this.joinedWorkspaceId,
+      error: clearError ? null : (error ?? this.error),
+    );
+  }
+}
+
+/// POL-57 — minimal typed eligibility facts for the (not-yet-built) First
+/// Personalized Proof screen. Pure derived data: no recommendation ranking,
+/// no synthesized facts — Flutter must never invent what the proof shows,
+/// only decide (in a later phase) which truthful backend surface to
+/// request based on these facts.
+class FirstProofEligibility {
+  const FirstProofEligibility({
+    required this.primaryGoal,
+    required this.hasInventoryKnowledge,
+    required this.activeWorkspaceId,
+  });
+
+  final PrimaryGoal? primaryGoal;
+
+  /// True only when Inventory Genesis was actually completed — a skip must
+  /// never let the proof step imply knowledge of inventory contents.
+  final bool hasInventoryKnowledge;
+
+  final String activeWorkspaceId;
+
+  /// Whether there is enough canonical context to even ask the backend for
+  /// a personalized proof. Requesting/rendering the actual proof is a later
+  /// phase's job; this only says whether that request is meaningful yet.
+  bool get canRequestProof => primaryGoal != null;
 }
 
 /// Client-side validation bounds only — mirrored from
@@ -167,7 +349,11 @@ abstract final class BodyProfileBounds {
 /// actually written to the fridge. [ReadyStep] must phrase this
 /// accordingly ("vorgemerkt", not "vorbereitet"/"hinzugefügt").
 class KickstartItem {
-  const KickstartItem({required this.key, required this.label, required this.emoji});
+  const KickstartItem({
+    required this.key,
+    required this.label,
+    required this.emoji,
+  });
 
   final String key;
   final String label;
@@ -190,8 +376,10 @@ class OnboardingStatus {
 
   final bool hasCompletedOnboarding;
 
-  factory OnboardingStatus.fromJson(Map<String, dynamic> json) => OnboardingStatus(
-        hasCompletedOnboarding: json['has_completed_onboarding'] as bool? ?? false,
+  factory OnboardingStatus.fromJson(Map<String, dynamic> json) =>
+      OnboardingStatus(
+        hasCompletedOnboarding:
+            json['has_completed_onboarding'] as bool? ?? false,
       );
 }
 
@@ -228,7 +416,8 @@ class NutritionBaselinePreview {
   /// reformatted, so it round-trips byte-for-byte.
   final String bodyProfileUpdatedAt;
 
-  factory NutritionBaselinePreview.fromJson(Map<String, dynamic> json) => NutritionBaselinePreview(
+  factory NutritionBaselinePreview.fromJson(Map<String, dynamic> json) =>
+      NutritionBaselinePreview(
         dailyCalories: (json['daily_calories'] as num).toInt(),
         proteinG: (json['protein_g'] as num).toInt(),
         carbsG: (json['carbs_g'] as num).toInt(),
@@ -259,7 +448,8 @@ class ConfirmedBaseline {
   final int carbsG;
   final int fatG;
 
-  factory ConfirmedBaseline.fromPreview(NutritionBaselinePreview preview) => ConfirmedBaseline(
+  factory ConfirmedBaseline.fromPreview(NutritionBaselinePreview preview) =>
+      ConfirmedBaseline(
         dailyCalories: preview.dailyCalories,
         proteinG: preview.proteinG,
         carbsG: preview.carbsG,
@@ -274,8 +464,9 @@ class OnboardingDraft {
   const OnboardingDraft({
     this.householdName = '',
     this.householdModel = HouseholdModel.single,
-    this.monthlyBudget = 400,
+    this.monthlyBudget,
     this.dietaryPreference,
+    this.restrictions = const <String>[],
     this.age,
     this.heightCm,
     this.weightKg,
@@ -284,6 +475,11 @@ class OnboardingDraft {
     this.weightChangeRateKgPerWeek,
     this.baselinePreview,
     this.confirmedBaseline,
+    this.characterVariant,
+    this.primaryGoal,
+    this.nutritionPersonalizationEnabled,
+    this.householdJoinChoice,
+    this.inventoryGenesisStatus,
     this.inviteGenerated = false,
     this.inviteUrl,
     this.kickstartKeys = const <String>{},
@@ -291,11 +487,23 @@ class OnboardingDraft {
 
   final String householdName;
   final HouseholdModel householdModel;
-  final double monthlyBudget;
+
+  /// POL-57: no default (was a fake, hardcoded `400`) — `null` means
+  /// "not yet decided". A skipped budget stays `null` in this draft;
+  /// `Workspace.monthly_budget == 0` on the backend is a SEPARATE fact
+  /// ("not configured") that this field must never be conflated with —
+  /// see `OnboardingFlowController`'s budget-commit logic.
+  final double? monthlyBudget;
 
   /// No default (CTO finding 3) — `null` means "not yet chosen". `none`
   /// ("Alles") is a real, selectable value, not a fallback for "unset".
   final DietaryPreference? dietaryPreference;
+
+  /// POL-57: the canonical hard-exclusions list (allergies/intolerances).
+  /// An empty list may legitimately mean "none" — this is never magic-value
+  /// encoded, and is sent to the same `PUT /users/me/dietary-profile`
+  /// endpoint `dietaryPreference` already uses (no second allergies store).
+  final List<String> restrictions;
 
   // Body profile — PUT /users/me/body-profile.
   final int? age;
@@ -310,13 +518,35 @@ class OnboardingDraft {
   final NutritionBaselinePreview? baselinePreview;
   final ConfirmedBaseline? confirmedBaseline;
 
+  // POL-57 — Premium Onboarding V2 experience-profile fields. Canonically
+  // persisted via `PATCH /users/me/experience-profile`
+  // (`OnboardingFlowController.setCharacterVariant`/`setPrimaryGoal`/
+  // `setNutritionPersonalizationEnabled`). Deliberately EXCLUDED from
+  // `toJson`/`fromJson` below — see that method's doc comment for why the
+  // local resume cache must never be the source of truth for these three.
+  final CharacterVariant? characterVariant;
+  final PrimaryGoal? primaryGoal;
+
+  /// Tri-state by design: `null` (not asked yet) / `false` (declined) /
+  /// `true` (enabled) are three genuinely different facts — completion
+  /// logic and the conditional nutrition flow both depend on telling
+  /// "declined" apart from "not asked yet".
+  final bool? nutritionPersonalizationEnabled;
+
+  /// POL-57 — local-only orchestration flag for the Household Reality
+  /// screen; see [HouseholdJoinChoice]'s doc comment.
+  final HouseholdJoinChoice? householdJoinChoice;
+
+  /// POL-57 — local-only; see [InventoryGenesisStatus]'s doc comment.
+  final InventoryGenesisStatus? inventoryGenesisStatus;
+
   final bool inviteGenerated;
   final String? inviteUrl;
   final Set<String> kickstartKeys;
 
-  /// Step 1 is complete once the household has a name — everything else on
-  /// that step already has a sane, deliberate default (model = single,
-  /// budget = 400).
+  /// Step 1 is complete once the household has a name — `householdModel`
+  /// already has a sane, deliberate default (single); `monthlyBudget` is
+  /// answered on its own later step and is never required here.
   bool get step1Valid => householdName.trim().isNotEmpty;
 
   /// Body-profile step is complete once every backend-required field is
@@ -354,8 +584,10 @@ class OnboardingDraft {
     String? householdName,
     HouseholdModel? householdModel,
     double? monthlyBudget,
+    bool clearMonthlyBudget = false,
     DietaryPreference? dietaryPreference,
     bool clearDietaryPreference = false,
+    List<String>? restrictions,
     int? age,
     bool clearAge = false,
     double? heightCm,
@@ -372,6 +604,14 @@ class OnboardingDraft {
     bool clearBaselinePreview = false,
     ConfirmedBaseline? confirmedBaseline,
     bool clearConfirmedBaseline = false,
+    CharacterVariant? characterVariant,
+    bool clearCharacterVariant = false,
+    PrimaryGoal? primaryGoal,
+    bool clearPrimaryGoal = false,
+    bool? nutritionPersonalizationEnabled,
+    bool clearNutritionPersonalizationEnabled = false,
+    HouseholdJoinChoice? householdJoinChoice,
+    InventoryGenesisStatus? inventoryGenesisStatus,
     bool? inviteGenerated,
     String? inviteUrl,
     Set<String>? kickstartKeys,
@@ -379,21 +619,44 @@ class OnboardingDraft {
     return OnboardingDraft(
       householdName: householdName ?? this.householdName,
       householdModel: householdModel ?? this.householdModel,
-      monthlyBudget: monthlyBudget ?? this.monthlyBudget,
-      dietaryPreference: clearDietaryPreference
-          ? null
-          : (dietaryPreference ?? this.dietaryPreference),
+      monthlyBudget:
+          clearMonthlyBudget ? null : (monthlyBudget ?? this.monthlyBudget),
+      dietaryPreference:
+          clearDietaryPreference
+              ? null
+              : (dietaryPreference ?? this.dietaryPreference),
+      restrictions: restrictions ?? this.restrictions,
       age: clearAge ? null : (age ?? this.age),
       heightCm: clearHeightCm ? null : (heightCm ?? this.heightCm),
       weightKg: clearWeightKg ? null : (weightKg ?? this.weightKg),
-      activityLevel: clearActivityLevel ? null : (activityLevel ?? this.activityLevel),
+      activityLevel:
+          clearActivityLevel ? null : (activityLevel ?? this.activityLevel),
       goalType: clearGoalType ? null : (goalType ?? this.goalType),
-      weightChangeRateKgPerWeek: clearWeightChangeRate
-          ? null
-          : (weightChangeRateKgPerWeek ?? this.weightChangeRateKgPerWeek),
-      baselinePreview: clearBaselinePreview ? null : (baselinePreview ?? this.baselinePreview),
+      weightChangeRateKgPerWeek:
+          clearWeightChangeRate
+              ? null
+              : (weightChangeRateKgPerWeek ?? this.weightChangeRateKgPerWeek),
+      baselinePreview:
+          clearBaselinePreview
+              ? null
+              : (baselinePreview ?? this.baselinePreview),
       confirmedBaseline:
-          clearConfirmedBaseline ? null : (confirmedBaseline ?? this.confirmedBaseline),
+          clearConfirmedBaseline
+              ? null
+              : (confirmedBaseline ?? this.confirmedBaseline),
+      characterVariant:
+          clearCharacterVariant
+              ? null
+              : (characterVariant ?? this.characterVariant),
+      primaryGoal: clearPrimaryGoal ? null : (primaryGoal ?? this.primaryGoal),
+      nutritionPersonalizationEnabled:
+          clearNutritionPersonalizationEnabled
+              ? null
+              : (nutritionPersonalizationEnabled ??
+                  this.nutritionPersonalizationEnabled),
+      householdJoinChoice: householdJoinChoice ?? this.householdJoinChoice,
+      inventoryGenesisStatus:
+          inventoryGenesisStatus ?? this.inventoryGenesisStatus,
       inviteGenerated: inviteGenerated ?? this.inviteGenerated,
       inviteUrl: inviteUrl ?? this.inviteUrl,
       kickstartKeys: kickstartKeys ?? this.kickstartKeys,
@@ -402,43 +665,85 @@ class OnboardingDraft {
 
   /// Local resume-cache wire format only (see [OnboardingLocalCache]) — no
   /// longer sent to the backend as a completion payload. Deliberately
-  /// excludes [baselinePreview]/[confirmedBaseline]: a relaunch mid-funnel
-  /// should re-derive or re-confirm the nutrition baseline rather than
-  /// silently resurrecting a possibly-stale confirmation the user never
-  /// re-reviewed.
+  /// excludes [baselinePreview]/[confirmedBaseline] for the reason already
+  /// documented above, and — POL-57 — ALSO excludes [characterVariant]/
+  /// [primaryGoal]/[nutritionPersonalizationEnabled]: those three are
+  /// canonically owned by `GET /users/me/experience-profile`, and this
+  /// cache must never let a stale local copy override (or, on another
+  /// device, silently substitute for) the server's own truth. A relaunch
+  /// always re-syncs them from the backend
+  /// (`OnboardingFlowController.syncExperienceProfileFromServer`) rather
+  /// than trusting whatever this cache last saw.
   Map<String, dynamic> toJson() => {
-        'household_name': householdName.trim(),
-        'household_model': householdModel.apiValue,
-        'monthly_budget': monthlyBudget,
-        'dietary_preference': dietaryPreference?.apiValue,
-        'age': age,
-        'height_cm': heightCm,
-        'weight_kg': weightKg,
-        'activity_level': activityLevel?.apiValue,
-        'goal_type': goalType?.apiValue,
-        'weight_change_rate_kg_per_week': weightChangeRateKgPerWeek,
-        'invite_generated': inviteGenerated,
-        'kickstart_item_keys': kickstartKeys.toList(),
-      };
+    'household_name': householdName.trim(),
+    'household_model': householdModel.apiValue,
+    'monthly_budget': monthlyBudget,
+    'dietary_preference': dietaryPreference?.apiValue,
+    'restrictions': restrictions,
+    'age': age,
+    'height_cm': heightCm,
+    'weight_kg': weightKg,
+    'activity_level': activityLevel?.apiValue,
+    'goal_type': goalType?.apiValue,
+    'weight_change_rate_kg_per_week': weightChangeRateKgPerWeek,
+    'household_join_choice': householdJoinChoice?.name,
+    'inventory_genesis_status': inventoryGenesisStatus?.name,
+    'invite_generated': inviteGenerated,
+    'kickstart_item_keys': kickstartKeys.toList(),
+  };
 
   factory OnboardingDraft.fromJson(Map<String, dynamic> json) {
     final rawKeys = json['kickstart_item_keys'];
+    final rawRestrictions = json['restrictions'];
     return OnboardingDraft(
       householdName: json['household_name'] as String? ?? '',
-      householdModel: HouseholdModel.fromApi(json['household_model'] as String?),
-      monthlyBudget: (json['monthly_budget'] as num?)?.toDouble() ?? 400,
-      dietaryPreference: DietaryPreference.fromApi(json['dietary_preference'] as String?),
+      householdModel: HouseholdModel.fromApi(
+        json['household_model'] as String?,
+      ),
+      // POL-57: no `?? 400` fallback any more — a cache entry with no
+      // monthly_budget (or one saved before this field existed) restores as
+      // genuinely null, not a fake 400.
+      monthlyBudget: (json['monthly_budget'] as num?)?.toDouble(),
+      dietaryPreference: DietaryPreference.fromApi(
+        json['dietary_preference'] as String?,
+      ),
+      restrictions:
+          rawRestrictions is List
+              ? rawRestrictions.map((e) => e.toString()).toList()
+              : const <String>[],
       age: (json['age'] as num?)?.toInt(),
       heightCm: (json['height_cm'] as num?)?.toDouble(),
       weightKg: (json['weight_kg'] as num?)?.toDouble(),
       activityLevel: ActivityLevel.fromApi(json['activity_level'] as String?),
       goalType: GoalType.fromApi(json['goal_type'] as String?),
-      weightChangeRateKgPerWeek: (json['weight_change_rate_kg_per_week'] as num?)?.toDouble(),
+      weightChangeRateKgPerWeek:
+          (json['weight_change_rate_kg_per_week'] as num?)?.toDouble(),
+      householdJoinChoice: _householdJoinChoiceFromName(
+        json['household_join_choice'] as String?,
+      ),
+      inventoryGenesisStatus: _inventoryGenesisStatusFromName(
+        json['inventory_genesis_status'] as String?,
+      ),
       inviteGenerated: json['invite_generated'] as bool? ?? false,
       inviteUrl: json['invite_url'] as String?,
-      kickstartKeys: rawKeys is List
-          ? rawKeys.map((e) => e.toString()).toSet()
-          : const <String>{},
+      kickstartKeys:
+          rawKeys is List
+              ? rawKeys.map((e) => e.toString()).toSet()
+              : const <String>{},
     );
+  }
+
+  static HouseholdJoinChoice? _householdJoinChoiceFromName(String? name) {
+    for (final choice in HouseholdJoinChoice.values) {
+      if (choice.name == name) return choice;
+    }
+    return null;
+  }
+
+  static InventoryGenesisStatus? _inventoryGenesisStatusFromName(String? name) {
+    for (final status in InventoryGenesisStatus.values) {
+      if (status.name == name) return status;
+    }
+    return null;
   }
 }

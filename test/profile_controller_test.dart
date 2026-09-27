@@ -92,6 +92,28 @@ class FakeProfileRepository implements ProfileRepository {
     double? weightChangeRateKgPerWeek,
   }) =>
       throw UnimplementedError();
+
+  UserExperienceProfile? experienceProfile;
+
+  @override
+  Future<UserExperienceProfile?> getExperienceProfile() async => experienceProfile;
+
+  @override
+  Future<UserExperienceProfile> patchExperienceProfile({
+    CharacterVariant? characterVariant,
+    PrimaryGoal? primaryGoal,
+    bool? nutritionPersonalizationEnabled,
+  }) async {
+    final current = experienceProfile;
+    experienceProfile = UserExperienceProfile(
+      characterVariant: characterVariant ?? current?.characterVariant,
+      primaryGoal: primaryGoal ?? current?.primaryGoal,
+      nutritionPersonalizationEnabled:
+          nutritionPersonalizationEnabled ?? current?.nutritionPersonalizationEnabled,
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    return experienceProfile!;
+  }
 }
 
 ProviderContainer _makeContainer(FakeProfileRepository repo) {

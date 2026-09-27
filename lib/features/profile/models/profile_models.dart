@@ -19,7 +19,14 @@ import '../../onboarding/models/onboarding_models.dart'
     show ActivityLevel, DietaryPreference, GoalType;
 
 export '../../onboarding/models/onboarding_models.dart'
-    show ActivityLevel, DietaryPreference, GoalType, NutritionBaselinePreview;
+    show
+        ActivityLevel,
+        DietaryPreference,
+        GoalType,
+        NutritionBaselinePreview,
+        CharacterVariant,
+        PrimaryGoal,
+        UserExperienceProfile;
 
 /// Mirrors `BodyProfileOut` — `GET`/`PUT /users/me/body-profile`.
 class BodyProfile {

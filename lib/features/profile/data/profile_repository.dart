@@ -154,6 +154,44 @@ class ProfileRepository {
     );
     return NutritionBaseline.fromJson(json);
   }
+
+  /// `GET /users/me/experience-profile` (POL-57). `null` on a 404 — that is
+  /// the backend's truthful "no row created yet" answer, not a failure (the
+  /// row is created lazily by the first [patchExperienceProfile] call).
+  Future<UserExperienceProfile?> getExperienceProfile() async {
+    try {
+      final json = await _client.getObject('/users/me/experience-profile');
+      return UserExperienceProfile.fromJson(json);
+    } on ApiException catch (e) {
+      if (e.isNotFound) return null;
+      rethrow;
+    }
+  }
+
+  /// `PATCH /users/me/experience-profile` (POL-57). Partial update — only
+  /// the parameters actually supplied are sent, so calling this with just
+  /// [characterVariant] can never clobber an already-chosen
+  /// [primaryGoal]/[nutritionPersonalizationEnabled]. An explicit `false`
+  /// for [nutritionPersonalizationEnabled] IS sent (Dart's `!= null` check
+  /// treats `false` as a real, supplied value, never as "omitted") — that
+  /// is exactly what lets "declined" reach the backend at all.
+  Future<UserExperienceProfile> patchExperienceProfile({
+    CharacterVariant? characterVariant,
+    PrimaryGoal? primaryGoal,
+    bool? nutritionPersonalizationEnabled,
+  }) async {
+    final json = await _client.patchObject(
+      '/users/me/experience-profile',
+      body: {
+        if (characterVariant != null)
+          'character_variant': characterVariant.apiValue,
+        if (primaryGoal != null) 'primary_goal': primaryGoal.apiValue,
+        if (nutritionPersonalizationEnabled != null)
+          'nutrition_personalization_enabled': nutritionPersonalizationEnabled,
+      },
+    );
+    return UserExperienceProfile.fromJson(json);
+  }
 }
 
 final profileRepositoryProvider = Provider<ProfileRepository>(

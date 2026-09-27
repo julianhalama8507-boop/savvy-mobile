@@ -1426,6 +1426,67 @@
       }
     },
     {
+      "id": "profile_get_experience_profile",
+      "source_file": "lib/features/profile/data/profile_repository.dart",
+      "source_method": "getExperienceProfile",
+      "method": "GET",
+      "path": "/users/me/experience-profile",
+      "path_params": [],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": false,
+        "required": {
+          "updated_at": {
+            "type": "string",
+            "nullable": false
+          }
+        },
+        "note": "404 mapped to Dart null by ProfileRepository"
+      }
+    },
+    {
+      "id": "profile_patch_experience_profile",
+      "source_file": "lib/features/profile/data/profile_repository.dart",
+      "source_method": "patchExperienceProfile",
+      "method": "PATCH",
+      "path": "/users/me/experience-profile",
+      "path_params": [],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {},
+        "conditionally_sent": {
+          "character_variant": {
+            "type": "string",
+            "nullable": false
+          },
+          "primary_goal": {
+            "type": "string",
+            "nullable": false
+          },
+          "nutrition_personalization_enabled": {
+            "type": "boolean",
+            "nullable": false
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": false,
+        "required": {
+          "updated_at": {
+            "type": "string",
+            "nullable": false
+          }
+        }
+      }
+    },
+    {
       "id": "auth_register",
       "source_file": "lib/features/auth/data/auth_repository.dart",
       "source_method": "register",
@@ -2634,6 +2695,25 @@
       "source_method": "resetDevState",
       "method": "POST",
       "path": "/dev/{workspace_id}/reset-state",
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
+    },
+    {
+      "id": "onboarding_set_active_workspace",
+      "source_file": "lib/features/onboarding/data/onboarding_repository.dart",
+      "source_method": "setActiveWorkspace",
+      "method": "PATCH",
+      "path": "/onboarding/{workspace_id}/active-workspace",
       "path_params": [
         "workspace_id"
       ],

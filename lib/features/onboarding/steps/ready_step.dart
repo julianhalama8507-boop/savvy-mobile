@@ -68,8 +68,12 @@ class ReadyStep extends ConsumerWidget {
       ),
       _SummaryRowData(
         icon: Icons.account_balance_wallet_rounded,
-        persisted: true,
-        text: 'Budget: ${draft.monthlyBudget.round()} € / Monat',
+        // POL-57: a skipped budget is genuinely null now — never claim a
+        // budget was persisted when the user explicitly left it unset.
+        persisted: draft.monthlyBudget != null,
+        text: draft.monthlyBudget != null
+            ? 'Budget: ${draft.monthlyBudget!.round()} € / Monat'
+            : 'Budget: noch nicht festgelegt',
       ),
       if (draft.kickstartKeys.isNotEmpty)
         _SummaryRowData(

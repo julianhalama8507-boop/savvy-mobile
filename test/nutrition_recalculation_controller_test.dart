@@ -112,6 +112,17 @@ class FakeProfileRepository implements ProfileRepository {
     );
     return lastConfirmed!;
   }
+
+  @override
+  Future<UserExperienceProfile?> getExperienceProfile() => throw UnimplementedError();
+
+  @override
+  Future<UserExperienceProfile> patchExperienceProfile({
+    CharacterVariant? characterVariant,
+    PrimaryGoal? primaryGoal,
+    bool? nutritionPersonalizationEnabled,
+  }) =>
+      throw UnimplementedError();
 }
 
 class FakeTodayRepository implements TodayRepository {
