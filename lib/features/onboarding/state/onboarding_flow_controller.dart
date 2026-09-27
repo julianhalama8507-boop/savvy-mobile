@@ -415,12 +415,15 @@ class OnboardingFlowController
   /// Requests a fresh preview from the backend. Never invents calories or
   /// macros client-side — the response is displayed exactly as returned.
   ///
-  /// POL-57: a no-op when nutrition personalization was explicitly
-  /// declined — a declined user's flow must never generate a baseline at
-  /// all, even if this were called by mistake.
+  /// POL-57: a no-op unless nutrition personalization is EXPLICITLY
+  /// `true`. This is a strict tri-state check (`!= true`), not merely
+  /// `!= false` — `null` (not answered yet) must never be treated as
+  /// implicit consent, exactly like `false` (declined). Only an explicit,
+  /// affirmative choice may ever trigger a baseline calculation, even if
+  /// this were called by mistake.
   Future<void> calculateBaseline() async {
     if (!state.draft.goalInputValid) return;
-    if (state.draft.nutritionPersonalizationEnabled == false) return;
+    if (state.draft.nutritionPersonalizationEnabled != true) return;
     state = state.copyWith(isCalculatingBaseline: true, clearStepError: true);
     try {
       final preview = await ref
@@ -452,13 +455,14 @@ class OnboardingFlowController
   /// The user has reviewed the preview and explicitly confirms it. Only
   /// ever sends figures the preview step actually displayed.
   ///
-  /// POL-57: a no-op when nutrition personalization was explicitly
-  /// declined — mirrors [calculateBaseline]'s guard; a declined user's flow
-  /// must never persist a baseline at all.
+  /// POL-57: a no-op unless nutrition personalization is EXPLICITLY
+  /// `true` — mirrors [calculateBaseline]'s strict `!= true` guard; neither
+  /// `null` (not answered yet) nor `false` (declined) may ever persist a
+  /// baseline.
   Future<void> confirmBaseline() async {
     final preview = state.draft.baselinePreview;
     if (preview == null || state.draft.goalType == null) return;
-    if (state.draft.nutritionPersonalizationEnabled == false) return;
+    if (state.draft.nutritionPersonalizationEnabled != true) return;
     state = state.copyWith(isConfirmingBaseline: true, clearStepError: true);
     try {
       final confirmed = await ref

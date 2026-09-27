@@ -360,9 +360,86 @@ Future<ProviderContainer> _makeContainer(
 }
 
 void main() {
-  group('POL-57 conditional nutrition flow', () {
+  group('POL-57 conditional nutrition flow — strict tri-state guard', () {
+    test('A. nutritionPersonalizationEnabled == null (not answered yet): '
+        'calculateBaseline performs ZERO backend calls', () async {
+      final repos = _Repos();
+      final container = await _makeContainer(repos);
+      final controller = container.read(onboardingFlowProvider.notifier);
+
+      // Deliberately never call setNutritionPersonalizationEnabled at
+      // all — the field stays at its true initial state: null.
+      expect(
+        container
+            .read(onboardingFlowProvider)
+            .draft
+            .nutritionPersonalizationEnabled,
+        isNull,
+      );
+      controller.setGoalType(GoalType.health); // goalInputValid == true
+
+      await controller.calculateBaseline();
+
+      expect(
+        repos.prerequisites.calculateCallCount,
+        0,
+        reason:
+            'null must never be treated as implicit consent — only an '
+            'explicit true may trigger a calculation',
+      );
+      expect(
+        container.read(onboardingFlowProvider).draft.baselinePreview,
+        isNull,
+      );
+      expect(controller.requiresNutritionBaseline, isFalse);
+    });
+
+    test('B. nutritionPersonalizationEnabled == null (not answered yet): '
+        'confirmBaseline performs ZERO backend calls', () async {
+      final repos = _Repos();
+      // Seed a baselinePreview directly (bypassing calculateBaseline) so
+      // this test isolates confirmBaseline's OWN guard — proving it
+      // independently refuses to run on null, not merely inheriting
+      // calculateBaseline's refusal to ever populate a preview.
+      final container = await _makeContainer(
+        repos,
+        seed:
+            () => const OnboardingFlowState(
+              step: OnboardingStep.nutritionBaseline,
+              draft: OnboardingDraft(
+                goalType: GoalType.health,
+                baselinePreview: _preview,
+                // nutritionPersonalizationEnabled left at its null default.
+              ),
+            ),
+      );
+      final controller = container.read(onboardingFlowProvider.notifier);
+      expect(
+        container
+            .read(onboardingFlowProvider)
+            .draft
+            .nutritionPersonalizationEnabled,
+        isNull,
+      );
+
+      await controller.confirmBaseline();
+
+      expect(
+        repos.prerequisites.confirmCallCount,
+        0,
+        reason:
+            'null must never be treated as implicit consent — only an '
+            'explicit true may trigger a confirmation',
+      );
+      expect(
+        container.read(onboardingFlowProvider).draft.confirmedBaseline,
+        isNull,
+      );
+    });
+
     test(
-      'nutrition declined: calculateBaseline/confirmBaseline never call the backend',
+      'C. nutrition explicitly declined (false): '
+      'calculateBaseline/confirmBaseline still perform ZERO backend calls',
       () async {
         final repos = _Repos();
         final container = await _makeContainer(repos);
@@ -389,7 +466,8 @@ void main() {
     );
 
     test(
-      'nutrition enabled: calculateBaseline then confirmBaseline both call the backend',
+      'D. nutrition explicitly enabled (true): '
+      'calculateBaseline then confirmBaseline both follow the normal flow',
       () async {
         final repos = _Repos();
         final container = await _makeContainer(repos);
