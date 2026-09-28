@@ -136,3 +136,89 @@ class FoodLogRequest {
         'source': source,
       };
 }
+
+/// Mirrors `NutritionLogDraftOut` — the response of
+/// `POST /ai/{workspace_id}/nutrition-log-draft/extract` (POL-57 pre-beta
+/// pass). Every number here is an AI ESTIMATE, never a persisted fact: the
+/// UI must present it as "KI-Schätzung – bitte kurz prüfen" and let the
+/// user edit every field before the existing canonical
+/// `POST /nutrition/{workspace_id}/log` (via [FoodLogRequest]) ever runs.
+///
+/// Unlike [KitchenAuditExtractionResult], there is no local deterministic
+/// fallback for this estimate — an unavailable/failed provider is reported
+/// honestly via [status] `'unavailable'` with every field `null`, never a
+/// fabricated guess (see `run_nutrition_log_draft_extraction`'s docstring
+/// on the backend).
+class NutritionLogDraftResult {
+  const NutritionLogDraftResult({
+    this.description,
+    this.kcal,
+    this.proteinG,
+    this.carbsG,
+    this.fatG,
+    required this.status,
+    required this.provider,
+    required this.degraded,
+    required this.requestId,
+    this.errorCode,
+    this.model,
+  });
+
+  final String? description;
+  final double? kcal;
+  final double? proteinG;
+  final double? carbsG;
+  final double? fatG;
+
+  /// `'ok'` | `'unavailable'`.
+  final String status;
+
+  /// `'openai'` | `'unavailable'`.
+  final String provider;
+
+  /// True when the gateway was configured and tried, but the provider call
+  /// itself failed or timed out ([status] is then `'unavailable'` too).
+  final bool degraded;
+  final String? errorCode;
+  final String? model;
+  final String requestId;
+
+  bool get isUnavailable => status == 'unavailable';
+
+  /// A real, reviewable draft exists — as opposed to either "unavailable"
+  /// or a genuine "no food identified in this transcript" `'ok'` response
+  /// (both leave [description]/[kcal] null).
+  bool get hasDraft => status == 'ok' && description != null && kcal != null;
+
+  /// `status`/`provider`/`degraded`/`request_id` are all required by the
+  /// real backend contract — a supposedly-successful (200) response
+  /// missing one of them is malformed, and this throws rather than
+  /// silently substituting a fabricated "ok" state.
+  factory NutritionLogDraftResult.fromJson(Map<String, dynamic> json) {
+    final status = json['status'];
+    final provider = json['provider'];
+    final degraded = json['degraded'];
+    final requestId = json['request_id'];
+    if (status is! String ||
+        provider is! String ||
+        degraded is! bool ||
+        requestId is! String) {
+      throw const FormatException(
+          'NutritionLogDraftResult: malformed extraction response — a '
+          'required field was missing or had the wrong type.');
+    }
+    return NutritionLogDraftResult(
+      description: json['description'] as String?,
+      kcal: (json['kcal'] as num?)?.toDouble(),
+      proteinG: (json['protein_g'] as num?)?.toDouble(),
+      carbsG: (json['carbs_g'] as num?)?.toDouble(),
+      fatG: (json['fat_g'] as num?)?.toDouble(),
+      status: status,
+      provider: provider,
+      degraded: degraded,
+      errorCode: json['error_code'] as String?,
+      model: json['model'] as String?,
+      requestId: requestId,
+    );
+  }
+}

@@ -15,8 +15,8 @@ import 'state/calories_controller.dart';
 import 'widgets/calorie_log_list.dart';
 import 'widgets/food_search_sheet.dart';
 import 'widgets/macro_progress_group.dart';
+import 'widgets/ai_log_sheet.dart';
 import 'widgets/scan_log_sheet.dart';
-import 'widgets/voice_log_sheet.dart';
 
 /// SPEC-011B Phase 1 — the Nutrition/Calories world.
 ///
@@ -48,7 +48,12 @@ class CaloriesScreen extends ConsumerWidget {
           IconButton(
             tooltip: 'Per Sprache loggen',
             icon: const Icon(Icons.mic_none_rounded),
-            onPressed: () => showVoiceLogSheet(context),
+            onPressed: () => showAiLogSheet(context),
+          ),
+          IconButton(
+            tooltip: 'Per Text loggen',
+            icon: const Icon(Icons.chat_bubble_outline_rounded),
+            onPressed: () => showAiLogSheet(context),
           ),
         ],
       ),

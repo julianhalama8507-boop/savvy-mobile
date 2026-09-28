@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "What the CURRENT Flutter client actually depends on over HTTP. This is NOT a copy of the backend OpenAPI truth \u2014 see README.md. Built by manual, exhaustive audit of lib/** during P1-D; regenerate/update this file by hand whenever a production HTTP callsite is added, removed, or its request/response expectations change, and keep it in lockstep with check_contract.py's compatibility rules.",
+  "description": "What the CURRENT Flutter client actually depends on over HTTP. This is NOT a copy of the backend OpenAPI truth — see README.md. Built by manual, exhaustive audit of lib/** during P1-D; regenerate/update this file by hand whenever a production HTTP callsite is added, removed, or its request/response expectations change, and keep it in lockstep with check_contract.py's compatibility rules.",
   "active_operations": [
     {
       "id": "inventory_fetch",
@@ -194,7 +194,7 @@
         "always_sent": {},
         "conditionally_sent": {
           "*": {
-            "note": "arbitrary PATCH changes map \u2014 every key optional by construction"
+            "note": "arbitrary PATCH changes map — every key optional by construction"
           }
         }
       },
@@ -278,6 +278,50 @@
       }
     },
     {
+      "id": "nutrition_log_draft_extract",
+      "source_file": "lib/features/calories/data/calories_repository.dart",
+      "source_method": "extractNutritionLogDraft",
+      "method": "POST",
+      "path": "/ai/{workspace_id}/nutrition-log-draft/extract",
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "transcript": {
+            "type": "string",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": false,
+        "required": {
+          "status": {
+            "type": "string",
+            "nullable": false
+          },
+          "provider": {
+            "type": "string",
+            "nullable": false
+          },
+          "degraded": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "request_id": {
+            "type": "string",
+            "nullable": false
+          }
+        }
+      }
+    },
+    {
       "id": "receipt_draft_extract",
       "source_file": "lib/features/purchases/data/purchases_repository.dart",
       "source_method": "extractReceiptDraft",
@@ -289,7 +333,7 @@
       "query_params": {},
       "headers": {},
       "request": null,
-      "_request_note": "multipart/form-data (a single 'file' field) \u2014 outside this checker's application/json-only request-body validation; see check_contract.py's request-body section, which no-ops when no application/json content is documented.",
+      "_request_note": "multipart/form-data (a single 'file' field) — outside this checker's application/json-only request-body validation; see check_contract.py's request-body section, which no-ops when no application/json content is documented.",
       "response": {
         "status": 200,
         "shape": "object",
@@ -1123,7 +1167,7 @@
             "nullable": false
           }
         },
-        "note": "a 404 is caught and mapped to a Dart null by ProfileRepository \u2014 not a response-shape requirement"
+        "note": "a 404 is caught and mapped to a Dart null by ProfileRepository — not a response-shape requirement"
       }
     },
     {
@@ -1405,7 +1449,7 @@
           }
         },
         "special_status": {
-          "409": "conflict \u2014 stale body-profile version; Mobile must not retry automatically"
+          "409": "conflict — stale body-profile version; Mobile must not retry automatically"
         }
       }
     },
@@ -1643,7 +1687,7 @@
       "headers": {},
       "auth_override": {
         "header": "Authorization",
-        "note": "explicit bearer override during session bootstrap, before the ambient session token exists. Generic auth infrastructure attached per-call by the repository, not an endpoint-specific header contract \u2014 the backend represents authentication via an OpenAPI security scheme (HTTPBearer), not an `in: header` parameter, so this is documented here rather than validated by check_contract.py's per-header compatibility check."
+        "note": "explicit bearer override during session bootstrap, before the ambient session token exists. Generic auth infrastructure attached per-call by the repository, not an endpoint-specific header contract — the backend represents authentication via an OpenAPI security scheme (HTTPBearer), not an `in: header` parameter, so this is documented here rather than validated by check_contract.py's per-header compatibility check."
       },
       "request": null,
       "response": {
@@ -1975,7 +2019,7 @@
             "nullable": false
           }
         },
-        "note": "P1-D correction: previously also expected asset_purchases_month/inventory_asset_value (retired backend fields) \u2014 removed. Mobile no longer has any expectation for either field."
+        "note": "P1-D correction: previously also expected asset_purchases_month/inventory_asset_value (retired backend fields) — removed. Mobile no longer has any expectation for either field."
       }
     },
     {
@@ -2089,7 +2133,7 @@
           "presence": "conditional",
           "type": "string",
           "nullable": false,
-          "note": "omitted entirely when idempotencyKey is null (FinanceRepository.createExpense passes headers: null, so ApiClient.postObject never constructs an Options object at all); when present, always a non-null String \u2014 this header is never sent with an explicit null value"
+          "note": "omitted entirely when idempotencyKey is null (FinanceRepository.createExpense passes headers: null, so ApiClient.postObject never constructs an Options object at all); when present, always a non-null String — this header is never sent with an explicit null value"
         }
       },
       "request": {
@@ -2416,7 +2460,7 @@
       "headers": {},
       "auth_override": {
         "header": "Authorization",
-        "note": "explicit bearer override during session bootstrap. Generic auth infrastructure attached per-call by the repository, not an endpoint-specific header contract \u2014 the backend represents authentication via an OpenAPI security scheme (HTTPBearer), not an `in: header` parameter, so this is documented here rather than validated by check_contract.py's per-header compatibility check."
+        "note": "explicit bearer override during session bootstrap. Generic auth infrastructure attached per-call by the repository, not an endpoint-specific header contract — the backend represents authentication via an OpenAPI security scheme (HTTPBearer), not an `in: header` parameter, so this is documented here rather than validated by check_contract.py's per-header compatibility check."
       },
       "request": null,
       "response": {

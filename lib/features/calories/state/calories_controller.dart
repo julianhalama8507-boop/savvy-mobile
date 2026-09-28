@@ -65,6 +65,21 @@ class CaloriesLogController
     ]);
   }
 
+  /// Runs a free-text (or, once real audio capture lands, transcribed
+  /// voice) meal description through the AI Gateway's nutrition-log-draft
+  /// endpoint (POL-57 pre-beta pass).
+  ///
+  /// READ-ONLY — the backend never persists a log entry from this call, so
+  /// unlike every mutation in this controller, no refresh/domain-sync
+  /// follows: there is no new canonical state to refresh anywhere. The
+  /// resulting draft is only ever persisted if the user confirms it via
+  /// the existing [createLog].
+  Future<NutritionLogDraftResult> runNutritionLogDraft(String transcript) {
+    return ref
+        .read(caloriesRepositoryProvider)
+        .extractNutritionLogDraft(ref.read(activeWorkspaceIdProvider), transcript);
+  }
+
   /// Deletes one entry, then refreshes both this list and Today. Errors
   /// propagate to the caller so the row can show a real failure instead of
   /// silently reappearing.
