@@ -330,6 +330,88 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
         .read(inventoryRepositoryProvider)
         .runKitchenAudit(ref.read(activeWorkspaceIdProvider), transcript);
   }
+
+  /// POL-57 pre-beta pass — the Kitchen Audit's confirm step. Unlike
+  /// [runAudit], this genuinely persists: each confirmed row becomes a
+  /// real `POST /inventory/{ws}` call, with a genuinely unknown price/
+  /// expiry OMITTED rather than invented (see
+  /// [InventoryRepository.addItem]'s doc comment). No optimistic insert —
+  /// several rows persist sequentially here, and a partial failure must
+  /// never present an unsaved row as saved, so the UI only learns the
+  /// truth once every call has actually finished.
+  ///
+  /// Real per-item quantity/unit are REQUIRED here (the one thing this
+  /// flow does not leave genuinely unknown) — an `InventoryItem` with no
+  /// quantity is not a representable stock fact at all (`amount` is a
+  /// non-nullable, `>0` column), so the confirm screen always shows an
+  /// editable starting quantity/unit for the user to correct rather than
+  /// silently inventing one this method could accept unreviewed.
+  Future<KitchenAuditConfirmResult> confirmKitchenAuditCandidates(
+    List<ConfirmedKitchenAuditItem> items,
+  ) async {
+    final workspaceId = ref.read(activeWorkspaceIdProvider);
+    final repo = ref.read(inventoryRepositoryProvider);
+    var succeededCount = 0;
+    final failedItemNames = <String>[];
+
+    for (final item in items) {
+      try {
+        await repo.addItem(
+          workspaceId,
+          itemName: item.itemName,
+          category: '📦 Sonstiges',
+          amount: item.amount,
+          unit: item.unit,
+          source: 'manual',
+        );
+        succeededCount++;
+      } catch (_) {
+        failedItemNames.add(item.itemName);
+      }
+    }
+
+    if (succeededCount > 0) {
+      // syncAllDomains already re-syncs this controller (Principle 3, same
+      // pattern as addManualItem above) — a separate refresh() call would
+      // just be a redundant extra fetch.
+      await syncAllDomains(ref);
+    }
+
+    return KitchenAuditConfirmResult(
+      succeededCount: succeededCount,
+      failedItemNames: failedItemNames,
+    );
+  }
+}
+
+/// One user-reviewed, edited-if-needed row the user explicitly confirmed
+/// from a [KitchenAuditCandidate] — see
+/// [InventoryController.confirmKitchenAuditCandidates].
+class ConfirmedKitchenAuditItem {
+  const ConfirmedKitchenAuditItem({
+    required this.itemName,
+    required this.amount,
+    required this.unit,
+  });
+
+  final String itemName;
+  final double amount;
+  final String unit;
+}
+
+/// Result of confirming a batch of Kitchen Audit candidates — always
+/// truthful about which rows actually persisted, so the sheet never
+/// claims a partial failure as a full success.
+class KitchenAuditConfirmResult {
+  const KitchenAuditConfirmResult({
+    required this.succeededCount,
+    required this.failedItemNames,
+  });
+
+  final int succeededCount;
+  final List<String> failedItemNames;
+
+  bool get allSucceeded => failedItemNames.isEmpty;
 }
 
 final inventoryControllerProvider =

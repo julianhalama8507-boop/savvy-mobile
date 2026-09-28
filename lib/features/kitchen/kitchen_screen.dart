@@ -460,12 +460,19 @@ class _KitchenAuditEntryCard extends StatelessWidget {
                 ],
               ),
             ),
-            padding: const EdgeInsets.all(Spacing.lg),
+            // POL-57 pre-beta pass: the long value-prop description moved
+            // to the long-press Tooltip above (still reachable, just no
+            // longer forced onto the card) — a vertically compact single
+            // row communicates the action just as clearly.
+            padding: const EdgeInsets.symmetric(
+              horizontal: Spacing.lg,
+              vertical: Spacing.sm,
+            ),
             child: Row(
               children: [
                 Container(
-                  width: 44,
-                  height: 44,
+                  width: 36,
+                  height: 36,
                   decoration: BoxDecoration(
                     gradient: AppColors.accentGradient,
                     borderRadius: BorderRadius.circular(Corners.sm),
@@ -478,23 +485,12 @@ class _KitchenAuditEntryCard extends StatelessWidget {
                     ],
                   ),
                   child: const Icon(Icons.auto_awesome_rounded,
-                      color: Colors.white, size: 22),
+                      color: Colors.white, size: 18),
                 ),
                 const SizedBox(width: Spacing.md),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Bestand mit KI erfassen',
-                          style: theme.textTheme.titleMedium),
-                      const SizedBox(height: 2),
-                      Text(
-                        _valueProp,
-                        style: theme.textTheme.bodySmall
-                            ?.copyWith(color: AppColors.textMuted),
-                      ),
-                    ],
-                  ),
+                  child: Text('Bestand mit KI erfassen',
+                      style: theme.textTheme.titleMedium),
                 ),
                 const SizedBox(width: Spacing.sm),
                 const Icon(Icons.chevron_right_rounded,
