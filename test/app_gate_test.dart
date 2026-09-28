@@ -3,17 +3,26 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:savvy/app/app_gate.dart';
+import 'package:savvy/app/root_shell.dart';
+import 'package:savvy/core/config/local_storage.dart';
 import 'package:savvy/core/network/api_exception.dart';
 import 'package:savvy/core/widgets/async_view.dart';
 import 'package:savvy/features/auth/data/auth_repository.dart';
 import 'package:savvy/features/auth/data/token_storage.dart';
 import 'package:savvy/features/auth/data/workspace_repository.dart';
 import 'package:savvy/features/auth/state/session_controller.dart';
+import 'package:savvy/features/onboarding/data/onboarding_repository.dart';
+import 'package:savvy/features/onboarding/onboarding_screen.dart';
+import 'package:savvy/features/onboarding/premium/premium_onboarding_screen.dart';
 import 'package:savvy/features/onboarding/state/onboarding_status_controller.dart';
 import 'package:savvy/features/preauth/preauth_screen.dart';
 import 'package:savvy/features/preauth/widgets/brand_reveal_surface.dart';
+import 'package:savvy/features/profile/data/profile_repository.dart';
 
+import 'onboarding_resume_controller_test.dart'
+    show FakeOnboardingRepository, NoExperienceProfileRepository;
 import 'support/fake_auth_session.dart';
 import 'support/fake_session_controller.dart';
 
@@ -189,6 +198,46 @@ void main() {
       // design above) is now what's mounted.
       expect(find.byType(PreAuthScreen), findsNothing);
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    },
+  );
+
+  group(
+    'POL-57 Phase 5: Premium Onboarding V2 is the mandatory-onboarding root',
+    () {
+      testWidgets(
+        'authenticated + incomplete onboarding renders PremiumOnboardingScreen, '
+        'never the legacy OnboardingScreen',
+        (tester) async {
+          SharedPreferences.setMockInitialValues({});
+          final prefs = await SharedPreferences.getInstance();
+          final container = ProviderContainer(
+            overrides: [
+              fakeSessionOverride,
+              sharedPreferencesProvider.overrideWithValue(prefs),
+              onboardingRepositoryProvider.overrideWithValue(
+                FakeOnboardingRepository(),
+              ),
+              profileRepositoryProvider.overrideWithValue(
+                NoExperienceProfileRepository(),
+              ),
+            ],
+          );
+          addTearDown(container.dispose);
+
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: AppGate()),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.byType(PremiumOnboardingScreen), findsOneWidget);
+          expect(find.byType(OnboardingScreen), findsNothing);
+          expect(find.byType(RootShell), findsNothing);
+          expect(find.byType(PreAuthScreen), findsNothing);
+        },
+      );
     },
   );
 

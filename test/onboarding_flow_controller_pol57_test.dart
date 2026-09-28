@@ -261,9 +261,15 @@ class FakeOnboardingPrerequisitesRepository
     saveBodyProfileCallCount++;
   }
 
+  List<String>? lastRestrictions;
+
   @override
-  Future<void> saveDietaryProfile(DietaryPreference preference) async {
+  Future<void> saveDietaryProfile(
+    DietaryPreference preference, {
+    List<String> restrictions = const <String>[],
+  }) async {
     saveDietaryProfileCallCount++;
+    lastRestrictions = restrictions;
   }
 
   @override

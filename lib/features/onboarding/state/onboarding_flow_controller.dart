@@ -8,6 +8,7 @@ import '../../../core/observability/analytics.dart';
 import '../../../core/observability/analytics_events.dart';
 import '../../finance/data/finance_repository.dart';
 import '../../household/data/household_repository.dart';
+import '../../household/models/household_models.dart' show HouseholdMode;
 import '../../profile/data/profile_repository.dart';
 import '../data/onboarding_local_cache.dart';
 import '../data/onboarding_prerequisites_repository.dart';
@@ -365,6 +366,39 @@ class OnboardingFlowController
     _persistCache();
   }
 
+  /// POL-57 Phase 5 — the Premium Onboarding V2 Body Profile screen's
+  /// explicit commit point (`PUT /users/me/body-profile`), mirroring
+  /// [commitDietaryProfileIfNeeded]'s shape. Required because
+  /// [calculateBaseline] reads age/height/weight/activity back from the
+  /// ALREADY-SAVED server-side body profile, not from this draft directly
+  /// — see [OnboardingPrerequisitesRepository.calculateBaseline]'s doc
+  /// comment.
+  Future<bool> commitBodyProfileIfNeeded() async {
+    if (!state.draft.bodyProfileValid) return false;
+    state = state.copyWith(isAdvancing: true, clearStepError: true);
+    try {
+      await ref
+          .read(onboardingPrerequisitesRepositoryProvider)
+          .saveBodyProfile(
+            age: state.draft.age!,
+            heightCm: state.draft.heightCm!,
+            weightKg: state.draft.weightKg!,
+            activityLevel: state.draft.activityLevel!,
+          );
+      state = state.copyWith(isAdvancing: false);
+      return true;
+    } on ApiException catch (e) {
+      state = state.copyWith(isAdvancing: false, stepError: e.message);
+      return false;
+    } catch (e) {
+      state = state.copyWith(
+        isAdvancing: false,
+        stepError: 'Körperprofil konnte nicht gespeichert werden: $e',
+      );
+      return false;
+    }
+  }
+
   // --- Step: Dietary profile -------------------------------------------------
 
   void setDietaryPreference(DietaryPreference preference) {
@@ -656,6 +690,112 @@ class OnboardingFlowController
     _persistCache();
   }
 
+  /// POL-57 Phase 5 — the Premium Onboarding V2 Household Reality screen's
+  /// entry point: records the choice AND, for [HouseholdJoinChoice
+  /// .createShared], performs the real canonical write that choice
+  /// requires — exactly the "one existing call, already implemented,
+  /// already tested" adapter documented above [chooseHouseholdJoin].
+  /// [HouseholdJoinChoice.solo] needs no network call (`single` is already
+  /// the workspace's default mode). [HouseholdJoinChoice.joinExisting]
+  /// must never be passed here — that path is driven entirely by
+  /// [previewInvitation]/[acceptPreviewedInvitation], which already set
+  /// `householdJoinChoice` themselves only on a real, backend-confirmed
+  /// join.
+  ///
+  /// Returns `false` (with `stepError` set) if the `createShared` write
+  /// fails — the caller must not advance past the screen in that case.
+  Future<bool> confirmHouseholdReality(HouseholdJoinChoice choice) async {
+    assert(
+      choice != HouseholdJoinChoice.joinExisting,
+      'joinExisting must go through previewInvitation/acceptPreviewedInvitation, '
+      'never confirmHouseholdReality',
+    );
+    if (choice == HouseholdJoinChoice.createShared) {
+      state = state.copyWith(isAdvancing: true, clearStepError: true);
+      try {
+        await ref
+            .read(householdRepositoryProvider)
+            .setMode(_workspaceId, HouseholdMode.shared);
+      } on ApiException catch (e) {
+        state = state.copyWith(isAdvancing: false, stepError: e.message);
+        return false;
+      } catch (e) {
+        state = state.copyWith(
+          isAdvancing: false,
+          stepError: 'Haushalt konnte nicht eingerichtet werden: $e',
+        );
+        return false;
+      }
+      state = state.copyWith(isAdvancing: false);
+    }
+    chooseHouseholdJoin(choice);
+    return true;
+  }
+
+  /// POL-57 Phase 5 — marks the Budget screen as visited, including an
+  /// explicit skip. Purely local UI-navigation bookkeeping — see
+  /// [OnboardingDraft.budgetStepAnswered]'s doc comment for why this exists
+  /// alongside [setMonthlyBudget] rather than being derived from it.
+  void markBudgetStepAnswered() {
+    state = state.copyWith(
+      draft: state.draft.copyWith(budgetStepAnswered: true),
+    );
+    _persistCache();
+  }
+
+  // --- POL-57 Phase 5: Food Mode + Safety (dietary profile + restrictions) --
+
+  /// The Safety screen's hard-exclusions list. Local-only until
+  /// [commitDietaryProfileIfNeeded] persists it alongside
+  /// [OnboardingDraft.dietaryPreference] — an empty list here is a real,
+  /// valid "Keine" answer once explicitly confirmed via that method, never
+  /// a silently-assumed default (see [OnboardingDraft.restrictions]'s doc
+  /// comment).
+  void setRestrictions(List<String> restrictions) {
+    state = state.copyWith(
+      draft: state.draft.copyWith(restrictions: restrictions),
+    );
+    _persistCache();
+  }
+
+  /// Persists Food Mode + Safety together via the single canonical
+  /// `PUT /users/me/dietary-profile` write, once a preference is actually
+  /// chosen. Safe to call more than once — the endpoint is a full-replace
+  /// PUT, so a repeat call with the same values is idempotent; this is
+  /// exactly why the Safety screen can call this on every "Weiter" tap
+  /// without tracking whether the previous call already succeeded.
+  ///
+  /// Returns `false` (with `stepError` set, or simply `false` if no
+  /// preference has been chosen at all) when the caller must not advance.
+  Future<bool> commitDietaryProfileIfNeeded() async {
+    final preference = state.draft.dietaryPreference;
+    if (preference == null) return false;
+    state = state.copyWith(isAdvancing: true, clearStepError: true);
+    try {
+      await ref
+          .read(onboardingPrerequisitesRepositoryProvider)
+          .saveDietaryProfile(
+            preference,
+            restrictions: state.draft.restrictions,
+          );
+      state = state.copyWith(
+        isAdvancing: false,
+        draft: state.draft.copyWith(dietaryProfileCommitted: true),
+      );
+      _persistCache();
+      return true;
+    } on ApiException catch (e) {
+      state = state.copyWith(isAdvancing: false, stepError: e.message);
+      return false;
+    } catch (e) {
+      state = state.copyWith(
+        isAdvancing: false,
+        stepError: 'Ernährungsprofil konnte nicht gespeichert werden: $e',
+      );
+      return false;
+    }
+  }
+
   /// Step 1 of the invite-code sub-flow: resolves [token] to safe preview
   /// data WITHOUT joining anything yet — mirrors
   /// `HouseholdRepository.previewInvitation`'s own "preview before accept"
@@ -850,7 +990,10 @@ class OnboardingFlowController
         try {
           await ref
               .read(onboardingPrerequisitesRepositoryProvider)
-              .saveDietaryProfile(state.draft.dietaryPreference!);
+              .saveDietaryProfile(
+                state.draft.dietaryPreference!,
+                restrictions: state.draft.restrictions,
+              );
           state = state.copyWith(isAdvancing: false);
           return true;
         } on ApiException catch (e) {

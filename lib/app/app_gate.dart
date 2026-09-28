@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/design/motion.dart';
 import '../core/widgets/async_view.dart';
 import '../features/auth/state/session_controller.dart';
-import '../features/onboarding/onboarding_screen.dart';
+import '../features/onboarding/premium/premium_onboarding_screen.dart';
 import '../features/onboarding/state/onboarding_status_controller.dart';
 import '../features/preauth/preauth_screen.dart';
 import '../features/preauth/widgets/brand_reveal_surface.dart';
@@ -29,11 +29,17 @@ import 'root_shell.dart';
 ///       this kind of error — see [AsyncView.skipError]'s doc comment —
 ///       so it never blows PreAuth off the screen; [AccountStepView] and
 ///       [LoginScreen] surface that failure inline themselves.
-///  2. **Onboarding** (SPEC-004) — `has_completed_onboarding`. `false` ->
-///     traps the user on [OnboardingScreen] (back button disabled, no skip
-///     UI — see that file). `true` -> reveals [RootShell] behind a "Magic
-///     Transition": the onboarding slides away and fades out while the
-///     dashboard fades/slides in underneath.
+///  2. **Onboarding** — `has_completed_onboarding`. `false` -> traps the
+///     user on [PremiumOnboardingScreen] (POL-57 / Premium Onboarding V2 —
+///     back button disabled, no skip UI; see that file). `true` -> reveals
+///     [RootShell] behind a "Magic Transition": the onboarding slides away
+///     and fades out while the dashboard fades/slides in underneath.
+///
+///     The legacy multi-step `OnboardingScreen` is no longer reachable
+///     from here — POL-57 Phase 5 replaced it as the mandatory-onboarding
+///     destination for every authenticated, incomplete user. It may still
+///     exist in the repository (kept for now for compatibility/history/
+///     tests only) but [AppGate] never mounts it.
 ///
 /// This widget — not `SavvyApp` — is the single place in the app that
 /// decides which root screen is on screen. A successful login/register
@@ -106,7 +112,7 @@ class _OnboardingGate extends ConsumerWidget {
         ),
         child: hasCompletedOnboarding
             ? const RootShell(key: ValueKey('dashboard'))
-            : const OnboardingScreen(key: ValueKey('onboarding')),
+            : const PremiumOnboardingScreen(key: ValueKey('onboarding')),
       ),
     );
   }

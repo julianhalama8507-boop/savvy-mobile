@@ -483,6 +483,8 @@ class OnboardingDraft {
     this.inviteGenerated = false,
     this.inviteUrl,
     this.kickstartKeys = const <String>{},
+    this.budgetStepAnswered = false,
+    this.dietaryProfileCommitted = false,
   });
 
   final String householdName;
@@ -543,6 +545,26 @@ class OnboardingDraft {
   final bool inviteGenerated;
   final String? inviteUrl;
   final Set<String> kickstartKeys;
+
+  /// POL-57 Phase 5 — local-only UI-navigation bookkeeping, same category
+  /// as [inviteGenerated]/[kickstartKeys] above: the Budget screen's answer
+  /// (including an explicit skip) is genuinely optional and
+  /// [monthlyBudget] staying `null` is indistinguishable between "declined"
+  /// and "not shown yet" on its own — this flag disambiguates the two so a
+  /// relaunch mid-flow does not skip the screen for a user who never saw
+  /// it, without inventing any backend field for it (Budget has no
+  /// backend-side "answered" concept and does not need one — see
+  /// [OnboardingFlowController.commitBudgetIfNeeded]).
+  final bool budgetStepAnswered;
+
+  /// POL-57 Phase 5 — same rationale as [budgetStepAnswered], for the
+  /// combined Food Mode + Safety screens: [dietaryPreference] becomes
+  /// non-null as soon as Food Mode is chosen, but [restrictions] staying
+  /// empty is ambiguous between "explicitly none" and "Safety not reached
+  /// yet". True only once the combined `PUT /users/me/dietary-profile`
+  /// write in [OnboardingFlowController.commitDietaryProfileIfNeeded] has
+  /// actually succeeded.
+  final bool dietaryProfileCommitted;
 
   /// Step 1 is complete once the household has a name — `householdModel`
   /// already has a sane, deliberate default (single); `monthlyBudget` is
@@ -615,6 +637,8 @@ class OnboardingDraft {
     bool? inviteGenerated,
     String? inviteUrl,
     Set<String>? kickstartKeys,
+    bool? budgetStepAnswered,
+    bool? dietaryProfileCommitted,
   }) {
     return OnboardingDraft(
       householdName: householdName ?? this.householdName,
@@ -660,6 +684,9 @@ class OnboardingDraft {
       inviteGenerated: inviteGenerated ?? this.inviteGenerated,
       inviteUrl: inviteUrl ?? this.inviteUrl,
       kickstartKeys: kickstartKeys ?? this.kickstartKeys,
+      budgetStepAnswered: budgetStepAnswered ?? this.budgetStepAnswered,
+      dietaryProfileCommitted:
+          dietaryProfileCommitted ?? this.dietaryProfileCommitted,
     );
   }
 
@@ -690,6 +717,8 @@ class OnboardingDraft {
     'inventory_genesis_status': inventoryGenesisStatus?.name,
     'invite_generated': inviteGenerated,
     'kickstart_item_keys': kickstartKeys.toList(),
+    'budget_step_answered': budgetStepAnswered,
+    'dietary_profile_committed': dietaryProfileCommitted,
   };
 
   factory OnboardingDraft.fromJson(Map<String, dynamic> json) {
@@ -730,6 +759,9 @@ class OnboardingDraft {
           rawKeys is List
               ? rawKeys.map((e) => e.toString()).toSet()
               : const <String>{},
+      budgetStepAnswered: json['budget_step_answered'] as bool? ?? false,
+      dietaryProfileCommitted:
+          json['dietary_profile_committed'] as bool? ?? false,
     );
   }
 

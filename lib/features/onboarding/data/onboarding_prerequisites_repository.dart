@@ -48,16 +48,19 @@ class OnboardingPrerequisitesRepository {
     );
   }
 
-  /// `PUT /users/me/dietary-profile`. `restrictions` is not yet collected
-  /// by onboarding UI (SPEC-011C scope: only the fields onboarding
-  /// completion actually requires) — sent as an empty list, which the
-  /// backend's `DietaryProfileIn` accepts (`default_factory=list`).
-  Future<void> saveDietaryProfile(DietaryPreference preference) async {
+  /// `PUT /users/me/dietary-profile`. POL-57 Phase 5: [restrictions] is now
+  /// genuinely collected by the Safety screen and sent as-is — an empty
+  /// list is a real, explicit "Keine" answer, not a placeholder (see
+  /// `OnboardingDraft.restrictions`'s doc comment).
+  Future<void> saveDietaryProfile(
+    DietaryPreference preference, {
+    List<String> restrictions = const <String>[],
+  }) async {
     await _client.putObject(
       '/users/me/dietary-profile',
       body: {
         'dietary_preference': preference.apiValue,
-        'restrictions': <String>[],
+        'restrictions': restrictions,
       },
     );
   }

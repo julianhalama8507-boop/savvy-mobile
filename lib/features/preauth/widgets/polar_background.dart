@@ -64,11 +64,32 @@ class _PolarBackgroundState extends State<PolarBackground>
   // "distracting autonomous loop" the frozen motion spec rules out, and
   // it would also mean this animation could never finish, which breaks
   // `pumpAndSettle` for every screen that mounts this background.
-  late final AnimationController _drift = AnimationController(
-    vsync: this,
-    duration: Motion.auroraDrift,
-  );
+  //
+  // POL-57 Phase 5 real-device fix: this used to be a `late final` field
+  // initializer (`late final AnimationController _drift = AnimationController(...)`),
+  // which constructs the controller LAZILY, on first access — not
+  // necessarily in `initState()`. For `minimal` intensity or reduced
+  // motion, neither `didChangeDependencies` (guarded below) nor `build()`
+  // (see the `animateDrift` branch) ever actually touches `_drift`, which
+  // meant `dispose()` — which unconditionally calls `_drift.dispose()` —
+  // was the FIRST access, triggering lazy construction of a brand-new
+  // `AnimationController(vsync: this)` on a `State` that is already being
+  // torn down. Creating a ticker against a deactivated `TickerProvider`
+  // throws exactly the "Looking up a deactivated widget's ancestor is
+  // unsafe" exception a physical Samsung Android device hit. Declaring the
+  // field without an initializer and constructing it eagerly in
+  // `initState()` instead guarantees `_drift` always exists, fully valid,
+  // by the time `dispose()` can ever run — construction and disposal are
+  // now unconditionally paired, and nothing about the one-shot drift
+  // animation, `minimal` intensity, or reduced-motion behavior changes.
+  late final AnimationController _drift;
   bool _driftDecided = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _drift = AnimationController(vsync: this, duration: Motion.auroraDrift);
+  }
 
   @override
   void didChangeDependencies() {
