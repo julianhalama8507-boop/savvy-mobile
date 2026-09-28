@@ -549,6 +549,40 @@ class ReserveProfile {
       );
 }
 
+/// POL-57 P0D: a resolved canonical product identity — mirrors
+/// `ProductLookupOut`, the response of `GET /shopping/{ws}/product-lookup`.
+/// This is the real search step behind "Was soll nie ausgehen?": it never
+/// invents a catalog match, only exposes the SAME deterministic resolution
+/// (`product_key`/`dimension`) the backend already uses for every other
+/// Shopping/Inventory write, so a brand-new Reserve Profile can be created
+/// for a product with no existing Shopping/Inventory row at all.
+class ProductLookup {
+  const ProductLookup({
+    required this.productKey,
+    required this.dimension,
+    required this.canonicalUnit,
+    required this.displayName,
+    required this.category,
+    required this.icon,
+  });
+
+  final String productKey;
+  final String dimension;
+  final String canonicalUnit;
+  final String displayName;
+  final String category;
+  final String icon;
+
+  factory ProductLookup.fromJson(Map<String, dynamic> json) => ProductLookup(
+        productKey: json['product_key'] as String? ?? '',
+        dimension: json['dimension'] as String? ?? '',
+        canonicalUnit: json['canonical_unit'] as String? ?? '',
+        displayName: json['display_name'] as String? ?? '',
+        category: json['category'] as String? ?? '',
+        icon: json['icon'] as String? ?? '',
+      );
+}
+
 /// Mirrors `TransferResult` — response of the checkout endpoints
 /// `POST /shopping/{ws}/transfer-to-fridge` and
 /// `POST /shopping/{ws}/{list_id}/transfer-to-fridge`.

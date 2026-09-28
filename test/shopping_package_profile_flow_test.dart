@@ -116,6 +116,10 @@ class FakeShoppingRepository implements ShoppingRepository {
   }
 
   @override
+  Future<ProductLookup> lookupProduct(String workspaceId, String query) async =>
+      throw UnimplementedError();
+
+  @override
   Future<BarcodePurchaseResult> barcodePurchase(
     String workspaceId, {
     required String idempotencyKey,

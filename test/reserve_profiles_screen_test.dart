@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:savvy/core/network/api_exception.dart';
 import 'package:savvy/features/auth/state/session_controller.dart';
 import 'package:savvy/features/household/models/household_models.dart';
 import 'package:savvy/features/household/state/household_controller.dart';
@@ -10,6 +11,7 @@ import 'package:savvy/features/shopping/models/shopping_models.dart';
 import 'package:savvy/features/shopping/reserve_profiles_screen.dart';
 import 'package:savvy/features/shopping/shopping_screen.dart';
 import 'package:savvy/features/shopping/state/reserve_profiles_controller.dart';
+import 'package:savvy/features/shopping/widgets/reserve_profile_section.dart';
 
 /// SPEC-017C: focused tests for the reserve-management screen — list,
 /// empty state, canonical-unit copy, edit/delete flows through the shared
@@ -23,6 +25,9 @@ class FakeShoppingRepository implements ShoppingRepository {
   final List<Map<String, dynamic>> upsertCalls = [];
   final List<Map<String, dynamic>> deleteCalls = [];
   final List<String> applyPlanCalls = [];
+  final List<Map<String, String>> lookupCalls = [];
+  ProductLookup? nextLookupResult;
+  Object? lookupFailWith;
 
   @override
   Future<List<ShoppingItem>> fetchList(String workspaceId, {String? ownerFilter}) async => [];
@@ -121,6 +126,22 @@ class FakeShoppingRepository implements ShoppingRepository {
   }
 
   @override
+  Future<ProductLookup> lookupProduct(String workspaceId, String query) async {
+    lookupCalls.add({'workspaceId': workspaceId, 'query': query});
+    final err = lookupFailWith;
+    if (err != null) throw err;
+    return nextLookupResult ??
+        ProductLookup(
+          productKey: query.toLowerCase(),
+          dimension: 'mass',
+          canonicalUnit: 'g',
+          displayName: query,
+          category: '📦 Sonstiges',
+          icon: '📦',
+        );
+  }
+
+  @override
   Future<BarcodePurchaseResult> barcodePurchase(
     String workspaceId, {
     required String idempotencyKey,
@@ -200,15 +221,114 @@ void main() {
     expect(find.text('6 Stk Mindestbestand'), findsOneWidget);
   });
 
-  testWidgets('shows the exact empty state copy when no profiles exist', (tester) async {
+  testWidgets(
+      'shows the real "Was soll nie ausgehen?" empty state with a working '
+      'create CTA, not a dead-end pointer to a Shopping item', (tester) async {
     await pumpReserveScreen(tester, repo: FakeShoppingRepository());
 
-    expect(find.text('Noch keine Mindestbestände'), findsOneWidget);
-    expect(
-      find.text('Du kannst einen Mindestbestand direkt bei einem '
-          'Einkaufsartikel festlegen.'),
-      findsOneWidget,
-    );
+    expect(find.text('Was soll nie ausgehen?'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Mindestbestand hinzufügen'),
+        findsOneWidget);
+  });
+
+  group('POL-57 P0D — creating a NEW reserve profile from empty state', () {
+    testWidgets('the empty-state CTA opens the create sheet with starter '
+        'suggestion chips', (tester) async {
+      await pumpReserveScreen(tester, repo: FakeShoppingRepository());
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Mindestbestand hinzufügen'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Was soll nie ausgehen?'), findsWidgets);
+      expect(find.widgetWithText(ActionChip, 'Milch'), findsOneWidget);
+      expect(find.widgetWithText(ActionChip, 'Toilettenpapier'), findsOneWidget);
+    });
+
+    testWidgets('the AppBar "+" also opens the create sheet when profiles '
+        'already exist', (tester) async {
+      final repo = FakeShoppingRepository(byWorkspace: {
+        'ws-a': [
+          const ReserveProfile(
+              id: 1, workspaceId: 'ws-a', productKey: 'nudel',
+              dimension: 'mass', reserveAmount: 500, displayName: 'Nudeln'),
+        ],
+      });
+      await pumpReserveScreen(tester, repo: repo);
+
+      await tester.tap(find.byTooltip('Mindestbestand hinzufügen'));
+      await tester.pumpAndSettle();
+
+      expect(find.widgetWithText(ActionChip, 'Milch'), findsOneWidget);
+    });
+
+    testWidgets('tapping a starter suggestion fills the search box and '
+        'searches — never auto-creates anything', (tester) async {
+      final repo = FakeShoppingRepository()
+        ..nextLookupResult = const ProductLookup(
+          productKey: 'milch', dimension: 'volume', canonicalUnit: 'ml',
+          displayName: 'Milch', category: '🥛 Kühlregal', icon: '🥛',
+        );
+      await pumpReserveScreen(tester, repo: repo);
+      await tester.tap(find.widgetWithText(FilledButton, 'Mindestbestand hinzufügen'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(ActionChip, 'Milch'));
+      await tester.pumpAndSettle();
+
+      expect(repo.lookupCalls, hasLength(1));
+      expect(repo.lookupCalls.single['query'], 'Milch');
+      expect(repo.upsertCalls, isEmpty,
+          reason: 'a suggestion or search alone must never persist anything');
+      // The resolved candidate card is now shown, with the amount step.
+      expect(find.widgetWithText(TextField, 'Menge (ml)'), findsOneWidget);
+    });
+
+    testWidgets('search -> resolve -> amount -> save creates a brand-new '
+        'profile for a product with no prior Shopping/Inventory row',
+        (tester) async {
+      final repo = FakeShoppingRepository()
+        ..nextLookupResult = const ProductLookup(
+          productKey: 'haferflocken', dimension: 'mass', canonicalUnit: 'g',
+          displayName: 'Haferflocken', category: '🍞 Vorrat', icon: '🥣',
+        );
+      await pumpReserveScreen(tester, repo: repo);
+      await tester.tap(find.widgetWithText(FilledButton, 'Mindestbestand hinzufügen'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.widgetWithText(TextField, 'z. B. Milch'), 'Haferflocken');
+      await tester.tap(find.widgetWithText(FilledButton, 'Suchen'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Haferflocken'), findsWidgets);
+      await tester.enterText(find.widgetWithText(TextField, 'Menge (g)'), '500');
+      await tester.tap(find.text('Speichern'));
+      await tester.pumpAndSettle();
+
+      expect(repo.upsertCalls, hasLength(1));
+      expect(repo.upsertCalls.single['productKey'], 'haferflocken');
+      expect(repo.upsertCalls.single['dimension'], 'mass');
+      expect(repo.upsertCalls.single['reserveAmount'], 500.0);
+      expect(repo.applyPlanCalls, isNotEmpty);
+      // The sheet closed and the new profile is now visible in the list.
+      expect(find.text('500 g Mindestbestand'), findsOneWidget);
+    });
+
+    testWidgets('a lookup failure renders its safe message, never a fake '
+        'resolved candidate', (tester) async {
+      final repo = FakeShoppingRepository()
+        ..lookupFailWith =
+            const ApiException(message: 'Suche fehlgeschlagen.', statusCode: 500);
+      await pumpReserveScreen(tester, repo: repo);
+      await tester.tap(find.widgetWithText(FilledButton, 'Mindestbestand hinzufügen'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.widgetWithText(TextField, 'z. B. Milch'), 'Irgendwas');
+      await tester.tap(find.widgetWithText(FilledButton, 'Suchen'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Suche fehlgeschlagen.'), findsOneWidget);
+      expect(find.byType(ReserveProfileSection), findsNothing);
+    });
   });
 
   testWidgets('tapping a row opens the edit sheet prefilled with the current amount',
@@ -306,7 +426,7 @@ void main() {
     expect(repo.deleteCalls, [{'workspaceId': 'ws-a', 'profileId': 1}]);
     expect(repo.applyPlanCalls, isNotEmpty);
     expect(find.text('Nudeln'), findsNothing);
-    expect(find.text('Noch keine Mindestbestände'), findsOneWidget);
+    expect(find.text('Was soll nie ausgehen?'), findsOneWidget);
   });
 
   test('workspace switch refetches and never leaks the prior workspace\'s profiles', () async {

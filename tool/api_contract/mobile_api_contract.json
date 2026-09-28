@@ -723,6 +723,30 @@
       }
     },
     {
+      "id": "shopping_product_lookup",
+      "source_file": "lib/features/shopping/data/shopping_repository.dart",
+      "source_method": "lookupProduct",
+      "method": "GET",
+      "path": "/shopping/{workspace_id}/product-lookup",
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {
+        "q": {
+          "required": true,
+          "type": "string"
+        }
+      },
+      "headers": {},
+      "request": null,
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
+    },
+    {
       "id": "shopping_reserve_profile_upsert",
       "source_file": "lib/features/shopping/data/shopping_repository.dart",
       "source_method": "upsertReserveProfile",
