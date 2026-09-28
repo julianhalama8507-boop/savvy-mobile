@@ -184,6 +184,22 @@ class _BodyProfileScreenState extends ConsumerState<BodyProfileScreen> {
                 onTap: () => controller.setActivityLevel(level),
               ),
             const SizedBox(height: Spacing.md),
+            Text('Für die Kalorienberechnung', style: theme.textTheme.titleSmall),
+            const SizedBox(height: Spacing.xs),
+            Text(
+              'Wird nur für deine Kalorienberechnung verwendet.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.textMuted,
+              ),
+            ),
+            const SizedBox(height: Spacing.sm),
+            for (final sex in CalculationSex.values)
+              PremiumChoiceTile(
+                title: sex.label,
+                selected: draft.calculationSex == sex,
+                onTap: () => controller.setCalculationSex(sex),
+              ),
+            const SizedBox(height: Spacing.md),
             FilledButton(
               onPressed:
                   (!draft.bodyProfileValid || flow.isAdvancing)
@@ -292,19 +308,55 @@ class NutritionBaselineScreen extends ConsumerWidget {
                         : const Text('Berechnen'),
               )
             else ...[
+              // POL-57 pre-beta pass — "Dein Kalorienziel": the displayed
+              // number is `preview.dailyCalories + calorieAdjustmentKcal`,
+              // pure local display arithmetic (not a macro formula). The
+              // backend recalculates and persists the real target/macros
+              // for that adjusted figure only once the user taps
+              // "Bestätigen" — this screen never invents or shows macros
+              // for a figure the backend hasn't actually confirmed yet.
+              Text(
+                'Dein Kalorienziel',
+                style: theme.textTheme.titleMedium,
+              ),
+              const SizedBox(height: Spacing.sm),
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.symmetric(vertical: 24),
                 decoration: BoxDecoration(
                   color: AppColors.white.withValues(alpha: 0.04),
                   borderRadius: BorderRadius.circular(Corners.md),
                   border: Border.all(color: AppColors.polarCardBorder),
                 ),
-                child: Text(
-                  '${preview.dailyCalories} kcal / Tag\n'
-                  '${preview.proteinG} g Protein · ${preview.carbsG} g Kohlenhydrate · '
-                  '${preview.fatG} g Fett',
-                  style: theme.textTheme.bodyMedium,
+                child: Column(
+                  children: [
+                    Text(
+                      '${preview.dailyCalories + draft.calorieAdjustmentKcal} kcal',
+                      style: theme.textTheme.headlineMedium,
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: Spacing.md),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        OutlinedButton(
+                          onPressed:
+                              flow.isConfirmingBaseline
+                                  ? null
+                                  : () => controller.adjustCalorieTarget(-50),
+                          child: const Text('-50'),
+                        ),
+                        const SizedBox(width: Spacing.md),
+                        OutlinedButton(
+                          onPressed:
+                              flow.isConfirmingBaseline
+                                  ? null
+                                  : () => controller.adjustCalorieTarget(50),
+                          child: const Text('+50'),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: Spacing.md),

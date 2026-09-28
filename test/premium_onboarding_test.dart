@@ -109,6 +109,7 @@ class _FakePrerequisitesRepository
     required double heightCm,
     required double weightKg,
     required ActivityLevel activityLevel,
+    required CalculationSex calculationSex,
   }) async {
     saveBodyProfileCallCount++;
   }
@@ -124,6 +125,7 @@ class _FakePrerequisitesRepository
     required NutritionBaselinePreview preview,
     required GoalType goalType,
     double? weightChangeRateKgPerWeek,
+    int calorieAdjustmentKcal = 0,
   }) => throw UnimplementedError();
 }
 
@@ -212,6 +214,7 @@ class _EchoingProfileRepository implements ProfileRepository {
     required double heightCm,
     required double weightKg,
     required ActivityLevel activityLevel,
+    required CalculationSex calculationSex,
   }) => throw UnimplementedError();
   @override
   Future<DietaryProfile?> getDietaryProfile() => throw UnimplementedError();
@@ -233,6 +236,7 @@ class _EchoingProfileRepository implements ProfileRepository {
     required NutritionBaselinePreview preview,
     required GoalType goalType,
     double? weightChangeRateKgPerWeek,
+    int calorieAdjustmentKcal = 0,
   }) => throw UnimplementedError();
 }
 
@@ -496,6 +500,7 @@ void main() {
           heightCm: 180,
           weightKg: 75,
           activityLevel: ActivityLevel.moderate,
+          calculationSex: CalculationSex.male,
         ),
       );
       final stage = await container.read(premiumOnboardingStageProvider.future);
@@ -697,6 +702,7 @@ void main() {
           heightCm: 170,
           weightKg: 65,
           activityLevel: ActivityLevel.light,
+          calculationSex: CalculationSex.male,
         ),
         prerequisites: prerequisites,
       );
@@ -833,6 +839,7 @@ class _MutableEchoingProfileRepository implements ProfileRepository {
     required double heightCm,
     required double weightKg,
     required ActivityLevel activityLevel,
+    required CalculationSex calculationSex,
   }) => throw UnimplementedError();
   @override
   Future<DietaryProfile?> getDietaryProfile() => throw UnimplementedError();
@@ -854,5 +861,6 @@ class _MutableEchoingProfileRepository implements ProfileRepository {
     required NutritionBaselinePreview preview,
     required GoalType goalType,
     double? weightChangeRateKgPerWeek,
+    int calorieAdjustmentKcal = 0,
   }) => throw UnimplementedError();
 }

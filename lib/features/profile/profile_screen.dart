@@ -212,6 +212,7 @@ class _BodySection extends ConsumerWidget {
             heightCm: draft.heightCm,
             weightKg: draft.weightKg,
             activityLevel: draft.activityLevel,
+            calculationSex: draft.calculationSex,
           );
       // Deliberately does NOT touch the nutrition baseline — an existing
       // confirmed target stays untouched until the user explicitly

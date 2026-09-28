@@ -30,12 +30,15 @@ class OnboardingPrerequisitesRepository {
   final ApiClient _client;
 
   /// `PUT /users/me/body-profile`. Full replace — every field is required,
-  /// matching `BodyProfileIn` on the backend exactly.
+  /// matching `BodyProfileIn` on the backend exactly. `calculationSex` is
+  /// the POL-57 pre-beta pass addition — a calculator-only physiological
+  /// input, never derived from `CharacterVariant`.
   Future<void> saveBodyProfile({
     required int age,
     required double heightCm,
     required double weightKg,
     required ActivityLevel activityLevel,
+    required CalculationSex calculationSex,
   }) async {
     await _client.putObject(
       '/users/me/body-profile',
@@ -44,6 +47,7 @@ class OnboardingPrerequisitesRepository {
         'height_cm': heightCm,
         'weight_kg': weightKg,
         'activity_level': activityLevel.apiValue,
+        'calculation_sex': calculationSex.apiValue,
       },
     );
   }
@@ -85,23 +89,27 @@ class OnboardingPrerequisitesRepository {
     return NutritionBaselinePreview.fromJson(json);
   }
 
-  /// `POST /users/me/nutrition-baseline/confirm`. Persists exactly the
-  /// figures the user was shown and explicitly confirmed — never called
-  /// automatically, and never called with values the preview step didn't
-  /// actually display.
+  /// `POST /users/me/nutrition-baseline/confirm` (POL-57 calculator v2
+  /// contract). This app NEVER submits calories/macros directly any more —
+  /// [calorieAdjustmentKcal] is a small, bounded, signed offset from the
+  /// preview's own `dailyCalories` (the "Dein Kalorienziel" screen's -50/
+  /// +50 control), and the backend re-derives the authoritative preview
+  /// from the current body profile, applies the adjustment, clamps to the
+  /// safe floor, and recalculates protein/carbs/fat from that final target
+  /// itself — see `savvy.domain.nutrition.calculator.adjust_confirmed_
+  /// target` on the backend. This method's return value is therefore
+  /// always the server's own figures, never an echo of what was sent.
   Future<ConfirmedBaseline> confirmBaseline({
     required NutritionBaselinePreview preview,
     required GoalType goalType,
     double? weightChangeRateKgPerWeek,
+    int calorieAdjustmentKcal = 0,
   }) async {
     final json = await _client.postObject(
       '/users/me/nutrition-baseline/confirm',
       body: {
-        'daily_calories': preview.dailyCalories,
-        'protein_g': preview.proteinG,
-        'carbs_g': preview.carbsG,
-        'fat_g': preview.fatG,
         'goal_type': goalType.apiValue,
+        'calorie_adjustment': calorieAdjustmentKcal,
         if (weightChangeRateKgPerWeek != null)
           'weight_change_rate_kg_per_week': weightChangeRateKgPerWeek,
         'body_profile_updated_at': preview.bodyProfileUpdatedAt,

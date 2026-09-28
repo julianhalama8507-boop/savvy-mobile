@@ -114,6 +114,7 @@ void main() {
             heightCm: 180,
             weightKg: 75,
             activityLevel: ActivityLevel.moderate,
+            calculationSex: CalculationSex.male,
           ),
         ).canAdvance,
         isTrue,

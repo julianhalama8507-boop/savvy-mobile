@@ -20,6 +20,7 @@ class RecalculationState {
     this.isCalculating = false,
     this.isConfirming = false,
     this.preview,
+    this.calorieAdjustmentKcal = 0,
     this.staleConflict = false,
     this.error,
   });
@@ -34,6 +35,12 @@ class RecalculationState {
   /// confirmable) and after a 409 conflict (never auto-confirm — the user
   /// must explicitly review the fresh recommendation again).
   final NutritionBaselinePreview? preview;
+
+  /// POL-57 pre-beta pass — the "-50/+50" adjustment relative to
+  /// [preview]'s own `dailyCalories`. Local display arithmetic only; the
+  /// backend recalculates the real target/macros for the adjusted figure
+  /// on confirm (see [ProfileRepository.confirmNutritionBaseline]).
+  final int calorieAdjustmentKcal;
 
   /// True right after a 409: the body profile changed since this preview
   /// was calculated. The UI must explain this and require a fresh
@@ -54,6 +61,7 @@ class RecalculationState {
     bool? isConfirming,
     NutritionBaselinePreview? preview,
     bool clearPreview = false,
+    int? calorieAdjustmentKcal,
     bool? staleConflict,
     String? error,
     bool clearError = false,
@@ -66,6 +74,11 @@ class RecalculationState {
       isCalculating: isCalculating ?? this.isCalculating,
       isConfirming: isConfirming ?? this.isConfirming,
       preview: clearPreview ? null : (preview ?? this.preview),
+      // A cleared preview invalidates any adjustment made relative to it —
+      // 0 is the only value still guaranteed meaningful for whatever
+      // preview (if any) comes next.
+      calorieAdjustmentKcal:
+          clearPreview ? 0 : (calorieAdjustmentKcal ?? this.calorieAdjustmentKcal),
       staleConflict: staleConflict ?? this.staleConflict,
       error: clearError ? null : (error ?? this.error),
     );
@@ -126,6 +139,20 @@ class NutritionRecalculationController extends AutoDisposeNotifier<Recalculation
     }
   }
 
+  /// POL-57 pre-beta pass — the "-50/+50" adjustment controls. Pure local
+  /// display arithmetic; see [RecalculationState.calorieAdjustmentKcal].
+  static const int calorieAdjustmentStepKcal = 50;
+  static const int maxCalorieAdjustmentMagnitudeKcal = 500;
+
+  void adjustCalorieTarget(int deltaKcal) {
+    if (state.preview == null) return;
+    final next = (state.calorieAdjustmentKcal + deltaKcal).clamp(
+      -maxCalorieAdjustmentMagnitudeKcal,
+      maxCalorieAdjustmentMagnitudeKcal,
+    );
+    state = state.copyWith(calorieAdjustmentKcal: next);
+  }
+
   /// Confirms exactly the preview the user reviewed. On a 409 (body profile
   /// changed since the preview was calculated), the stale preview is
   /// dropped and [staleConflict] is set — the caller must show that
@@ -147,6 +174,7 @@ class NutritionRecalculationController extends AutoDisposeNotifier<Recalculation
             preview: preview,
             goalType: goalType,
             weightChangeRateKgPerWeek: state.weightChangeRateKgPerWeek,
+            calorieAdjustmentKcal: state.calorieAdjustmentKcal,
           );
       await ref.read(profileControllerProvider.notifier).refresh();
       ref.invalidate(todayControllerProvider);

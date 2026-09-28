@@ -123,6 +123,30 @@ enum ActivityLevel {
   }
 }
 
+/// Calculator-only physiological input for the Mifflin-St Jeor formula.
+/// Mirrors `savvy.domain.nutrition.calculator.CalculationSex` exactly.
+///
+/// NOT a gender-identity field and NOT [CharacterVariant] — the two are
+/// structurally unrelated and must never be conflated. UI copy for this
+/// field is always framed as "für die Kalorienberechnung", never as a
+/// general profile/identity question.
+enum CalculationSex {
+  male('male', 'Männlich'),
+  female('female', 'Weiblich');
+
+  const CalculationSex(this.apiValue, this.label);
+
+  final String apiValue;
+  final String label;
+
+  static CalculationSex? fromApi(String? value) {
+    for (final sex in CalculationSex.values) {
+      if (sex.apiValue == value) return sex;
+    }
+    return null;
+  }
+}
+
 /// Nutrition goal. Mirrors `savvy.domain.nutrition.calculator.GoalType`
 /// exactly. `weightChange` is the only variant that requires
 /// [OnboardingDraft.weightChangeRateKgPerWeek].
@@ -471,8 +495,10 @@ class OnboardingDraft {
     this.heightCm,
     this.weightKg,
     this.activityLevel,
+    this.calculationSex,
     this.goalType,
     this.weightChangeRateKgPerWeek,
+    this.calorieAdjustmentKcal = 0,
     this.baselinePreview,
     this.confirmedBaseline,
     this.characterVariant,
@@ -513,12 +539,27 @@ class OnboardingDraft {
   final double? weightKg;
   final ActivityLevel? activityLevel;
 
+  /// POL-57 pre-beta pass — calculator-only physiological input (see
+  /// [CalculationSex]'s doc comment). Required by the backend on every new
+  /// `PUT /users/me/body-profile` write, exactly like the other three body-
+  /// profile fields above — never derived from [characterVariant].
+  final CalculationSex? calculationSex;
+
   // Nutrition baseline — POST .../calculate then .../confirm.
   /// No default (CTO finding 3) — `null` means "not yet chosen".
   final GoalType? goalType;
   final double? weightChangeRateKgPerWeek;
   final NutritionBaselinePreview? baselinePreview;
   final ConfirmedBaseline? confirmedBaseline;
+
+  /// POL-57 pre-beta pass — local-only UI state for "Dein Kalorienziel"'s
+  /// -50/+50 controls. A signed offset from [baselinePreview]'s own
+  /// `dailyCalories`, sent to `.../confirm` as `calorie_adjustment` — the
+  /// backend, never this app, recalculates the adjusted target's macros
+  /// (see [OnboardingFlowController.confirmBaseline]). Reset to 0 whenever
+  /// a fresh preview is calculated, so a stale adjustment from a previous
+  /// goal/rate never silently carries over.
+  final int calorieAdjustmentKcal;
 
   // POL-57 — Premium Onboarding V2 experience-profile fields. Canonically
   // persisted via `PATCH /users/me/experience-profile`
@@ -583,7 +624,8 @@ class OnboardingDraft {
       weightKg != null &&
       weightKg! >= BodyProfileBounds.minWeightKg &&
       weightKg! <= BodyProfileBounds.maxWeightKg &&
-      activityLevel != null;
+      activityLevel != null &&
+      calculationSex != null;
 
   /// CTO finding 3 — the dietary step cannot be left without an explicit
   /// choice; `null` (nothing tapped yet) is never treated as "Alles".
@@ -618,10 +660,13 @@ class OnboardingDraft {
     bool clearWeightKg = false,
     ActivityLevel? activityLevel,
     bool clearActivityLevel = false,
+    CalculationSex? calculationSex,
+    bool clearCalculationSex = false,
     GoalType? goalType,
     bool clearGoalType = false,
     double? weightChangeRateKgPerWeek,
     bool clearWeightChangeRate = false,
+    int? calorieAdjustmentKcal,
     NutritionBaselinePreview? baselinePreview,
     bool clearBaselinePreview = false,
     ConfirmedBaseline? confirmedBaseline,
@@ -655,11 +700,15 @@ class OnboardingDraft {
       weightKg: clearWeightKg ? null : (weightKg ?? this.weightKg),
       activityLevel:
           clearActivityLevel ? null : (activityLevel ?? this.activityLevel),
+      calculationSex:
+          clearCalculationSex ? null : (calculationSex ?? this.calculationSex),
       goalType: clearGoalType ? null : (goalType ?? this.goalType),
       weightChangeRateKgPerWeek:
           clearWeightChangeRate
               ? null
               : (weightChangeRateKgPerWeek ?? this.weightChangeRateKgPerWeek),
+      calorieAdjustmentKcal:
+          calorieAdjustmentKcal ?? this.calorieAdjustmentKcal,
       baselinePreview:
           clearBaselinePreview
               ? null
@@ -711,6 +760,7 @@ class OnboardingDraft {
     'height_cm': heightCm,
     'weight_kg': weightKg,
     'activity_level': activityLevel?.apiValue,
+    'calculation_sex': calculationSex?.apiValue,
     'goal_type': goalType?.apiValue,
     'weight_change_rate_kg_per_week': weightChangeRateKgPerWeek,
     'household_join_choice': householdJoinChoice?.name,
@@ -744,6 +794,9 @@ class OnboardingDraft {
       heightCm: (json['height_cm'] as num?)?.toDouble(),
       weightKg: (json['weight_kg'] as num?)?.toDouble(),
       activityLevel: ActivityLevel.fromApi(json['activity_level'] as String?),
+      calculationSex: CalculationSex.fromApi(
+        json['calculation_sex'] as String?,
+      ),
       goalType: GoalType.fromApi(json['goal_type'] as String?),
       weightChangeRateKgPerWeek:
           (json['weight_change_rate_kg_per_week'] as num?)?.toDouble(),

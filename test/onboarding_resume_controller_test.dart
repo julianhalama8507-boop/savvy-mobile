@@ -101,6 +101,7 @@ class NoExperienceProfileRepository implements ProfileRepository {
     required double heightCm,
     required double weightKg,
     required ActivityLevel activityLevel,
+    required CalculationSex calculationSex,
   }) => throw UnimplementedError();
 
   @override
@@ -127,6 +128,7 @@ class NoExperienceProfileRepository implements ProfileRepository {
     required NutritionBaselinePreview preview,
     required GoalType goalType,
     double? weightChangeRateKgPerWeek,
+    int calorieAdjustmentKcal = 0,
   }) => throw UnimplementedError();
 }
 

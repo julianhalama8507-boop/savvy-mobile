@@ -56,6 +56,7 @@ class ProfileRepository {
     required double heightCm,
     required double weightKg,
     required ActivityLevel activityLevel,
+    required CalculationSex calculationSex,
   }) async {
     final json = await _client.putObject(
       '/users/me/body-profile',
@@ -64,6 +65,7 @@ class ProfileRepository {
         'height_cm': heightCm,
         'weight_kg': weightKg,
         'activity_level': activityLevel.apiValue,
+        'calculation_sex': calculationSex.apiValue,
       },
     );
     return BodyProfile.fromJson(json);
@@ -134,19 +136,22 @@ class ProfileRepository {
   /// rather than silently recalculating (SPEC-015A race protection). The
   /// caller must not retry on a 409; it must force a fresh calculate and
   /// require the user to review + confirm again.
+  /// POL-57 calculator v2: this app never submits calories/macros directly
+  /// any more — [calorieAdjustmentKcal] is the "Ziel neu berechnen"
+  /// sheet's own bounded -50/+50 adjustment relative to [preview]'s
+  /// `dailyCalories`; the backend derives and persists the final adjusted
+  /// target/macros itself.
   Future<NutritionBaseline> confirmNutritionBaseline({
     required NutritionBaselinePreview preview,
     required GoalType goalType,
     double? weightChangeRateKgPerWeek,
+    int calorieAdjustmentKcal = 0,
   }) async {
     final json = await _client.postObject(
       '/users/me/nutrition-baseline/confirm',
       body: {
-        'daily_calories': preview.dailyCalories,
-        'protein_g': preview.proteinG,
-        'carbs_g': preview.carbsG,
-        'fat_g': preview.fatG,
         'goal_type': goalType.apiValue,
+        'calorie_adjustment': calorieAdjustmentKcal,
         if (weightChangeRateKgPerWeek != null)
           'weight_change_rate_kg_per_week': weightChangeRateKgPerWeek,
         'body_profile_updated_at': preview.bodyProfileUpdatedAt,

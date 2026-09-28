@@ -203,6 +203,7 @@ class FakeOnboardingProfileRepository implements ProfileRepository {
     required double heightCm,
     required double weightKg,
     required ActivityLevel activityLevel,
+    required CalculationSex calculationSex,
   }) => throw UnimplementedError();
 
   @override
@@ -229,6 +230,7 @@ class FakeOnboardingProfileRepository implements ProfileRepository {
     required NutritionBaselinePreview preview,
     required GoalType goalType,
     double? weightChangeRateKgPerWeek,
+    int calorieAdjustmentKcal = 0,
   }) => throw UnimplementedError();
 }
 
@@ -257,6 +259,7 @@ class FakeOnboardingPrerequisitesRepository
     required double heightCm,
     required double weightKg,
     required ActivityLevel activityLevel,
+    required CalculationSex calculationSex,
   }) async {
     saveBodyProfileCallCount++;
   }
@@ -286,6 +289,7 @@ class FakeOnboardingPrerequisitesRepository
     required NutritionBaselinePreview preview,
     required GoalType goalType,
     double? weightChangeRateKgPerWeek,
+    int calorieAdjustmentKcal = 0,
   }) async {
     confirmCallCount++;
     return ConfirmedBaseline.fromPreview(preview);

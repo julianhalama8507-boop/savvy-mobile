@@ -81,7 +81,16 @@ class _RecalculationSheetState extends ConsumerState<_RecalculationSheet> {
             if (state.preview == null) ...[
               _GoalSelector(state: state),
             ] else ...[
-              _PreviewComparison(existing: widget.existing, preview: state.preview!),
+              _PreviewComparison(
+                existing: widget.existing,
+                preview: state.preview!,
+                calorieAdjustmentKcal: state.calorieAdjustmentKcal,
+                isConfirming: state.isConfirming,
+                onAdjust:
+                    (delta) => ref
+                        .read(nutritionRecalculationControllerProvider.notifier)
+                        .adjustCalorieTarget(delta),
+              ),
             ],
             if (state.error != null) ...[
               const SizedBox(height: 12),
@@ -228,17 +237,32 @@ class _GoalSelector extends ConsumerWidget {
 }
 
 class _PreviewComparison extends StatelessWidget {
-  const _PreviewComparison({required this.existing, required this.preview});
+  const _PreviewComparison({
+    required this.existing,
+    required this.preview,
+    required this.calorieAdjustmentKcal,
+    required this.isConfirming,
+    required this.onAdjust,
+  });
 
   final NutritionBaseline? existing;
   final NutritionBaselinePreview preview;
+  final int calorieAdjustmentKcal;
+  final bool isConfirming;
+  final ValueChanged<int> onAdjust;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final int newCalories = preview.dailyCalories;
+    final int newCalories = preview.dailyCalories + calorieAdjustmentKcal;
     final int? currentCalories = existing?.dailyCalories;
     final delta = currentCalories == null ? null : newCalories - currentCalories;
+    // POL-57 pre-beta pass — once the user adjusts, the preview's own
+    // protein/carbs/fat no longer describe the final (adjusted) target;
+    // the backend recalculates those for the adjusted figure only on
+    // confirm. Showing them here would be stale/misleading, so the macro
+    // tiles are only shown for the unadjusted figure.
+    final bool adjusted = calorieAdjustmentKcal != 0;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -262,32 +286,54 @@ class _PreviewComparison extends StatelessWidget {
                 : (delta < 0 ? AppColors.success : AppColors.warning),
           ),
         ],
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         Row(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Expanded(
-              child: _MacroTile(
-                label: 'Protein',
-                value: '${preview.proteinG} g',
-                previous: existing != null ? '${existing!.proteinG} g' : null,
-              ),
+            OutlinedButton(
+              onPressed: isConfirming ? null : () => onAdjust(-50),
+              child: const Text('-50'),
             ),
-            Expanded(
-              child: _MacroTile(
-                label: 'Kohlenhydrate',
-                value: '${preview.carbsG} g',
-                previous: existing != null ? '${existing!.carbsG} g' : null,
-              ),
-            ),
-            Expanded(
-              child: _MacroTile(
-                label: 'Fett',
-                value: '${preview.fatG} g',
-                previous: existing != null ? '${existing!.fatG} g' : null,
-              ),
+            const SizedBox(width: 12),
+            OutlinedButton(
+              onPressed: isConfirming ? null : () => onAdjust(50),
+              child: const Text('+50'),
             ),
           ],
         ),
+        const SizedBox(height: 16),
+        if (adjusted)
+          Text(
+            'Makros werden für dein angepasstes Ziel neu berechnet, sobald du '
+            'bestätigst.',
+            style: theme.textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
+          )
+        else
+          Row(
+            children: [
+              Expanded(
+                child: _MacroTile(
+                  label: 'Protein',
+                  value: '${preview.proteinG} g',
+                  previous: existing != null ? '${existing!.proteinG} g' : null,
+                ),
+              ),
+              Expanded(
+                child: _MacroTile(
+                  label: 'Kohlenhydrate',
+                  value: '${preview.carbsG} g',
+                  previous: existing != null ? '${existing!.carbsG} g' : null,
+                ),
+              ),
+              Expanded(
+                child: _MacroTile(
+                  label: 'Fett',
+                  value: '${preview.fatG} g',
+                  previous: existing != null ? '${existing!.fatG} g' : null,
+                ),
+              ),
+            ],
+          ),
         const SizedBox(height: 12),
         Text(
           'Erhaltung ca. ${preview.tdee.round()} kcal (TDEE)',

@@ -56,6 +56,7 @@ class FakeProfileRepository implements ProfileRepository {
         heightCm: 175,
         weightKg: 75,
         activityLevel: ActivityLevel.moderate,
+        calculationSex: CalculationSex.male,
         updatedAt: '2026-01-01T00:00:00+00:00',
       );
 
@@ -65,6 +66,7 @@ class FakeProfileRepository implements ProfileRepository {
     required double heightCm,
     required double weightKg,
     required ActivityLevel activityLevel,
+    required CalculationSex calculationSex,
   }) =>
       throw UnimplementedError();
 
@@ -95,12 +97,13 @@ class FakeProfileRepository implements ProfileRepository {
     required NutritionBaselinePreview preview,
     required GoalType goalType,
     double? weightChangeRateKgPerWeek,
+    int calorieAdjustmentKcal = 0,
   }) async {
     confirmCallCount++;
     final err = failConfirmWith;
     if (err != null) throw err;
     lastConfirmed = NutritionBaseline(
-      dailyCalories: preview.dailyCalories,
+      dailyCalories: preview.dailyCalories + calorieAdjustmentKcal,
       proteinG: preview.proteinG,
       carbsG: preview.carbsG,
       fatG: preview.fatG,

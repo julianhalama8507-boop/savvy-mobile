@@ -366,6 +366,23 @@ class OnboardingFlowController
     _persistCache();
   }
 
+  /// POL-57 pre-beta pass — calculator-only physiological input (see
+  /// [CalculationSex]'s doc comment). Same invalidation shape as the other
+  /// three body-profile setters above: changing it invalidates any
+  /// existing preview/confirmation, since it is a real input to
+  /// `calculate_baseline` on the backend.
+  void setCalculationSex(CalculationSex? sex) {
+    state = state.copyWith(
+      draft: state.draft.copyWith(
+        calculationSex: sex,
+        clearCalculationSex: sex == null,
+        clearBaselinePreview: true,
+        clearConfirmedBaseline: true,
+      ),
+    );
+    _persistCache();
+  }
+
   /// POL-57 Phase 5 — the Premium Onboarding V2 Body Profile screen's
   /// explicit commit point (`PUT /users/me/body-profile`), mirroring
   /// [commitDietaryProfileIfNeeded]'s shape. Required because
@@ -384,6 +401,7 @@ class OnboardingFlowController
             heightCm: state.draft.heightCm!,
             weightKg: state.draft.weightKg!,
             activityLevel: state.draft.activityLevel!,
+            calculationSex: state.draft.calculationSex!,
           );
       state = state.copyWith(isAdvancing: false);
       return true;
@@ -471,6 +489,10 @@ class OnboardingFlowController
         draft: state.draft.copyWith(
           baselinePreview: preview,
           clearConfirmedBaseline: true,
+          // A fresh preview invalidates any adjustment the user had
+          // dialed in against the PREVIOUS preview — starting back at 0
+          // is the only value guaranteed to still be safe/meaningful.
+          calorieAdjustmentKcal: 0,
         ),
       );
     } on ApiException catch (e) {
@@ -484,6 +506,28 @@ class OnboardingFlowController
         stepError: 'Berechnung fehlgeschlagen: $e',
       );
     }
+  }
+
+  /// POL-57 pre-beta pass — "Dein Kalorienziel"'s -50/+50 controls.
+  /// Purely local display arithmetic (adding/subtracting a fixed step to
+  /// an already-calculated integer is not a macro formula) — the actual
+  /// macro recalculation for the adjusted target happens server-side in
+  /// [confirmBaseline], never here. Clamped to the same [-500, +500]
+  /// bounds the backend enforces, so the UI can never let a user dial in
+  /// a value the confirm call would just reject.
+  static const int calorieAdjustmentStepKcal = 50;
+  static const int maxCalorieAdjustmentMagnitudeKcal = 500;
+
+  void adjustCalorieTarget(int deltaKcal) {
+    final preview = state.draft.baselinePreview;
+    if (preview == null) return;
+    final next = (state.draft.calorieAdjustmentKcal + deltaKcal).clamp(
+      -maxCalorieAdjustmentMagnitudeKcal,
+      maxCalorieAdjustmentMagnitudeKcal,
+    );
+    state = state.copyWith(
+      draft: state.draft.copyWith(calorieAdjustmentKcal: next),
+    );
   }
 
   /// The user has reviewed the preview and explicitly confirms it. Only
@@ -505,6 +549,7 @@ class OnboardingFlowController
             preview: preview,
             goalType: state.draft.goalType!,
             weightChangeRateKgPerWeek: state.draft.weightChangeRateKgPerWeek,
+            calorieAdjustmentKcal: state.draft.calorieAdjustmentKcal,
           );
       state = state.copyWith(
         isConfirmingBaseline: false,
@@ -972,6 +1017,7 @@ class OnboardingFlowController
                 heightCm: state.draft.heightCm!,
                 weightKg: state.draft.weightKg!,
                 activityLevel: state.draft.activityLevel!,
+                calculationSex: state.draft.calculationSex!,
               );
           state = state.copyWith(isAdvancing: false);
           return true;
