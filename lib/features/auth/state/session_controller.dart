@@ -49,7 +49,17 @@ class SessionController extends AsyncNotifier<SessionData?> {
 
   Future<void> login({required String email, required String password}) async {
     state = const AsyncLoading<SessionData?>().copyWithPrevious(state);
-    state = await AsyncValue.guard(() async {
+    // POL-57 Phase 3: `.copyWithPrevious(state)` on the guard's result (not
+    // a bare assignment) so a failed attempt keeps `hasValue`/`value`
+    // pointing at the prior state (`null` here — login/register only ever
+    // run while unauthenticated) instead of becoming a bare `AsyncError`
+    // with no previous value. `AsyncData.copyWithPrevious` is a no-op on
+    // success, so this is safe unconditionally. See [AsyncView.skipError]'s
+    // doc comment for why this matters: without it, AppGate's own session
+    // gate would swap the whole screen for the generic error/retry card on
+    // every failed login/register attempt, wiping out the form the user
+    // was mid-typing on.
+    state = (await AsyncValue.guard<SessionData?>(() async {
       try {
         final tokens =
             await ref.read(authRepositoryProvider).login(email: email, password: password);
@@ -63,7 +73,8 @@ class SessionController extends AsyncNotifier<SessionData?> {
         _captureRecoverableError(error);
         rethrow;
       }
-    });
+    }))
+        .copyWithPrevious(state);
   }
 
   Future<void> register({
@@ -72,7 +83,9 @@ class SessionController extends AsyncNotifier<SessionData?> {
     required String displayName,
   }) async {
     state = const AsyncLoading<SessionData?>().copyWithPrevious(state);
-    state = await AsyncValue.guard(() async {
+    // POL-57 Phase 3: see the matching comment in [login] — preserves the
+    // previous (unauthenticated) value on a failed attempt.
+    state = (await AsyncValue.guard<SessionData?>(() async {
       try {
         final tokens = await ref.read(authRepositoryProvider).register(
               email: email,
@@ -88,7 +101,8 @@ class SessionController extends AsyncNotifier<SessionData?> {
         _captureRecoverableError(error);
         rethrow;
       }
-    });
+    }))
+        .copyWithPrevious(state);
   }
 
   static void _captureRecoverableError(Object error) {

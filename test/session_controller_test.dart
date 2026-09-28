@@ -27,6 +27,10 @@ class FakeAuthRepository implements AuthRepository {
   /// without needing a real Dio failure.
   Object? nextLoginError;
 
+  /// POL-57 Phase 3: when set, `register` throws this instead of
+  /// succeeding.
+  Object? nextRegisterError;
+
   @override
   Future<AuthTokens> login({required String email, required String password}) async {
     if (nextLoginError != null) throw nextLoginError!;
@@ -38,8 +42,10 @@ class FakeAuthRepository implements AuthRepository {
     required String email,
     required String password,
     required String displayName,
-  }) async =>
-      _tokens();
+  }) async {
+    if (nextRegisterError != null) throw nextRegisterError!;
+    return _tokens();
+  }
 
   @override
   Future<AuthTokens> refresh(String refreshToken) async {
@@ -423,6 +429,74 @@ void main() {
           .login(email: 'q@example.com', password: 'wrong');
 
       expect(fake.captured.whereType<RecoverableErrorEvent>(), isEmpty);
+    });
+  });
+
+  group('POL-57 Phase 3: failed login/register preserve a previous value', () {
+    // This is the exact contract AppGate.skipError relies on (see
+    // AsyncView.skipError's doc comment): AsyncValue.when only reaches the
+    // `error` branch when `hasError && (!hasValue || !skipError)`. Without
+    // `hasValue == true` here, a failed login/register would make AppGate
+    // swap the whole screen for the generic error/retry card instead of
+    // leaving PreAuth mounted with an inline error.
+
+    test('a failed login leaves state.hasError, state.hasValue AND '
+        'state.value == null all simultaneously true', () async {
+      final auth = FakeAuthRepository(userId: 18)
+        ..nextLoginError = const ApiException(message: 'wrong password', statusCode: 401);
+      final workspaces = FakeWorkspaceRepository([_personal(18)]);
+      final container = makeContainer(auth: auth, workspaces: workspaces);
+
+      await container
+          .read(sessionControllerProvider.notifier)
+          .login(email: 'r@example.com', password: 'wrong');
+
+      final state = container.read(sessionControllerProvider);
+      expect(state.hasError, isTrue);
+      expect(state.hasValue, isTrue);
+      expect(state.value, isNull);
+    });
+
+    test('a failed register leaves state.hasError, state.hasValue AND '
+        'state.value == null all simultaneously true', () async {
+      final auth = FakeAuthRepository(userId: 19)
+        ..nextRegisterError = const ApiException(message: 'email already taken');
+      final workspaces = FakeWorkspaceRepository([_personal(19)]);
+      final container = makeContainer(auth: auth, workspaces: workspaces);
+
+      await container.read(sessionControllerProvider.notifier).register(
+            email: 's@example.com',
+            password: 'x',
+            displayName: 'Test',
+          );
+
+      final state = container.read(sessionControllerProvider);
+      expect(state.hasError, isTrue);
+      expect(state.hasValue, isTrue);
+      expect(state.value, isNull);
+    });
+
+    test('a successful login after a prior failed attempt still resolves '
+        'to a real, non-null session (the fix does not mask success)', () async {
+      final auth = FakeAuthRepository(userId: 20)
+        ..nextLoginError = const ApiException(message: 'wrong password', statusCode: 401);
+      final workspaces = FakeWorkspaceRepository([_personal(20)]);
+      final container = makeContainer(auth: auth, workspaces: workspaces);
+
+      await container
+          .read(sessionControllerProvider.notifier)
+          .login(email: 't@example.com', password: 'wrong');
+      expect(container.read(sessionControllerProvider).hasError, isTrue);
+
+      auth.nextLoginError = null;
+      await container
+          .read(sessionControllerProvider.notifier)
+          .login(email: 't@example.com', password: 'correct');
+
+      final state = container.read(sessionControllerProvider);
+      expect(state.hasError, isFalse);
+      expect(state.value, isNotNull);
+      expect(state.value!.workspaceId, 'user-20-workspace');
     });
   });
 }

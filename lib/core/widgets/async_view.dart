@@ -16,17 +16,42 @@ class AsyncView<T> extends StatelessWidget {
     required this.value,
     required this.builder,
     required this.onRetry,
+    this.loadingBuilder,
+    this.skipError = false,
   });
 
   final AsyncValue<T> value;
   final Widget Function(BuildContext context, T data) builder;
   final VoidCallback onRetry;
 
+  /// Optional override for the loading surface. Defaults to a centered
+  /// spinner; pass this to swap in a screen-specific loading treatment
+  /// (e.g. [AppGate]'s POL-57 branded session-loading reveal) without
+  /// changing every other [AsyncView] caller.
+  final Widget Function(BuildContext context)? loadingBuilder;
+
+  /// POL-57 Phase 3: when true, an [AsyncError] that still carries a
+  /// previous value (see [AsyncValue.copyWithPrevious]) renders [builder]
+  /// with that previous value instead of the generic error/retry card.
+  ///
+  /// [AppGate] sets this on its session gate so a failed login/register
+  /// attempt — which always has a previous, unauthenticated value to fall
+  /// back to — never blows away the screen the user was actually on; the
+  /// caller is expected to surface that error inline itself (see
+  /// `AccountStepView`). A genuine session error with no previous value
+  /// (`hasValue == false`, e.g. the very first, never-yet-resolved session)
+  /// still renders the error/retry card regardless of this flag — see
+  /// [AsyncValue.when]'s own `hasError && (!hasValue || !skipError)` rule.
+  final bool skipError;
+
   @override
   Widget build(BuildContext context) {
     return value.when(
       skipLoadingOnRefresh: true,
-      loading: () => const Center(child: CircularProgressIndicator()),
+      skipError: skipError,
+      loading: () =>
+          loadingBuilder?.call(context) ??
+          const Center(child: CircularProgressIndicator()),
       error: (error, _) => ErrorRetryView(error: error, onRetry: onRetry),
       data: (data) => builder(context, data),
     );

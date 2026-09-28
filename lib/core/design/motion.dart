@@ -32,6 +32,13 @@ abstract final class Motion {
   /// rather than as a cut.
   static const Duration world = Duration(milliseconds: 420);
 
+  /// POL-57 Phase 3 — the one-time POLAWARE wordmark fade + scale shown
+  /// while the session resolves at app start. The sole deliberate exception
+  /// above [world]: it plays once per cold start, never loops, and is never
+  /// held artificially past real session-resolution time (see
+  /// `BrandRevealSurface` / `AppGate`).
+  static const Duration brandReveal = Duration(milliseconds: 700);
+
   // ── Curves ───────────────────────────────────────────────────────────────
 
   /// The house easing — decelerate into place. Used almost everywhere.

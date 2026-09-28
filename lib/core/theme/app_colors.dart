@@ -109,4 +109,15 @@ class AppColors {
 
   static const Color transparent = Color(0x00000000);
   static const Color white = Color(0xFFF8FAFC);
+
+  // ── PreAuth polar-night backdrop (POL-57 Phase 3) ─────────────────────
+  // A restrained, deterministic illustrated-world backdrop for the
+  // pre-auth entry experience (brand reveal, Cold Open, Name/Account) —
+  // see `features/preauth/widgets/polar_background.dart`. Phase 4 owns the
+  // final art direction on top of these tokens; nothing in that feature
+  // hard-codes a hex value outside this block.
+  static const Color polarNight = Color(0xFF060911);
+  static const Color polarDusk = Color(0xFF0E1730);
+  static const Color auroraTeal = Color(0xFF2DD4BF);
+  static const Color auroraVioletSoft = Color(0xFFA78BFA);
 }
