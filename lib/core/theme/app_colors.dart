@@ -110,14 +110,52 @@ class AppColors {
   static const Color transparent = Color(0x00000000);
   static const Color white = Color(0xFFF8FAFC);
 
-  // ── PreAuth polar-night backdrop (POL-57 Phase 3) ─────────────────────
-  // A restrained, deterministic illustrated-world backdrop for the
-  // pre-auth entry experience (brand reveal, Cold Open, Name/Account) —
-  // see `features/preauth/widgets/polar_background.dart`. Phase 4 owns the
-  // final art direction on top of these tokens; nothing in that feature
-  // hard-codes a hex value outside this block.
-  static const Color polarNight = Color(0xFF060911);
-  static const Color polarDusk = Color(0xFF0E1730);
+  // ── PreAuth polar world (POL-57 Phase 4 — frozen art direction) ───────
+  // The approved "premium simple-cartoon polar night" world shared by the
+  // brand-loading reveal, Cold Open, Name/Account and the login-only
+  // return path — see `features/preauth/widgets/polar_background.dart`.
+  // Nothing in that feature hard-codes a hex value outside this block.
+
+  /// Sky — deep navy at the top, shifting slightly blue-navy lower down.
+  /// Never true black: the world must read as night, not a void.
+  static const Color polarSkyDeep = Color(0xFF03050B);
+  static const Color polarSkyMid = Color(0xFF0D1B33);
+
+  /// Aurora — the approved mix is ~70% green/teal, ~20% cyan/blue, ~10%
+  /// soft violet accent. [auroraGreen]/[auroraTeal] carry the bulk of the
+  /// two hero/mid ribbons, [auroraCyan] cools their lower edge, and
+  /// [auroraVioletAccent] is reserved for the faint depth-only soft band.
+  static const Color auroraGreen = Color(0xFF34D399);
   static const Color auroraTeal = Color(0xFF2DD4BF);
-  static const Color auroraVioletSoft = Color(0xFFA78BFA);
+  static const Color auroraCyan = Color(0xFF38BDF8);
+  static const Color auroraVioletAccent = Color(0xFFA78BFA);
+
+  /// Snow landscape — far ridge, mid field and the large foreground "Frost
+  /// Shelf" the CTAs (and, later, the character) sit against.
+  /// [frostShadow] doubles as the subtle navy/blue-violet undershading on
+  /// the snow layers AND the primary CTA's drop shadow, so the whole world
+  /// shares one shadow colour.
+  static const Color frostFar = Color(0xFF1E2C4A);
+  static const Color frostMid = Color(0xFFCBD9EE);
+  static const Color frostForeground = Color(0xFFE7EEF9);
+  static const Color frostShadow = Color(0xFF2A2E55);
+
+  /// The bright frosty primary CTA — deliberately brighter/crisper than
+  /// [frostForeground] (the ground it may sit on) so it always separates,
+  /// backed by a [frostShadow] drop shadow for the rest of the contrast.
+  static const Color frostButtonFill = Color(0xFFFAFCFF);
+  static const Color frostButtonText = Color(0xFF0B1224);
+
+  /// The thin top calibration/progress line's glow colour.
+  static const Color calibrationGlow = Color(0xFFBFD9FF);
+
+  static const Color starColor = Color(0xFFFFFFFF);
+
+  /// The Name/Account/login-only auth card surface — a dark, navy-tinted
+  /// tone distinct from the app's generic [surface] so the card still
+  /// visibly belongs to the polar world, while staying opaque enough to
+  /// keep text contrast strong (see [PolarAuthCard]'s doc comment for why
+  /// this stays a solid tint rather than a translucent/glassmorphic fill).
+  static const Color polarCard = Color(0xFF121B33);
+  static const Color polarCardBorder = Color(0xFF2A3B63);
 }

@@ -5,17 +5,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:savvy/core/network/api_exception.dart';
 import 'package:savvy/features/preauth/preauth_screen.dart';
+import 'package:savvy/features/preauth/widgets/calibration_line.dart';
+import 'package:savvy/features/preauth/widgets/polar_background.dart';
 
 import 'support/fake_auth_session.dart';
 
-/// POL-57 Phase 3 — behavior coverage for the PreAuth entry flow: Cold
+/// POL-57 Phase 3/4 — behavior coverage for the PreAuth entry flow: Cold
 /// Open copy/CTAs, the Name step's validation, the Name -> Account morph,
 /// the real registration call, the login-only return path, reduced
-/// motion, and compact/keyboard-constrained layouts.
+/// motion, compact/keyboard-constrained layouts, and (Phase 4) the shared
+/// visual world's intensity wiring. Deliberately behavior/layout-safety
+/// tests, not golden/pixel tests — the artwork itself isn't asserted on.
 
 Future<FakeAuthRepository> pumpPreAuthScreen(
   WidgetTester tester, {
   bool reduceMotion = false,
+  double textScale = 1.0,
 }) async {
   final auth = FakeAuthRepository();
   final container = makePreAuthContainer(auth: auth);
@@ -27,9 +32,10 @@ Future<FakeAuthRepository> pumpPreAuthScreen(
         home: Builder(
           builder:
               (context) => MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(disableAnimations: reduceMotion),
+                data: MediaQuery.of(context).copyWith(
+                  disableAnimations: reduceMotion,
+                  textScaler: TextScaler.linear(textScale),
+                ),
                 child: const PreAuthScreen(),
               ),
         ),
@@ -316,6 +322,208 @@ void main() {
 
         expect(tester.takeException(), isNull);
         expect(find.text('Konto erstellen'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'a compact phone viewport produces no overflow on the Name step',
+      (tester) async {
+        tester.view.physicalSize = const Size(750, 1334); // iPhone SE @2x
+        tester.view.devicePixelRatio = 2.0;
+        addTearDown(tester.view.reset);
+
+        await pumpPreAuthScreen(tester);
+        await tester.tap(find.text('Ja. Legen wir los.'));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Wie dürfen wir dich nennen?'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'a compact phone viewport produces no overflow on the Account step',
+      (tester) async {
+        tester.view.physicalSize = const Size(750, 1334);
+        tester.view.devicePixelRatio = 2.0;
+        addTearDown(tester.view.reset);
+
+        await pumpPreAuthScreen(tester);
+        await tester.tap(find.text('Ja. Legen wir los.'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'Ada Lovelace');
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Weiter'));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Konto erstellen'), findsOneWidget);
+        expect(find.byType(TextFormField), findsNWidgets(2));
+      },
+    );
+  });
+
+  group('CTA visibility and accessibility', () {
+    testWidgets(
+      'the primary and secondary Cold Open CTAs are visible, enabled and tappable',
+      (tester) async {
+        await pumpPreAuthScreen(tester);
+
+        final primary = tester.widget<FilledButton>(
+          find.widgetWithText(FilledButton, 'Ja. Legen wir los.'),
+        );
+        expect(primary.onPressed, isNotNull);
+
+        final secondary = tester.widget<TextButton>(
+          find.widgetWithText(TextButton, 'Ich habe schon ein Konto'),
+        );
+        expect(secondary.onPressed, isNotNull);
+
+        // The headline is exposed as a semantic header, not decorative-only.
+        final headlineSemanticsWidget = tester.widget<Semantics>(
+          find
+              .ancestor(
+                of: find.text('Bereit, weniger selbst überlegen zu müssen?'),
+                matching: find.byType(Semantics),
+              )
+              .first,
+        );
+        expect(headlineSemanticsWidget.properties.header, isTrue);
+      },
+    );
+  });
+
+  group('POL-57 Phase 4: shared visual world wiring', () {
+    testWidgets(
+      'Cold Open runs the rich PolarBackground intensity; Name/Account/login-only '
+      'run the quiet intensity — the same world, calmer focus levels',
+      (tester) async {
+        await pumpPreAuthScreen(tester);
+        expect(
+          tester
+              .widget<PolarBackground>(find.byType(PolarBackground))
+              .intensity,
+          PolarWorldIntensity.rich,
+        );
+
+        await tester.tap(find.text('Ja. Legen wir los.'));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<PolarBackground>(find.byType(PolarBackground))
+              .intensity,
+          PolarWorldIntensity.quiet,
+        );
+
+        await tester.enterText(find.byType(TextField), 'Ada Lovelace');
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Weiter'));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<PolarBackground>(find.byType(PolarBackground))
+              .intensity,
+          PolarWorldIntensity.quiet,
+        );
+
+        await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Ich habe schon ein Konto'));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<PolarBackground>(find.byType(PolarBackground))
+              .intensity,
+          PolarWorldIntensity.quiet,
+        );
+      },
+    );
+
+    testWidgets('the top calibration line is present on every PreAuth stage', (
+      tester,
+    ) async {
+      await pumpPreAuthScreen(tester);
+      expect(find.byType(CalibrationLine), findsOneWidget);
+
+      await tester.tap(find.text('Ja. Legen wir los.'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CalibrationLine), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'Ada Lovelace');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Weiter'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CalibrationLine), findsOneWidget);
+    });
+  });
+
+  group('POL-57 Phase 4 correction pass: Cold Open headline safety', () {
+    const headline = 'Bereit, weniger selbst überlegen zu müssen?';
+    // Mirrors ColdOpenView's own frozen shelf-peak fraction — the Frost
+    // Shelf geometry itself is untouched by this pass, so this constant is
+    // duplicated here deliberately rather than exported from production
+    // code just for a test.
+    const frostShelfPeakFraction = 0.635;
+    const requiredSafetyGapPx = 28.0;
+
+    testWidgets('a standard phone viewport produces no overflow on Cold Open', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await pumpPreAuthScreen(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(find.text(headline), findsOneWidget);
+    });
+
+    testWidgets('Cold Open at text scale 1.35 produces no overflow', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await pumpPreAuthScreen(tester, textScale: 1.35);
+
+      expect(tester.takeException(), isNull);
+      expect(find.text(headline), findsOneWidget);
+    });
+
+    testWidgets(
+      'the headline stays clear of the Frost Shelf on standard, compact, '
+      'and text-scale-1.35 viewports',
+      (tester) async {
+        Future<void> assertHeadlineIsSafe(
+          Size logicalSize,
+          double scale,
+        ) async {
+          tester.view.physicalSize = logicalSize;
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.reset);
+
+          await pumpPreAuthScreen(tester, textScale: scale);
+          expect(tester.takeException(), isNull);
+
+          final headlineBottom = tester.getBottomLeft(find.text(headline)).dy;
+          final shelfPeak = logicalSize.height * frostShelfPeakFraction;
+          expect(
+            shelfPeak - headlineBottom,
+            greaterThanOrEqualTo(requiredSafetyGapPx),
+            reason:
+                'headline bottom ($headlineBottom) must stay at least '
+                '$requiredSafetyGapPx px above the Frost Shelf peak '
+                '($shelfPeak) at size $logicalSize, scale $scale',
+          );
+        }
+
+        await assertHeadlineIsSafe(const Size(390, 844), 1.0);
+        await assertHeadlineIsSafe(const Size(375, 667), 1.0);
+        await assertHeadlineIsSafe(const Size(390, 844), 1.35);
       },
     );
   });

@@ -48,8 +48,39 @@ void main() {
       await tester.pump();
 
       expect(find.byType(BrandRevealSurface), findsOneWidget);
-      expect(find.text('POLAWARE'), findsOneWidget);
+      // The brand-reveal wordmark is a RichText (not a Text) so it can
+      // deliberately opt out of the app theme's forced "Inter" family —
+      // see BrandRevealSurface for why. `findRichText` is required for
+      // find.text to see it.
+      expect(find.text('POLAWARE', findRichText: true), findsOneWidget);
       expect(find.byType(PreAuthScreen), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'POL-57 Phase 4 correction: the brand-reveal wordmark carries no text '
+    'decoration (audit for the previously reported underline artifact)',
+    (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sessionControllerProvider.overrideWith(
+              NeverResolvingSessionController.new,
+            ),
+          ],
+          child: const MaterialApp(home: AppGate()),
+        ),
+      );
+      await tester.pump();
+
+      final wordmark = tester.widget<RichText>(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is RichText && widget.text.toPlainText() == 'POLAWARE',
+        ),
+      );
+      final span = wordmark.text as TextSpan;
+      expect(span.style?.decoration, TextDecoration.none);
     },
   );
 

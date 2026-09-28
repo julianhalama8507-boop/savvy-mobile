@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_exception.dart';
+import '../../preauth/widgets/polar_auth_card.dart';
 import '../state/session_controller.dart';
 
-/// The returning-user, login-only return path for the POL-57 Phase 3
+/// The returning-user, login-only return path for the POL-57 Phase 3/4
 /// PreAuth flow (`PreAuthScreen`'s [PreAuthStage.existingLogin] stage).
 ///
 /// Deliberately login-only: it used to also toggle into a legacy
@@ -12,6 +13,13 @@ import '../state/session_controller.dart';
 /// Open -> Name -> Account premium registration journey entirely. That
 /// toggle is gone — `SessionController.register` is only ever called from
 /// `AccountStepView` now.
+///
+/// POL-57 Phase 4: visually this is "Cold Open -> login mode of the same
+/// system", not a separate old auth screen — its `Scaffold` is
+/// transparent and it shares [PolarAuthCard] with [AuthCardShell], so it
+/// renders over whichever `PolarBackground` its host (`PreAuthScreen`) is
+/// already painting behind it, at the same `PolarWorldIntensity.quiet`
+/// level as Name/Account.
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key, this.onBack});
 
@@ -77,88 +85,91 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final isLoading = ref.watch(sessionControllerProvider).isLoading;
 
     return Scaffold(
+      backgroundColor: Colors.transparent,
       body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (widget.onBack != null) ...[
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Semantics(
-                          button: true,
-                          label: 'Zurück',
-                          child: IconButton(
-                            onPressed: isLoading ? null : widget.onBack,
-                            icon: const Icon(Icons.arrow_back_rounded),
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 44,
-                              minHeight: 44,
-                            ),
-                          ),
+        child: PolarAuthCard(
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (widget.onBack != null) ...[
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Semantics(
+                      button: true,
+                      label: 'Zurück',
+                      child: IconButton(
+                        onPressed: isLoading ? null : widget.onBack,
+                        icon: const Icon(Icons.arrow_back_rounded),
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
                         ),
                       ),
-                      const SizedBox(height: 8),
-                    ],
-                    Text(
-                      'POLAWARE',
-                      style: Theme.of(context).textTheme.headlineMedium,
-                      textAlign: TextAlign.center,
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Anmelden',
-                      style: Theme.of(context).textTheme.titleMedium,
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 32),
-                    TextFormField(
-                      controller: _emailController,
-                      decoration: const InputDecoration(labelText: 'E-Mail'),
-                      keyboardType: TextInputType.emailAddress,
-                      enabled: !isLoading,
-                      validator: (v) =>
-                          (v == null || !v.contains('@')) ? 'Gültige E-Mail eingeben' : null,
-                    ),
-                    const SizedBox(height: 16),
-                    TextFormField(
-                      controller: _passwordController,
-                      decoration: const InputDecoration(labelText: 'Passwort'),
-                      obscureText: true,
-                      enabled: !isLoading,
-                      validator: (v) => (v == null || v.length < 8)
-                          ? 'Mindestens 8 Zeichen'
-                          : null,
-                    ),
-                    if (_errorMessage != null) ...[
-                      const SizedBox(height: 16),
-                      Text(
-                        _errorMessage!,
-                        style: TextStyle(color: Theme.of(context).colorScheme.error),
-                      ),
-                    ],
-                    const SizedBox(height: 24),
-                    FilledButton(
-                      onPressed: isLoading ? null : _submit,
-                      child: isLoading
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Text('Anmelden'),
-                    ),
-                  ],
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                Text(
+                  'POLAWARE',
+                  style: Theme.of(context).textTheme.headlineMedium,
+                  textAlign: TextAlign.center,
                 ),
-              ),
+                const SizedBox(height: 8),
+                Text(
+                  'Anmelden',
+                  style: Theme.of(context).textTheme.titleMedium,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 32),
+                TextFormField(
+                  controller: _emailController,
+                  decoration: const InputDecoration(labelText: 'E-Mail'),
+                  keyboardType: TextInputType.emailAddress,
+                  enabled: !isLoading,
+                  validator:
+                      (v) =>
+                          (v == null || !v.contains('@'))
+                              ? 'Gültige E-Mail eingeben'
+                              : null,
+                ),
+                const SizedBox(height: 16),
+                TextFormField(
+                  controller: _passwordController,
+                  decoration: const InputDecoration(labelText: 'Passwort'),
+                  obscureText: true,
+                  enabled: !isLoading,
+                  validator:
+                      (v) =>
+                          (v == null || v.length < 8)
+                              ? 'Mindestens 8 Zeichen'
+                              : null,
+                ),
+                if (_errorMessage != null) ...[
+                  const SizedBox(height: 16),
+                  Text(
+                    _errorMessage!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 24),
+                FilledButton(
+                  onPressed: isLoading ? null : _submit,
+                  child:
+                      isLoading
+                          ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                          : const Text('Anmelden'),
+                ),
+              ],
             ),
           ),
         ),

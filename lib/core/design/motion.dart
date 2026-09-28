@@ -39,6 +39,13 @@ abstract final class Motion {
   /// `BrandRevealSurface` / `AppGate`).
   static const Duration brandReveal = Duration(milliseconds: 700);
 
+  /// POL-57 Phase 4 — one full cycle of the PreAuth aurora's barely-visible
+  /// horizontal drift (`PolarBackground`). Intentionally slow and
+  /// continuous rather than a one-shot transition — the "minimal living
+  /// background" the frozen art direction allows, never a distracting
+  /// loop. Always skipped under reduced motion.
+  static const Duration auroraDrift = Duration(seconds: 9);
+
   // ── Curves ───────────────────────────────────────────────────────────────
 
   /// The house easing — decelerate into place. Used almost everywhere.
