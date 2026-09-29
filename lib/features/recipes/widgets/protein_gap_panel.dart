@@ -59,7 +59,11 @@ class ProteinGapPanel extends ConsumerWidget {
       key: const ValueKey('protein-gap-panel'),
       width: double.infinity,
       margin: const EdgeInsets.fromLTRB(
-          Spacing.pageGutter, Spacing.md, Spacing.pageGutter, 0),
+        Spacing.pageGutter,
+        Spacing.md,
+        Spacing.pageGutter,
+        0,
+      ),
       padding: const EdgeInsets.all(Spacing.lg),
       decoration: BoxDecoration(
         color: AppColors.surfaceElevated,
@@ -71,8 +75,11 @@ class ProteinGapPanel extends ConsumerWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.bolt_rounded,
-                  size: 18, color: AppColors.secondaryAccent),
+              const Icon(
+                Icons.bolt_rounded,
+                size: 18,
+                color: AppColors.secondaryAccent,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -121,10 +128,9 @@ class ProteinGapPanel extends ConsumerWidget {
       'ich gerade kein Gericht zum Kochen vor. Logge, was du isst, oder '
       'plane für später.',
       key: const ValueKey('protein-gap-no-cooking'),
-      style: Theme.of(context)
-          .textTheme
-          .bodySmall
-          ?.copyWith(color: AppColors.textMuted),
+      style: Theme.of(
+        context,
+      ).textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
     );
   }
 
@@ -138,9 +144,10 @@ class ProteinGapPanel extends ConsumerWidget {
         key: const ValueKey('protein-gap-loading'),
         children: [
           const SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2)),
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
           const SizedBox(width: 10),
           Text('Suche passende Mahlzeit …', style: theme.textTheme.bodySmall),
         ],
@@ -193,9 +200,12 @@ class ProteinGapPanel extends ConsumerWidget {
         ),
         if (resolution.alternatives.isNotEmpty) ...[
           const SizedBox(height: Spacing.md),
-          Text('ALTERNATIVEN',
-              style: theme.textTheme.labelMedium
-                  ?.copyWith(color: AppColors.textMuted)),
+          Text(
+            'ALTERNATIVEN',
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: AppColors.textMuted,
+            ),
+          ),
           const SizedBox(height: Spacing.xs),
           for (final alt in resolution.alternatives)
             _CandidateCard(
@@ -231,18 +241,20 @@ class _CandidateCard extends StatelessWidget {
   static String _fmt(double v) => v.round().toString();
 
   String get _sourceLabel => switch (candidate.source) {
-        ProteinCandidateSource.plannedToday => 'Heute schon eingeplant',
-        ProteinCandidateSource.saved => 'Aus deinen Rezepten',
-        ProteinCandidateSource.starter => 'Aus dem Rezept-Katalog',
-      };
+    ProteinCandidateSource.plannedToday => 'Heute schon eingeplant',
+    ProteinCandidateSource.saved => 'Aus deinen Rezepten',
+    ProteinCandidateSource.starter => 'Aus dem Rezept-Katalog',
+  };
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final servingsNote = candidate.source == ProteinCandidateSource.plannedToday
-        ? '${candidate.servings} Portion(en)'
-        : 'pro Portion';
-    final ingredients = candidate.recipe?.ingredients
+    final servingsNote =
+        candidate.source == ProteinCandidateSource.plannedToday
+            ? '${candidate.servings} Portion(en)'
+            : 'pro Portion';
+    final ingredients =
+        candidate.recipe?.ingredients
             .map((i) => '${i.displayName} · ${_qty(i.quantity)} ${i.unit}')
             .toList() ??
         candidate.starter?.ingredients
@@ -252,17 +264,17 @@ class _CandidateCard extends StatelessWidget {
 
     final Widget action = switch (candidate.source) {
       ProteinCandidateSource.plannedToday => TextButton(
-          onPressed: onBackToToday,
-          child: const Text('Zu Heute'),
-        ),
+        onPressed: onBackToToday,
+        child: const Text('Zu Heute'),
+      ),
       ProteinCandidateSource.saved => TextButton(
-          onPressed: () => onPlanSaved(candidate.recipe!),
-          child: const Text('Für Mahlzeit einplanen'),
-        ),
+        onPressed: () => onPlanSaved(candidate.recipe!),
+        child: const Text('Für Mahlzeit einplanen'),
+      ),
       ProteinCandidateSource.starter => TextButton(
-          onPressed: () => onImportStarter(candidate.starter!),
-          child: const Text('Übernehmen & einplanen'),
-        ),
+        onPressed: () => onImportStarter(candidate.starter!),
+        child: const Text('Übernehmen & einplanen'),
+      ),
     };
 
     return Container(
@@ -281,29 +293,35 @@ class _CandidateCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (highlighted)
-            Text('BESTE PASSUNG',
-                style: theme.textTheme.labelMedium
-                    ?.copyWith(color: AppColors.accent)),
+            Text(
+              'BESTE PASSUNG',
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: AppColors.accent,
+              ),
+            ),
           Text(candidate.name, style: theme.textTheme.titleSmall),
           const SizedBox(height: 2),
           Text(
             '${_fmt(candidate.proteinG)} g Protein · '
             '${_fmt(candidate.kcal)} kcal · $servingsNote',
-            style:
-                theme.textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: AppColors.textMuted,
+            ),
           ),
           Text(
             _sourceLabel,
-            style:
-                theme.textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: AppColors.textMuted,
+            ),
           ),
           if (highlighted && ingredients.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: Spacing.xs),
               child: Text(
                 'Zutaten: ${ingredients.join(', ')}',
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: AppColors.textMuted),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppColors.textMuted,
+                ),
               ),
             ),
           Align(alignment: Alignment.centerRight, child: action),

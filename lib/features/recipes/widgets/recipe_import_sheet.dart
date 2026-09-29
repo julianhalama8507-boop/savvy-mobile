@@ -31,7 +31,10 @@ Future<void> showRecipeImportSheet(
 
 /// Only a bare link (mirrors the backend's rejection) — a URL inside real
 /// recipe text is fine.
-final RegExp _onlyAUrl = RegExp(r'^(?:https?://|www\.)\S+$', caseSensitive: false);
+final RegExp _onlyAUrl = RegExp(
+  r'^(?:https?://|www\.)\S+$',
+  caseSensitive: false,
+);
 
 class RecipeImportSheet extends ConsumerStatefulWidget {
   const RecipeImportSheet({super.key, this.onManual});
@@ -47,10 +50,11 @@ class RecipeImportSheet extends ConsumerStatefulWidget {
 /// resolves it.
 class _DraftRow {
   _DraftRow({String? name, double? quantity, String? unit})
-      : name = TextEditingController(text: name ?? ''),
-        quantity = TextEditingController(
-            text: quantity == null ? '' : _formatNumber(quantity)),
-        unit = TextEditingController(text: unit ?? '');
+    : name = TextEditingController(text: name ?? ''),
+      quantity = TextEditingController(
+        text: quantity == null ? '' : _formatNumber(quantity),
+      ),
+      unit = TextEditingController(text: unit ?? '');
 
   final TextEditingController name;
   final TextEditingController quantity;
@@ -63,9 +67,10 @@ class _DraftRow {
   }
 }
 
-String _formatNumber(double value) => value == value.roundToDouble()
-    ? value.toStringAsFixed(0)
-    : value.toString();
+String _formatNumber(double value) =>
+    value == value.roundToDouble()
+        ? value.toStringAsFixed(0)
+        : value.toString();
 
 double? _parseNumber(String text) {
   final trimmed = text.trim();
@@ -122,24 +127,34 @@ class _RecipeImportSheetState extends ConsumerState<RecipeImportSheet> {
       _error = null;
     });
     try {
-      final draft =
-          await ref.read(recipesControllerProvider.notifier).runRecipeDraft(text);
+      final draft = await ref
+          .read(recipesControllerProvider.notifier)
+          .runRecipeDraft(text);
       if (!mounted) return;
       if (draft.isUnavailable) {
-        setState(() => _error = switch (draft.errorCode) {
-              'ai_disabled' => 'Der KI-Import ist serverseitig nicht '
-                  'konfiguriert. Dein Text bleibt erhalten – du kannst das '
-                  'Rezept stattdessen manuell anlegen.',
-              'ai_timeout' => 'Die KI hat nicht rechtzeitig geantwortet. '
-                  'Dein Text bleibt erhalten – versuche es erneut oder lege '
-                  'das Rezept manuell an.',
-              _ => 'Der KI-Import war gerade nicht erreichbar. Dein Text '
-                  'bleibt erhalten – versuche es erneut oder lege das '
-                  'Rezept manuell an.',
-            });
+        setState(
+          () =>
+              _error = switch (draft.errorCode) {
+                'ai_disabled' =>
+                  'Der KI-Import ist serverseitig nicht '
+                      'konfiguriert. Dein Text bleibt erhalten – du kannst das '
+                      'Rezept stattdessen manuell anlegen.',
+                'ai_timeout' =>
+                  'Die KI hat nicht rechtzeitig geantwortet. '
+                      'Dein Text bleibt erhalten – versuche es erneut oder lege '
+                      'das Rezept manuell an.',
+                _ =>
+                  'Der KI-Import war gerade nicht erreichbar. Dein Text '
+                      'bleibt erhalten – versuche es erneut oder lege das '
+                      'Rezept manuell an.',
+              },
+        );
       } else if (!draft.hasDraft) {
-        setState(() => _error =
-            'Kein Rezept erkannt. Prüfe, ob der Text die Zutaten enthält.');
+        setState(
+          () =>
+              _error =
+                  'Kein Rezept erkannt. Prüfe, ob der Text die Zutaten enthält.',
+        );
       } else {
         _loadDraft(draft);
       }
@@ -211,14 +226,20 @@ class _RecipeImportSheetState extends ConsumerState<RecipeImportSheet> {
       if (quantity == null || quantity <= 0 || unit.isEmpty) {
         setState(() {
           _showMissing = true;
-          _error = 'Menge und Einheit für "$displayName" fehlen oder sind '
+          _error =
+              'Menge und Einheit für "$displayName" fehlen oder sind '
               'ungültig – im Text nicht angegeben? Bitte ergänzen oder die '
               'Zutat entfernen.';
         });
         return;
       }
-      ingredients.add(RecipeIngredientDraft(
-          displayName: displayName, quantity: quantity, unit: unit));
+      ingredients.add(
+        RecipeIngredientDraft(
+          displayName: displayName,
+          quantity: quantity,
+          unit: unit,
+        ),
+      );
     }
     if (ingredients.isEmpty) {
       setState(() {
@@ -238,8 +259,12 @@ class _RecipeImportSheetState extends ConsumerState<RecipeImportSheet> {
     if (nutritionTexts.any((t) => t.isNotEmpty)) {
       final values = nutritionTexts.map(_parseNumber).toList();
       if (values.any((v) => v == null || v < 0)) {
-        setState(() => _error = 'Bitte alle vier Nährwertfelder mit gültigen '
-            'Zahlen ausfüllen oder alle leer lassen.');
+        setState(
+          () =>
+              _error =
+                  'Bitte alle vier Nährwertfelder mit gültigen '
+                  'Zahlen ausfüllen oder alle leer lassen.',
+        );
         return;
       }
       nutrition = RecipeNutritionDraft(
@@ -257,12 +282,9 @@ class _RecipeImportSheetState extends ConsumerState<RecipeImportSheet> {
     try {
       // The EXISTING canonical persistence path — an import creates a
       // normal Recipe, nothing else.
-      await ref.read(recipesControllerProvider.notifier).createRecipe(
-            name,
-            servings,
-            ingredients,
-            nutrition: nutrition,
-          );
+      await ref
+          .read(recipesControllerProvider.notifier)
+          .createRecipe(name, servings, ingredients, nutrition: nutrition);
       if (!mounted) return;
       final messenger = ScaffoldMessenger.of(context);
       Navigator.of(context).pop();
@@ -294,10 +316,15 @@ class _RecipeImportSheetState extends ConsumerState<RecipeImportSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Rezept importieren',
-                style: Theme.of(context).textTheme.titleLarge),
+            Text(
+              'Rezept importieren',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
             const SizedBox(height: Spacing.xs),
-            if (_reviewing) ..._reviewChildren(context) else ..._inputChildren(context),
+            if (_reviewing)
+              ..._reviewChildren(context)
+            else
+              ..._inputChildren(context),
           ],
         ),
       ),
@@ -331,21 +358,26 @@ class _RecipeImportSheetState extends ConsumerState<RecipeImportSheet> {
       FilledButton.icon(
         key: const ValueKey('recipe-import-extract'),
         onPressed: _extracting ? null : _extract,
-        icon: _extracting
-            ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(
-                    strokeWidth: 2, color: Colors.white),
-              )
-            : const Icon(Icons.auto_awesome_rounded),
+        icon:
+            _extracting
+                ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+                : const Icon(Icons.auto_awesome_rounded),
         label: Text(_extracting ? 'Analysiere Rezept …' : 'Entwurf erstellen'),
       ),
       if (_error != null) ...[
         const SizedBox(height: Spacing.sm),
-        Text(_error!,
-            key: const ValueKey('recipe-import-error'),
-            style: theme.textTheme.bodySmall?.copyWith(color: AppColors.error)),
+        Text(
+          _error!,
+          key: const ValueKey('recipe-import-error'),
+          style: theme.textTheme.bodySmall?.copyWith(color: AppColors.error),
+        ),
       ],
       const SizedBox(height: Spacing.xs),
       TextButton(
@@ -361,15 +393,19 @@ class _RecipeImportSheetState extends ConsumerState<RecipeImportSheet> {
     return [
       Row(
         children: [
-          Icon(Icons.auto_awesome_rounded,
-              size: 14, color: AppColors.secondaryAccent),
+          Icon(
+            Icons.auto_awesome_rounded,
+            size: 14,
+            color: AppColors.secondaryAccent,
+          ),
           const SizedBox(width: 6),
           Expanded(
             child: Text(
               'KI-ENTWURF – BITTE PRÜFEN',
               key: const ValueKey('recipe-import-draft-label'),
-              style: theme.textTheme.labelMedium
-                  ?.copyWith(color: AppColors.secondaryAccent),
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: AppColors.secondaryAccent,
+              ),
             ),
           ),
         ],
@@ -400,16 +436,18 @@ class _RecipeImportSheetState extends ConsumerState<RecipeImportSheet> {
           labelText: 'Portionen',
           helperText: 'Wie viele Portionen ergibt dieses Rezept?',
           hintText: 'Nicht im Text – bitte eintragen',
-          errorText: _showMissing &&
-                  (int.tryParse(_servings.text.trim()) ?? 0) <= 0
-              ? 'Fehlt'
-              : null,
+          errorText:
+              _showMissing && (int.tryParse(_servings.text.trim()) ?? 0) <= 0
+                  ? 'Fehlt'
+                  : null,
         ),
         onChanged: (_) => setState(() {}),
       ),
       const SizedBox(height: Spacing.md),
-      Text('Zutaten (für das komplette Rezept)',
-          style: theme.textTheme.titleSmall),
+      Text(
+        'Zutaten (für das komplette Rezept)',
+        style: theme.textTheme.titleSmall,
+      ),
       const SizedBox(height: Spacing.sm),
       for (var i = 0; i < _rows.length; i++) _ingredientRow(i),
       TextButton.icon(
@@ -419,8 +457,10 @@ class _RecipeImportSheetState extends ConsumerState<RecipeImportSheet> {
         label: const Text('Zutat hinzufügen'),
       ),
       const SizedBox(height: Spacing.md),
-      Text('Nährwerte pro Portion (optional)',
-          style: theme.textTheme.titleSmall),
+      Text(
+        'Nährwerte pro Portion (optional)',
+        style: theme.textTheme.titleSmall,
+      ),
       const SizedBox(height: Spacing.xs),
       Text(
         _draftHadNutrition
@@ -447,9 +487,11 @@ class _RecipeImportSheetState extends ConsumerState<RecipeImportSheet> {
       ),
       if (_error != null) ...[
         const SizedBox(height: Spacing.md),
-        Text(_error!,
-            key: const ValueKey('recipe-import-error'),
-            style: theme.textTheme.bodySmall?.copyWith(color: AppColors.error)),
+        Text(
+          _error!,
+          key: const ValueKey('recipe-import-error'),
+          style: theme.textTheme.bodySmall?.copyWith(color: AppColors.error),
+        ),
       ],
       const SizedBox(height: Spacing.lg),
       SizedBox(
@@ -457,12 +499,14 @@ class _RecipeImportSheetState extends ConsumerState<RecipeImportSheet> {
         child: FilledButton(
           key: const ValueKey('recipe-import-save'),
           onPressed: _saving ? null : _save,
-          child: _saving
-              ? const SizedBox(
-                  height: 18,
-                  width: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2))
-              : const Text('Rezept speichern'),
+          child:
+              _saving
+                  ? const SizedBox(
+                    height: 18,
+                    width: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                  : const Text('Rezept speichern'),
         ),
       ),
       Row(
@@ -470,9 +514,10 @@ class _RecipeImportSheetState extends ConsumerState<RecipeImportSheet> {
         children: [
           TextButton(
             key: const ValueKey('recipe-import-back'),
-            onPressed: _saving
-                ? null
-                : () => setState(() {
+            onPressed:
+                _saving
+                    ? null
+                    : () => setState(() {
                       _reviewing = false;
                       _error = null;
                     }),
@@ -498,8 +543,7 @@ class _RecipeImportSheetState extends ConsumerState<RecipeImportSheet> {
 
   Widget _ingredientRow(int index) {
     final row = _rows[index];
-    final missingQuantity =
-        (_parseNumber(row.quantity.text) ?? 0) <= 0;
+    final missingQuantity = (_parseNumber(row.quantity.text) ?? 0) <= 0;
     final missingUnit = row.unit.text.trim().isEmpty;
     final named = row.name.text.trim().isNotEmpty;
     return Padding(
@@ -520,8 +564,9 @@ class _RecipeImportSheetState extends ConsumerState<RecipeImportSheet> {
             flex: 2,
             child: TextField(
               controller: row.quantity,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
               decoration: InputDecoration(
                 labelText: 'Menge',
                 hintText: 'fehlt',
@@ -548,9 +593,10 @@ class _RecipeImportSheetState extends ConsumerState<RecipeImportSheet> {
           IconButton(
             tooltip: 'Zutat entfernen',
             icon: const Icon(Icons.close_rounded, size: 18),
-            onPressed: () => setState(() {
-              _removedRows.add(_rows.removeAt(index));
-            }),
+            onPressed:
+                () => setState(() {
+                  _removedRows.add(_rows.removeAt(index));
+                }),
           ),
         ],
       ),

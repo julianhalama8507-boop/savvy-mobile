@@ -37,7 +37,11 @@ void main() {
       ],
       catalog: [
         testStarter(key: 'omnivor', name: 'Hähnchen-Reis-Pfanne'),
-        testStarter(key: 'veggie', name: 'Gemüse-Curry', dietaryTag: 'vegetarian'),
+        testStarter(
+          key: 'veggie',
+          name: 'Gemüse-Curry',
+          dietaryTag: 'vegetarian',
+        ),
         testStarter(key: 'vegan1', name: 'Linsen-Dal', dietaryTag: 'vegan'),
       ],
     );
@@ -58,7 +62,9 @@ void main() {
 
   Future<void> search(WidgetTester tester, String query) async {
     await tester.enterText(
-        find.byKey(const ValueKey('recipes-search-field')), query);
+      find.byKey(const ValueKey('recipes-search-field')),
+      query,
+    );
     await tester.pumpAndSettle();
   }
 
@@ -99,8 +105,9 @@ void main() {
       expect(cardTitle('Protein-Pancakes'), findsNothing);
     });
 
-    testWidgets('an ingredient shared by several recipes finds all of them',
-        (tester) async {
+    testWidgets('an ingredient shared by several recipes finds all of them', (
+      tester,
+    ) async {
       await pumpScreen(tester);
 
       await search(tester, 'skyr');
@@ -117,9 +124,14 @@ void main() {
 
       await search(tester, 'schokolade');
 
-      expect(find.byKey(const ValueKey('recipes-search-empty')), findsOneWidget);
-      expect(find.text('Keines deiner Rezepte passt zu „schokolade“.'),
-          findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('recipes-search-empty')),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Keines deiner Rezepte passt zu „schokolade“.'),
+        findsOneWidget,
+      );
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(cardTitle('Protein-Pancakes'), findsNothing);
       // The way out is right there.
@@ -139,8 +151,9 @@ void main() {
       expect(cardTitle('Protein-Pancakes'), findsOneWidget);
     });
 
-    testWidgets('the clear (x) button in the field resets the query',
-        (tester) async {
+    testWidgets('the clear (x) button in the field resets the query', (
+      tester,
+    ) async {
       await pumpScreen(tester);
       await search(tester, 'skyr');
 
@@ -150,8 +163,9 @@ void main() {
       expect(find.text('MEINE REZEPTE · 3'), findsOneWidget);
     });
 
-    testWidgets('searching never touches the catalog or persists anything',
-        (tester) async {
+    testWidgets('searching never touches the catalog or persists anything', (
+      tester,
+    ) async {
       await pumpScreen(tester);
 
       await search(tester, 'skyr');
@@ -176,8 +190,7 @@ void main() {
       expect(repo.importedKeys, isEmpty);
     });
 
-    testWidgets('the dietary filter still narrows the catalog',
-        (tester) async {
+    testWidgets('the dietary filter still narrows the catalog', (tester) async {
       await pumpScreen(tester);
       await tester.tap(find.byKey(const ValueKey('recipes-open-catalog')));
       await tester.pumpAndSettle();
@@ -191,8 +204,9 @@ void main() {
       expect(find.text('Gemüse-Curry'), findsNothing);
     });
 
-    testWidgets('"Übernehmen" imports exactly that entry into Meine Rezepte',
-        (tester) async {
+    testWidgets('"Übernehmen" imports exactly that entry into Meine Rezepte', (
+      tester,
+    ) async {
       await pumpScreen(tester);
       await tester.tap(find.byKey(const ValueKey('recipes-open-catalog')));
       await tester.pumpAndSettle();

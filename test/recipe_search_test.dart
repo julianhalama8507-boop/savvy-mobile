@@ -8,7 +8,11 @@ void main() {
   final pancakes = testRecipe(
     id: 'r1',
     name: 'Protein-Pancakes',
-    ingredients: const [('Skyr', 200, 'g'), ('Eier', 2, 'Stk'), ('Banane', 1, 'Stk')],
+    ingredients: const [
+      ('Skyr', 200, 'g'),
+      ('Eier', 2, 'Stk'),
+      ('Banane', 1, 'Stk'),
+    ],
   );
   final linsen = testRecipe(
     id: 'r2',

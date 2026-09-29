@@ -322,6 +322,100 @@
       }
     },
     {
+      "id": "transcribe_audio",
+      "source_file": "lib/features/voice/data/transcription_repository.dart",
+      "source_method": "transcribe",
+      "method": "POST",
+      "path": "/ai/{workspace_id}/transcribe",
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "_request_note": "multipart/form-data (a single 'file' field carrying an audio/wav recording) — outside this checker's application/json-only request-body validation; see check_contract.py's request-body section, which no-ops when no application/json content is documented.",
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": false,
+        "required": {
+          "transcript": {
+            "type": "string",
+            "nullable": false
+          },
+          "status": {
+            "type": "string",
+            "nullable": false
+          },
+          "provider": {
+            "type": "string",
+            "nullable": false
+          },
+          "degraded": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "request_id": {
+            "type": "string",
+            "nullable": false
+          }
+        }
+      }
+    },
+    {
+      "id": "recipe_draft_extract",
+      "source_file": "lib/features/recipes/data/recipes_repository.dart",
+      "source_method": "extractRecipeDraft",
+      "method": "POST",
+      "path": "/ai/{workspace_id}/recipe-draft/extract",
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "text": {
+            "type": "string",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": false,
+        "required": {
+          "status": {
+            "type": "string",
+            "nullable": false
+          },
+          "provider": {
+            "type": "string",
+            "nullable": false
+          },
+          "degraded": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "request_id": {
+            "type": "string",
+            "nullable": false
+          }
+        },
+        "item_required": {
+          "path": "ingredients[]",
+          "fields": {
+            "display_name": {
+              "type": "string",
+              "nullable": false
+            }
+          }
+        }
+      }
+    },
+    {
       "id": "receipt_draft_extract",
       "source_file": "lib/features/purchases/data/purchases_repository.dart",
       "source_method": "extractReceiptDraft",

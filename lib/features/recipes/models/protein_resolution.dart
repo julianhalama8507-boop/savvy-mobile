@@ -92,19 +92,19 @@ ProteinResolution resolveProteinGap({
   if (remainingProteinG <= 0) return const ProteinResolution();
 
   bool dietAllows(String? tag) => switch (dietary) {
-        DietaryPreference.vegan => tag == 'vegan',
-        DietaryPreference.vegetarian => tag == 'vegetarian' || tag == 'vegan',
-        _ => true,
-      };
+    DietaryPreference.vegan => tag == 'vegan',
+    DietaryPreference.vegetarian => tag == 'vegetarian' || tag == 'vegan',
+    _ => true,
+  };
 
   bool suitable(ProteinCandidate c) =>
       c.proteinG >= remainingProteinG * kProteinGapMinCoverage &&
       c.proteinG <= remainingProteinG * kProteinGapMaxOvershoot;
 
   int compare(ProteinCandidate a, ProteinCandidate b) {
-    final byDistance = (a.proteinG - remainingProteinG)
-        .abs()
-        .compareTo((b.proteinG - remainingProteinG).abs());
+    final byDistance = (a.proteinG - remainingProteinG).abs().compareTo(
+      (b.proteinG - remainingProteinG).abs(),
+    );
     if (byDistance != 0) return byDistance;
     if (remainingKcal != null) {
       final aMiss = a.kcal <= remainingKcal ? 0 : 1;
@@ -146,16 +146,18 @@ ProteinResolution resolveProteinGap({
     final ratio = item.plannedKcal / recipe.defaultKcal!;
     final servings = ratio.round();
     if (servings < 1 || (ratio - servings).abs() > 0.05) continue;
-    plannedCandidates.add(ProteinCandidate(
-      source: ProteinCandidateSource.plannedToday,
-      id: item.id,
-      name: recipe.name,
-      proteinG: recipe.defaultProteinG! * servings,
-      kcal: recipe.defaultKcal! * servings,
-      recipe: recipe,
-      planned: item,
-      servings: servings,
-    ));
+    plannedCandidates.add(
+      ProteinCandidate(
+        source: ProteinCandidateSource.plannedToday,
+        id: item.id,
+        name: recipe.name,
+        proteinG: recipe.defaultProteinG! * servings,
+        kcal: recipe.defaultKcal! * servings,
+        recipe: recipe,
+        planned: item,
+        servings: servings,
+      ),
+    );
   }
 
   final starterCandidates = <ProteinCandidate>[
@@ -172,7 +174,11 @@ ProteinResolution resolveProteinGap({
   ];
 
   final ordered = <ProteinCandidate>[
-    for (final source in [plannedCandidates, savedCandidates, starterCandidates])
+    for (final source in [
+      plannedCandidates,
+      savedCandidates,
+      starterCandidates,
+    ])
       ...(source.where(suitable).toList()..sort(compare)),
   ];
   if (ordered.isEmpty) return const ProteinResolution();

@@ -28,38 +28,48 @@ class _TodayRepo implements TodayRepository {
     String workspaceId, {
     Set<TodayContext> context = const {},
     bool busy = false,
-  }) async =>
-      TodayResponse.fromJson({
-        'workspace_id': workspaceId,
-        'date': '2026-09-29',
-        'day_state': 'AFTERNOON',
-        'recommendation': {'plan_id': null, 'slot': null, 'recipe': null, 'reason': null},
-        'next_best_action': null,
-        'tiles': <dynamic>[],
-        'macros': {
-          'total': 1200.0,
-          'goal': 2400,
-          'remaining': 1200.0,
-          'pct': 50.0,
-          'over': false,
-          'carbs': 100.0,
-          'protein': 60.0,
-          'fat': 40.0,
-          'carbs_goal': 250,
-          'protein_goal': 140,
-          'fat_goal': 70,
-        },
-        'plan': plan,
-      });
+  }) async => TodayResponse.fromJson({
+    'workspace_id': workspaceId,
+    'date': '2026-09-29',
+    'day_state': 'AFTERNOON',
+    'recommendation': {
+      'plan_id': null,
+      'slot': null,
+      'recipe': null,
+      'reason': null,
+    },
+    'next_best_action': null,
+    'tiles': <dynamic>[],
+    'macros': {
+      'total': 1200.0,
+      'goal': 2400,
+      'remaining': 1200.0,
+      'pct': 50.0,
+      'over': false,
+      'carbs': 100.0,
+      'protein': 60.0,
+      'fat': 40.0,
+      'carbs_goal': 250,
+      'protein_goal': 140,
+      'fat_goal': 70,
+    },
+    'plan': plan,
+  });
 
   @override
-  Future<TodayActionEventResult> recordShown(String workspaceId, NextBestAction action,
-          {required String idempotencyKey}) async =>
+  Future<TodayActionEventResult> recordShown(
+    String workspaceId,
+    NextBestAction action, {
+    required String idempotencyKey,
+  }) async =>
       const TodayActionEventResult(id: 1, eventType: 'shown', exposureId: 'x');
 
   @override
   Future<TodayActionAcceptResult> accept(
-      String workspaceId, String exposureId, NextBestAction action) async {
+    String workspaceId,
+    String exposureId,
+    NextBestAction action,
+  ) async {
     acceptCount++;
     return const TodayActionAcceptResult(accepted: true, completed: false);
   }
@@ -68,39 +78,46 @@ class _TodayRepo implements TodayRepository {
   Future<MagicTapResult> markMealDone(String workspaceId, String planId) =>
       throw UnimplementedError();
   @override
-  Future<TodayActionEventResult> replaced(String workspaceId, String exposureId) =>
-      throw UnimplementedError();
+  Future<TodayActionEventResult> replaced(
+    String workspaceId,
+    String exposureId,
+  ) => throw UnimplementedError();
   @override
   Future<TodayActionEventResult> dismiss(
-          String workspaceId, String exposureId, DismissReason reason) =>
-      throw UnimplementedError();
+    String workspaceId,
+    String exposureId,
+    DismissReason reason,
+  ) => throw UnimplementedError();
   @override
   Future<TodayActionEventResult> snooze(
-          String workspaceId, String exposureId, SnoozeWindow window) =>
-      throw UnimplementedError();
+    String workspaceId,
+    String exposureId,
+    SnoozeWindow window,
+  ) => throw UnimplementedError();
   @override
-  Future<TodayActionEventResult> sendFeedback(String workspaceId, String exposureId,
-          {required bool positive}) =>
-      throw UnimplementedError();
+  Future<TodayActionEventResult> sendFeedback(
+    String workspaceId,
+    String exposureId, {
+    required bool positive,
+  }) => throw UnimplementedError();
 }
 
 NextBestAction _gap({
   double? remainingProteinG = 58,
   List<String> contextEffects = const [],
   NextBestActionType type = NextBestActionType.nutritionGap,
-}) =>
-    NextBestAction(
-      type: type,
-      title: '58 g Protein offen',
-      reason: 'Dein heutiges Proteinziel ist noch deutlich offen.',
-      reasonFacts: NextBestActionReasonFacts(remainingProteinG: remainingProteinG),
-      action: const NextBestActionActionPayload(
-        destination: NextBestActionDestination.nutrition,
-        itemIds: [],
-      ),
-      recommendationFingerprint: 'fp-gap',
-      contextEffects: contextEffects,
-    );
+}) => NextBestAction(
+  type: type,
+  title: '58 g Protein offen',
+  reason: 'Dein heutiges Proteinziel ist noch deutlich offen.',
+  reasonFacts: NextBestActionReasonFacts(remainingProteinG: remainingProteinG),
+  action: const NextBestActionActionPayload(
+    destination: NextBestActionDestination.nutrition,
+    itemIds: [],
+  ),
+  recommendationFingerprint: 'fp-gap',
+  contextEffects: contextEffects,
+);
 
 void main() {
   late _TodayRepo today;
@@ -112,23 +129,28 @@ void main() {
     recipes = FakeRecipesRepository(
       recipes: [
         testRecipe(
-            id: 's-fit',
-            name: 'Skyr-Bowl',
-            ingredients: const [('Skyr', 300, 'g')],
-            kcal: 380,
-            protein: 55),
+          id: 's-fit',
+          name: 'Skyr-Bowl',
+          ingredients: const [('Skyr', 300, 'g')],
+          kcal: 380,
+          protein: 55,
+        ),
       ],
-      catalog: [testStarter(key: 'huhn', name: 'Hähnchen-Reis-Pfanne', protein: 42)],
+      catalog: [
+        testStarter(key: 'huhn', name: 'Hähnchen-Reis-Pfanne', protein: 42),
+      ],
     );
   });
 
   Future<void> pumpCard(WidgetTester tester, NextBestAction action) async {
-    container = ProviderContainer(overrides: [
-      todayRepositoryProvider.overrideWithValue(today),
-      recipesRepositoryProvider.overrideWithValue(recipes),
-      activeWorkspaceIdProvider.overrideWithValue('ws-gap'),
-      profileControllerProvider.overrideWith(_NoDietProfile.new),
-    ]);
+    container = ProviderContainer(
+      overrides: [
+        todayRepositoryProvider.overrideWithValue(today),
+        recipesRepositoryProvider.overrideWithValue(recipes),
+        activeWorkspaceIdProvider.overrideWithValue('ws-gap'),
+        profileControllerProvider.overrideWith(_NoDietProfile.new),
+      ],
+    );
     addTearDown(container.dispose);
     // Load Today (and keep it alive) so the card can read the canonical
     // macros/plan.
@@ -181,7 +203,9 @@ void main() {
           reason: 'Läuft morgen ab.',
           reasonFacts: NextBestActionReasonFacts(count: 1),
           action: NextBestActionActionPayload(
-              destination: NextBestActionDestination.kitchen, itemIds: [1]),
+            destination: NextBestActionDestination.kitchen,
+            itemIds: [1],
+          ),
           recommendationFingerprint: 'fp-expiry',
         ),
       );
@@ -192,8 +216,7 @@ void main() {
 
   group('routing', () {
     testWidgets('tapping the CTA records "accepted" and opens Recipes in '
-        'protein mode with the backend\'s remaining protein',
-        (tester) async {
+        'protein mode with the backend\'s remaining protein', (tester) async {
       await pumpCard(tester, _gap(remainingProteinG: 58.4));
 
       await tester.tap(find.text('Passendes Meal finden'));
@@ -217,8 +240,9 @@ void main() {
       expect(byKey('protein-gap-panel'), findsOneWidget);
     });
 
-    testWidgets('opening the resolution imports and plans nothing',
-        (tester) async {
+    testWidgets('opening the resolution imports and plans nothing', (
+      tester,
+    ) async {
       await pumpCard(tester, _gap());
 
       await tester.tap(find.text('Passendes Meal finden'));
@@ -238,9 +262,12 @@ void main() {
 
       // 55 g is the closest real snapshot to the 58 g gap.
       expect(
-          find.descendant(
-              of: byKey('protein-gap-best'), matching: find.text('Skyr-Bowl')),
-          findsOneWidget);
+        find.descendant(
+          of: byKey('protein-gap-best'),
+          matching: find.text('Skyr-Bowl'),
+        ),
+        findsOneWidget,
+      );
     });
   });
 
@@ -264,12 +291,24 @@ void main() {
       await tester.pumpAndSettle();
 
       final best = byKey('protein-gap-best');
-      expect(find.descendant(of: best, matching: find.text('Heute schon eingeplant')),
-          findsOneWidget);
-      expect(find.descendant(of: best, matching: find.text('Zu Heute')),
-          findsOneWidget);
-      expect(find.descendant(of: best, matching: find.text('Für Mahlzeit einplanen')),
-          findsNothing);
+      expect(
+        find.descendant(
+          of: best,
+          matching: find.text('Heute schon eingeplant'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: best, matching: find.text('Zu Heute')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: best,
+          matching: find.text('Für Mahlzeit einplanen'),
+        ),
+        findsNothing,
+      );
     });
   });
 
@@ -296,8 +335,9 @@ void main() {
       expect(byKey('protein-gap-best'), findsNothing);
     });
 
-    testWidgets('with no context active, the concrete meal IS offered',
-        (tester) async {
+    testWidgets('with no context active, the concrete meal IS offered', (
+      tester,
+    ) async {
       await pumpCard(tester, _gap());
 
       await tester.tap(find.text('Passendes Meal finden'));
@@ -312,9 +352,9 @@ void main() {
 class _NoDietProfile extends ProfileController {
   @override
   Future<ProfileState> build() async => const ProfileState(
-        user: AuthUser(id: 1, email: 't@example.com', displayName: 'T'),
-        bodyProfile: null,
-        dietaryProfile: null,
-        nutritionBaseline: null,
-      );
+    user: AuthUser(id: 1, email: 't@example.com', displayName: 'T'),
+    bodyProfile: null,
+    dietaryProfile: null,
+    nutritionBaseline: null,
+  );
 }

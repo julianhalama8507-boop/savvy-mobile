@@ -9,7 +9,8 @@ import 'package:savvy/features/profile/state/profile_controller.dart';
 import 'package:savvy/features/recipes/data/recipes_repository.dart';
 import 'package:savvy/features/recipes/models/protein_resolution.dart';
 import 'package:savvy/features/recipes/recipes_screen.dart';
-import 'package:savvy/features/today/models/today_models.dart' show MealPlanItem;
+import 'package:savvy/features/today/models/today_models.dart'
+    show MealPlanItem;
 
 import 'support/fake_recipes.dart';
 
@@ -25,13 +26,14 @@ class _FakeProfileController extends ProfileController {
     return ProfileState(
       user: const AuthUser(id: 1, email: 't@example.com', displayName: 'T'),
       bodyProfile: null,
-      dietaryProfile: preference == null
-          ? null
-          : DietaryProfile(
-              dietaryPreference: preference,
-              restrictions: const [],
-              updatedAt: '2026-09-29T00:00:00Z',
-            ),
+      dietaryProfile:
+          preference == null
+              ? null
+              : DietaryProfile(
+                dietaryPreference: preference,
+                restrictions: const [],
+                updatedAt: '2026-09-29T00:00:00Z',
+              ),
       nutritionBaseline: null,
     );
   }
@@ -46,29 +48,33 @@ void main() {
   // Saved: a great fit (34 g), a partial fit (22 g), a recipe whose
   // nutrition is unknown, and one far too small to matter (4 g).
   List<dynamic> savedFixture() => [
-        testRecipe(
-            id: 's-fit',
-            name: 'Skyr-Bowl',
-            ingredients: const [('Skyr', 300, 'g')],
-            kcal: 380,
-            protein: 34),
-        testRecipe(
-            id: 's-part',
-            name: 'Omelett',
-            ingredients: const [('Eier', 3, 'Stk')],
-            kcal: 300,
-            protein: 22),
-        testRecipe(
-            id: 's-unknown',
-            name: 'Aaa-Geheimrezept',
-            ingredients: const [('Mehl', 100, 'g')]),
-        testRecipe(
-            id: 's-tiny',
-            name: 'Salat',
-            ingredients: const [('Salat', 100, 'g')],
-            kcal: 60,
-            protein: 4),
-      ];
+    testRecipe(
+      id: 's-fit',
+      name: 'Skyr-Bowl',
+      ingredients: const [('Skyr', 300, 'g')],
+      kcal: 380,
+      protein: 34,
+    ),
+    testRecipe(
+      id: 's-part',
+      name: 'Omelett',
+      ingredients: const [('Eier', 3, 'Stk')],
+      kcal: 300,
+      protein: 22,
+    ),
+    testRecipe(
+      id: 's-unknown',
+      name: 'Aaa-Geheimrezept',
+      ingredients: const [('Mehl', 100, 'g')],
+    ),
+    testRecipe(
+      id: 's-tiny',
+      name: 'Salat',
+      ingredients: const [('Salat', 100, 'g')],
+      kcal: 60,
+      protein: 4,
+    ),
+  ];
 
   Future<void> pumpGap(
     WidgetTester tester, {
@@ -79,38 +85,47 @@ void main() {
     DietaryPreference? preference,
     bool profileFails = false,
   }) async {
-    container = ProviderContainer(overrides: [
-      recipesRepositoryProvider.overrideWithValue(repo),
-      activeWorkspaceIdProvider.overrideWithValue('ws-recipes-test'),
-      profileControllerProvider.overrideWith(
-          () => _FakeProfileController(preference: preference, fail: profileFails)),
-    ]);
+    container = ProviderContainer(
+      overrides: [
+        recipesRepositoryProvider.overrideWithValue(repo),
+        activeWorkspaceIdProvider.overrideWithValue('ws-recipes-test'),
+        profileControllerProvider.overrideWith(
+          () => _FakeProfileController(
+            preference: preference,
+            fail: profileFails,
+          ),
+        ),
+      ],
+    );
     addTearDown(container.dispose);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
         child: MaterialApp(
           home: Builder(
-            builder: (context) => Scaffold(
-              body: Center(
-                child: ElevatedButton(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute<void>(
-                      builder: (_) => RecipesScreen(
-                        proteinGap: ProteinGapContext(
-                          remainingProteinG: gap,
-                          remainingKcal: remainingKcal,
-                          plannedToday: plannedToday,
-                          cookingBlocked: cookingBlocked,
-                        ),
-                      ),
+            builder:
+                (context) => Scaffold(
+                  body: Center(
+                    child: ElevatedButton(
+                      onPressed:
+                          () => Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder:
+                                  (_) => RecipesScreen(
+                                    proteinGap: ProteinGapContext(
+                                      remainingProteinG: gap,
+                                      remainingKcal: remainingKcal,
+                                      plannedToday: plannedToday,
+                                      cookingBlocked: cookingBlocked,
+                                    ),
+                                  ),
+                            ),
+                          ),
+                      child: const Text('open'),
                     ),
                   ),
-                  child: const Text('open'),
                 ),
-              ),
-            ),
           ),
         ),
       ),
@@ -123,17 +138,21 @@ void main() {
 
   setUp(() {
     repo = FakeRecipesRepository(
-      recipes: [
-        for (final r in savedFixture()) r as dynamic,
-      ].cast(),
+      recipes: [for (final r in savedFixture()) r as dynamic].cast(),
       catalog: [
-        testStarter(key: 'huhn', name: 'Hähnchen-Reis-Pfanne', protein: 42, kcal: 520),
         testStarter(
-            key: 'tofu',
-            name: 'Tofu-Curry',
-            dietaryTag: 'vegan',
-            protein: 30,
-            kcal: 430),
+          key: 'huhn',
+          name: 'Hähnchen-Reis-Pfanne',
+          protein: 42,
+          kcal: 520,
+        ),
+        testStarter(
+          key: 'tofu',
+          name: 'Tofu-Curry',
+          dietaryTag: 'vegan',
+          protein: 30,
+          kcal: 430,
+        ),
       ],
     );
   });
@@ -152,11 +171,15 @@ void main() {
       final best = byKey('protein-gap-best');
       expect(best, findsOneWidget);
       // 34 g is closest to 36 g among saved recipes.
-      expect(find.descendant(of: best, matching: find.text('Skyr-Bowl')),
-          findsOneWidget);
+      expect(
+        find.descendant(of: best, matching: find.text('Skyr-Bowl')),
+        findsOneWidget,
+      );
       expect(find.text('BESTE PASSUNG'), findsOneWidget);
-      expect(find.textContaining('34 g Protein · 380 kcal · pro Portion'),
-          findsOneWidget);
+      expect(
+        find.textContaining('34 g Protein · 380 kcal · pro Portion'),
+        findsOneWidget,
+      );
       expect(find.text('Aus deinen Rezepten'), findsWidgets);
       expect(find.text('ALTERNATIVEN'), findsOneWidget);
       expect(byKey('protein-gap-alt-saved-s-part'), findsOneWidget);
@@ -167,10 +190,12 @@ void main() {
       await pumpGap(tester);
 
       expect(
-          find.descendant(
-              of: byKey('protein-gap-panel'),
-              matching: find.text('Aaa-Geheimrezept')),
-          findsNothing);
+        find.descendant(
+          of: byKey('protein-gap-panel'),
+          matching: find.text('Aaa-Geheimrezept'),
+        ),
+        findsNothing,
+      );
       // ...but it is still in "Meine Rezepte" (scroll down to it).
       await tester.dragUntilVisible(
         find.text('Aaa-Geheimrezept'),
@@ -180,86 +205,115 @@ void main() {
       expect(find.text('Aaa-Geheimrezept'), findsOneWidget);
     });
 
-    testWidgets('a recipe that would barely help is not offered either',
-        (tester) async {
+    testWidgets('a recipe that would barely help is not offered either', (
+      tester,
+    ) async {
       await pumpGap(tester);
 
       expect(
-          find.descendant(
-              of: byKey('protein-gap-panel'), matching: find.text('Salat')),
-          findsNothing);
+        find.descendant(
+          of: byKey('protein-gap-panel'),
+          matching: find.text('Salat'),
+        ),
+        findsNothing,
+      );
     });
 
     testWidgets('the best saved recipe is preferred even when a starter '
         'entry is a closer numeric fit', (tester) async {
       repo.catalog.add(
-          testStarter(key: 'exact', name: 'Exakt-36', protein: 36, kcal: 400));
+        testStarter(key: 'exact', name: 'Exakt-36', protein: 36, kcal: 400),
+      );
       await pumpGap(tester); // gap 36; starter is exactly 36
 
       expect(
-          find.descendant(
-              of: byKey('protein-gap-best'), matching: find.text('Skyr-Bowl')),
-          findsOneWidget);
-    });
-  });
-
-  group('actions stay explicit — nothing is imported or planned for the user',
-      () {
-    testWidgets('showing the panel imports and plans nothing', (tester) async {
-      await pumpGap(tester);
-
-      expect(repo.importedKeys, isEmpty);
-      expect(repo.plannedMeals, isEmpty);
-      expect(repo.createCalls, isEmpty);
-    });
-
-    testWidgets('a saved best recipe: "Für Mahlzeit einplanen" opens the '
-        'plan sheet but plans nothing until "Einplanen"', (tester) async {
-      await pumpGap(tester);
-
-      await tester.tap(find.descendant(
+        find.descendant(
           of: byKey('protein-gap-best'),
-          matching: find.text('Für Mahlzeit einplanen')));
-      await tester.pumpAndSettle();
-
-      expect(find.text('"Skyr-Bowl" einplanen'), findsOneWidget);
-      expect(repo.plannedMeals, isEmpty);
-    });
-
-    testWidgets('no suitable saved recipe → the strongest starter entry, '
-        'offered as "Übernehmen & einplanen"', (tester) async {
-      repo.recipes
-        ..clear()
-        ..add(testRecipe(
-            id: 's-tiny', name: 'Salat', kcal: 60, protein: 4));
-      await pumpGap(tester, gap: 40);
-
-      final best = byKey('protein-gap-best');
-      expect(find.descendant(of: best, matching: find.text('Hähnchen-Reis-Pfanne')),
-          findsOneWidget);
-      expect(find.text('Aus dem Rezept-Katalog'), findsWidgets);
-      expect(find.descendant(of: best, matching: find.text('Übernehmen & einplanen')),
-          findsOneWidget);
-      expect(repo.importedKeys, isEmpty, reason: 'no auto-import');
-    });
-
-    testWidgets('"Übernehmen & einplanen" imports exactly that entry and '
-        'then opens the plan sheet — still no auto-plan', (tester) async {
-      repo.recipes.clear();
-      await pumpGap(tester, gap: 40);
-
-      await tester.tap(find.text('Übernehmen & einplanen').first);
-      await tester.pumpAndSettle();
-
-      expect(repo.importedKeys, ['huhn']);
-      expect(find.text('"Hähnchen-Reis-Pfanne" einplanen'), findsOneWidget);
-      expect(repo.plannedMeals, isEmpty, reason: 'planning needs its own tap');
+          matching: find.text('Skyr-Bowl'),
+        ),
+        findsOneWidget,
+      );
     });
   });
+
+  group(
+    'actions stay explicit — nothing is imported or planned for the user',
+    () {
+      testWidgets('showing the panel imports and plans nothing', (
+        tester,
+      ) async {
+        await pumpGap(tester);
+
+        expect(repo.importedKeys, isEmpty);
+        expect(repo.plannedMeals, isEmpty);
+        expect(repo.createCalls, isEmpty);
+      });
+
+      testWidgets('a saved best recipe: "Für Mahlzeit einplanen" opens the '
+          'plan sheet but plans nothing until "Einplanen"', (tester) async {
+        await pumpGap(tester);
+
+        await tester.tap(
+          find.descendant(
+            of: byKey('protein-gap-best'),
+            matching: find.text('Für Mahlzeit einplanen'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('"Skyr-Bowl" einplanen'), findsOneWidget);
+        expect(repo.plannedMeals, isEmpty);
+      });
+
+      testWidgets('no suitable saved recipe → the strongest starter entry, '
+          'offered as "Übernehmen & einplanen"', (tester) async {
+        repo.recipes
+          ..clear()
+          ..add(testRecipe(id: 's-tiny', name: 'Salat', kcal: 60, protein: 4));
+        await pumpGap(tester, gap: 40);
+
+        final best = byKey('protein-gap-best');
+        expect(
+          find.descendant(
+            of: best,
+            matching: find.text('Hähnchen-Reis-Pfanne'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Aus dem Rezept-Katalog'), findsWidgets);
+        expect(
+          find.descendant(
+            of: best,
+            matching: find.text('Übernehmen & einplanen'),
+          ),
+          findsOneWidget,
+        );
+        expect(repo.importedKeys, isEmpty, reason: 'no auto-import');
+      });
+
+      testWidgets('"Übernehmen & einplanen" imports exactly that entry and '
+          'then opens the plan sheet — still no auto-plan', (tester) async {
+        repo.recipes.clear();
+        await pumpGap(tester, gap: 40);
+
+        await tester.tap(find.text('Übernehmen & einplanen').first);
+        await tester.pumpAndSettle();
+
+        expect(repo.importedKeys, ['huhn']);
+        expect(find.text('"Hähnchen-Reis-Pfanne" einplanen'), findsOneWidget);
+        expect(
+          repo.plannedMeals,
+          isEmpty,
+          reason: 'planning needs its own tap',
+        );
+      });
+    },
+  );
 
   group('no suitable meal', () {
-    testWidgets('says so honestly and still offers Woche planen + search',
-        (tester) async {
+    testWidgets('says so honestly and still offers Woche planen + search', (
+      tester,
+    ) async {
       repo
         ..recipes.clear()
         ..catalog.clear();
@@ -271,8 +325,9 @@ void main() {
       expect(byKey('recipes-search-field'), findsOneWidget);
     });
 
-    testWidgets('"Woche planen" opens the existing Weekly Planner',
-        (tester) async {
+    testWidgets('"Woche planen" opens the existing Weekly Planner', (
+      tester,
+    ) async {
       await pumpGap(tester);
 
       await tester.ensureVisible(byKey('protein-gap-plan-week'));
@@ -285,21 +340,33 @@ void main() {
   });
 
   group('diet is respected (no meat for a vegetarian)', () {
-    testWidgets('vegan preference: only vegan recipes are offered',
-        (tester) async {
+    testWidgets('vegan preference: only vegan recipes are offered', (
+      tester,
+    ) async {
       repo.recipes
         ..clear()
-        ..add(testRecipe(
-            id: 'meat', name: 'Steak', kcal: 500, protein: 40));
+        ..add(testRecipe(id: 'meat', name: 'Steak', kcal: 500, protein: 40));
       await pumpGap(tester, gap: 36, preference: DietaryPreference.vegan);
 
       final best = byKey('protein-gap-best');
-      expect(find.descendant(of: best, matching: find.text('Tofu-Curry')),
-          findsOneWidget);
-      expect(find.descendant(of: byKey('protein-gap-panel'), matching: find.text('Steak')),
-          findsNothing);
-      expect(find.descendant(of: byKey('protein-gap-panel'), matching: find.text('Hähnchen-Reis-Pfanne')),
-          findsNothing);
+      expect(
+        find.descendant(of: best, matching: find.text('Tofu-Curry')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: byKey('protein-gap-panel'),
+          matching: find.text('Steak'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: byKey('protein-gap-panel'),
+          matching: find.text('Hähnchen-Reis-Pfanne'),
+        ),
+        findsNothing,
+      );
     });
 
     testWidgets('profile could not be loaded → no concrete pick is made '
@@ -313,8 +380,9 @@ void main() {
   });
 
   group('Kein Kochen / Unterwegs stays truthful', () {
-    testWidgets('never proposes a dish to cook; offers logging + planning',
-        (tester) async {
+    testWidgets('never proposes a dish to cook; offers logging + planning', (
+      tester,
+    ) async {
       await pumpGap(tester, cookingBlocked: true);
 
       expect(byKey('protein-gap-no-cooking'), findsOneWidget);
@@ -323,19 +391,26 @@ void main() {
       // their own plan buttons.
       final panel = byKey('protein-gap-panel');
       expect(
-          find.descendant(
-              of: panel, matching: find.text('Für Mahlzeit einplanen')),
-          findsNothing);
+        find.descendant(
+          of: panel,
+          matching: find.text('Für Mahlzeit einplanen'),
+        ),
+        findsNothing,
+      );
       expect(
-          find.descendant(
-              of: panel, matching: find.text('Übernehmen & einplanen')),
-          findsNothing);
+        find.descendant(
+          of: panel,
+          matching: find.text('Übernehmen & einplanen'),
+        ),
+        findsNothing,
+      );
       expect(byKey('protein-gap-log-meal'), findsOneWidget);
       expect(byKey('protein-gap-plan-week'), findsOneWidget);
     });
 
-    testWidgets('"Mahlzeit loggen" returns to Today and opens Nutrition',
-        (tester) async {
+    testWidgets('"Mahlzeit loggen" returns to Today and opens Nutrition', (
+      tester,
+    ) async {
       await pumpGap(tester, cookingBlocked: true);
       expect(container.read(selectedTabProvider), SavvyTab.today);
 
@@ -347,17 +422,22 @@ void main() {
     });
   });
 
-  testWidgets('the ordinary Recipes screen has no protein panel',
-      (tester) async {
-    container = ProviderContainer(overrides: [
-      recipesRepositoryProvider.overrideWithValue(repo),
-      activeWorkspaceIdProvider.overrideWithValue('ws-recipes-test'),
-    ]);
+  testWidgets('the ordinary Recipes screen has no protein panel', (
+    tester,
+  ) async {
+    container = ProviderContainer(
+      overrides: [
+        recipesRepositoryProvider.overrideWithValue(repo),
+        activeWorkspaceIdProvider.overrideWithValue('ws-recipes-test'),
+      ],
+    );
     addTearDown(container.dispose);
-    await tester.pumpWidget(UncontrolledProviderScope(
-      container: container,
-      child: const MaterialApp(home: RecipesScreen()),
-    ));
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: RecipesScreen()),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(byKey('protein-gap-panel'), findsNothing);

@@ -16,31 +16,30 @@ Recipe testRecipe({
   double carbs = 40,
   double fat = 10,
   String? dietaryTag,
-}) =>
-    Recipe(
-      id: id,
-      workspaceId: 'ws-recipes-test',
-      name: name,
-      servings: servings,
-      defaultKcal: kcal,
-      defaultProteinG: kcal == null ? null : protein,
-      defaultCarbsG: kcal == null ? null : carbs,
-      defaultFatG: kcal == null ? null : fat,
-      dietaryTag: dietaryTag,
-      ownerId: 1,
-      ownerName: 'Test',
-      visibilityTag: 'household',
-      ingredients: [
-        for (var i = 0; i < ingredients.length; i++)
-          RecipeIngredient(
-            id: i + 1,
-            productKey: ingredients[i].$1.toLowerCase(),
-            displayName: ingredients[i].$1,
-            quantity: ingredients[i].$2,
-            unit: ingredients[i].$3,
-          ),
-      ],
-    );
+}) => Recipe(
+  id: id,
+  workspaceId: 'ws-recipes-test',
+  name: name,
+  servings: servings,
+  defaultKcal: kcal,
+  defaultProteinG: kcal == null ? null : protein,
+  defaultCarbsG: kcal == null ? null : carbs,
+  defaultFatG: kcal == null ? null : fat,
+  dietaryTag: dietaryTag,
+  ownerId: 1,
+  ownerName: 'Test',
+  visibilityTag: 'household',
+  ingredients: [
+    for (var i = 0; i < ingredients.length; i++)
+      RecipeIngredient(
+        id: i + 1,
+        productKey: ingredients[i].$1.toLowerCase(),
+        displayName: ingredients[i].$1,
+        quantity: ingredients[i].$2,
+        unit: ingredients[i].$3,
+      ),
+  ],
+);
 
 StarterRecipe testStarter({
   required String key,
@@ -49,29 +48,27 @@ StarterRecipe testStarter({
   double kcal = 400,
   double protein = 30,
   List<(String, double, String)> ingredients = const [('Skyr', 250, 'g')],
-}) =>
-    StarterRecipe(
-      key: key,
-      name: name,
-      servings: 2,
-      dietaryTag: dietaryTag,
-      defaultKcal: kcal,
-      defaultProteinG: protein,
-      defaultCarbsG: 40,
-      defaultFatG: 8,
-      ingredients: [
-        for (final i in ingredients)
-          StarterRecipeIngredient(
-              displayName: i.$1, quantity: i.$2, unit: i.$3),
-      ],
-    );
+}) => StarterRecipe(
+  key: key,
+  name: name,
+  servings: 2,
+  dietaryTag: dietaryTag,
+  defaultKcal: kcal,
+  defaultProteinG: protein,
+  defaultCarbsG: 40,
+  defaultFatG: 8,
+  ingredients: [
+    for (final i in ingredients)
+      StarterRecipeIngredient(displayName: i.$1, quantity: i.$2, unit: i.$3),
+  ],
+);
 
 /// In-memory [RecipesRepository]. Records every call so tests can prove
 /// what was (and was not) persisted.
 class FakeRecipesRepository implements RecipesRepository {
   FakeRecipesRepository({List<Recipe>? recipes, List<StarterRecipe>? catalog})
-      : recipes = [...?recipes],
-        catalog = [...?catalog];
+    : recipes = [...?recipes],
+      catalog = [...?catalog];
 
   final List<Recipe> recipes;
   final List<StarterRecipe> catalog;
@@ -117,7 +114,9 @@ class FakeRecipesRepository implements RecipesRepository {
       id: 'created-${createCalls.length}',
       name: name,
       servings: servings,
-      ingredients: [for (final i in ingredients) (i.displayName, i.quantity, i.unit)],
+      ingredients: [
+        for (final i in ingredients) (i.displayName, i.quantity, i.unit),
+      ],
       kcal: nutrition?.kcal,
       protein: nutrition?.proteinG,
       carbs: nutrition?.carbsG ?? 0,
@@ -158,7 +157,10 @@ class FakeRecipesRepository implements RecipesRepository {
   }
 
   @override
-  Future<Recipe> importStarterRecipe(String workspaceId, String catalogKey) async {
+  Future<Recipe> importStarterRecipe(
+    String workspaceId,
+    String catalogKey,
+  ) async {
     importedKeys.add(catalogKey);
     final entry = catalog.firstWhere((e) => e.key == catalogKey);
     final imported = testRecipe(
@@ -166,7 +168,7 @@ class FakeRecipesRepository implements RecipesRepository {
       name: entry.name,
       servings: entry.servings,
       ingredients: [
-        for (final i in entry.ingredients) (i.displayName, i.quantity, i.unit)
+        for (final i in entry.ingredients) (i.displayName, i.quantity, i.unit),
       ],
       kcal: entry.defaultKcal,
       protein: entry.defaultProteinG,
@@ -183,8 +185,7 @@ class FakeRecipesRepository implements RecipesRepository {
     int? servings,
     List<RecipeIngredientDraft>? ingredients,
     RecipeNutritionDraft? nutrition,
-  }) async =>
-      throw UnimplementedError();
+  }) async => throw UnimplementedError();
 
   @override
   Future<void> deleteRecipe(String workspaceId, String recipeId) async =>
@@ -203,6 +204,10 @@ class FakeRecipesRepository implements RecipesRepository {
     required double carbsG,
     required double fatG,
   }) async {
-    plannedMeals.add({'recipeId': recipeId, 'slot': slot, 'servings': servings});
+    plannedMeals.add({
+      'recipeId': recipeId,
+      'slot': slot,
+      'servings': servings,
+    });
   }
 }

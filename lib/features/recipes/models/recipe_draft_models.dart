@@ -26,7 +26,8 @@ class RecipeDraftIngredient {
     final name = json['display_name'];
     if (name is! String) {
       throw const FormatException(
-          'RecipeDraftIngredient: display_name was missing or not a string.');
+        'RecipeDraftIngredient: display_name was missing or not a string.',
+      );
     }
     return RecipeDraftIngredient(
       displayName: name,
@@ -98,8 +99,9 @@ class RecipeDraftResult {
         degraded is! bool ||
         requestId is! String) {
       throw const FormatException(
-          'RecipeDraftResult: malformed extraction response — a required '
-          'field was missing or had the wrong type.');
+        'RecipeDraftResult: malformed extraction response — a required '
+        'field was missing or had the wrong type.',
+      );
     }
     return RecipeDraftResult(
       name: json['name'] as String?,

@@ -20,20 +20,20 @@ void main() {
   late List<String> transcripts;
 
   Widget app({bool enabled = true}) => ProviderScope(
-        overrides: [
-          audioRecorderBackendProvider.overrideWithValue(backend),
-          transcriptionRepositoryProvider.overrideWithValue(transcription),
-          activeWorkspaceIdProvider.overrideWithValue('ws-voice-test'),
-        ],
-        child: MaterialApp(
-          home: Scaffold(
-            body: VoiceCapturePanel(
-              enabled: enabled,
-              onTranscript: transcripts.add,
-            ),
-          ),
+    overrides: [
+      audioRecorderBackendProvider.overrideWithValue(backend),
+      transcriptionRepositoryProvider.overrideWithValue(transcription),
+      activeWorkspaceIdProvider.overrideWithValue('ws-voice-test'),
+    ],
+    child: MaterialApp(
+      home: Scaffold(
+        body: VoiceCapturePanel(
+          enabled: enabled,
+          onTranscript: transcripts.add,
         ),
-      );
+      ),
+    ),
+  );
 
   Future<void> tapMic(WidgetTester tester) async {
     await tester.tap(find.byKey(const ValueKey('voice-mic-button')));
@@ -70,8 +70,9 @@ void main() {
       expect(backend.startCount, 0);
     });
 
-    testWidgets('web / unsupported → honest message instead of a dead mic',
-        (tester) async {
+    testWidgets('web / unsupported → honest message instead of a dead mic', (
+      tester,
+    ) async {
       backend.supported = false;
       await tester.pumpWidget(app());
 
@@ -93,8 +94,9 @@ void main() {
   });
 
   group('permission', () {
-    testWidgets('denied → clear guidance, no recording, no upload',
-        (tester) async {
+    testWidgets('denied → clear guidance, no recording, no upload', (
+      tester,
+    ) async {
       backend.permissionGranted = false;
       await tester.pumpWidget(app());
 
@@ -143,8 +145,9 @@ void main() {
       expect(find.byKey(const ValueKey('voice-stop-button')), findsNothing);
     });
 
-    testWidgets('double-tapping the mic starts exactly one recording',
-        (tester) async {
+    testWidgets('double-tapping the mic starts exactly one recording', (
+      tester,
+    ) async {
       backend.permissionGate = Completer<void>();
       await tester.pumpWidget(app());
 
@@ -186,10 +189,13 @@ void main() {
       expect(find.byKey(const ValueKey('voice-mic-button')), findsOneWidget);
     });
 
-    testWidgets('an upload error shows the safe message and delivers nothing',
-        (tester) async {
-      transcription.failWith =
-          const ApiException(message: 'Server kaputt.', statusCode: 500);
+    testWidgets('an upload error shows the safe message and delivers nothing', (
+      tester,
+    ) async {
+      transcription.failWith = const ApiException(
+        message: 'Server kaputt.',
+        statusCode: 500,
+      );
       await tester.pumpWidget(app());
 
       await recordAndStop(tester);
@@ -227,8 +233,7 @@ void main() {
       expect(transcripts, isEmpty);
     });
 
-    testWidgets('a provider timeout says so and offers typing',
-        (tester) async {
+    testWidgets('a provider timeout says so and offers typing', (tester) async {
       transcription.nextResult = const TranscriptionResult(
         transcript: '',
         status: 'unavailable',
@@ -258,8 +263,9 @@ void main() {
   });
 
   group('cancel + lifecycle', () {
-    testWidgets('Abbrechen really cancels: nothing is uploaded or delivered',
-        (tester) async {
+    testWidgets('Abbrechen really cancels: nothing is uploaded or delivered', (
+      tester,
+    ) async {
       await tester.pumpWidget(app());
       await tapMic(tester);
       backend.emitSeconds(2);
@@ -298,8 +304,9 @@ void main() {
       expect(find.byKey(const ValueKey('voice-mic-button')), findsOneWidget);
     });
 
-    testWidgets('closing the panel mid-recording releases the recorder',
-        (tester) async {
+    testWidgets('closing the panel mid-recording releases the recorder', (
+      tester,
+    ) async {
       await tester.pumpWidget(app());
       await tapMic(tester);
       backend.emitSeconds(1);
@@ -312,8 +319,9 @@ void main() {
       expect(transcription.uploaded, isEmpty);
     });
 
-    testWidgets('the maximum duration stops the take and transcribes it',
-        (tester) async {
+    testWidgets('the maximum duration stops the take and transcribes it', (
+      tester,
+    ) async {
       await tester.pumpWidget(app());
       await tapMic(tester);
       backend.emitSeconds(1);

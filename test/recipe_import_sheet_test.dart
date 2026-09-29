@@ -18,7 +18,8 @@ void main() {
   late FakeRecipesRepository repo;
   late int manualOpened;
 
-  const pasted = 'Protein-Pancakes\nFür 2 Personen\n200 g Skyr\n2 Eier\n'
+  const pasted =
+      'Protein-Pancakes\nFür 2 Personen\n200 g Skyr\n2 Eier\n'
       'Etwas Zimt';
 
   /// The text stated servings and Skyr fully, but NOT Eier's unit and NOT
@@ -52,13 +53,15 @@ void main() {
         child: MaterialApp(
           home: Scaffold(
             body: Builder(
-              builder: (context) => ElevatedButton(
-                onPressed: () => showRecipeImportSheet(
-                  context,
-                  onManual: () => manualOpened++,
-                ),
-                child: const Text('open'),
-              ),
+              builder:
+                  (context) => ElevatedButton(
+                    onPressed:
+                        () => showRecipeImportSheet(
+                          context,
+                          onManual: () => manualOpened++,
+                        ),
+                    child: const Text('open'),
+                  ),
             ),
           ),
         ),
@@ -71,7 +74,8 @@ void main() {
   Finder byKey(String key) => find.byKey(ValueKey(key));
 
   Finder field(String label) => find.byWidgetPredicate(
-      (w) => w is TextField && w.decoration?.labelText == label);
+    (w) => w is TextField && w.decoration?.labelText == label,
+  );
 
   Future<void> tapVisible(WidgetTester tester, Finder finder) async {
     await tester.ensureVisible(finder);
@@ -85,10 +89,13 @@ void main() {
     await tester.pump();
   }
 
-  Future<void> extract(WidgetTester tester) => tapVisible(tester, byKey('recipe-import-extract'));
+  Future<void> extract(WidgetTester tester) =>
+      tapVisible(tester, byKey('recipe-import-extract'));
 
-  Future<void> reachReview(WidgetTester tester,
-      [RecipeDraftResult result = draft]) async {
+  Future<void> reachReview(
+    WidgetTester tester, [
+    RecipeDraftResult result = draft,
+  ]) async {
     repo.nextDraft = result;
     await openSheet(tester);
     await paste(tester);
@@ -107,7 +114,10 @@ void main() {
       expect(repo.draftTexts, [pasted]);
       expect(byKey('recipe-import-draft-label'), findsOneWidget);
       expect(find.text('KI-ENTWURF – BITTE PRÜFEN'), findsOneWidget);
-      expect(find.widgetWithText(TextField, 'Protein-Pancakes'), findsOneWidget);
+      expect(
+        find.widgetWithText(TextField, 'Protein-Pancakes'),
+        findsOneWidget,
+      );
       expect(find.widgetWithText(TextField, 'Skyr'), findsOneWidget);
       expect(find.widgetWithText(TextField, 'Zimt'), findsOneWidget);
     });
@@ -131,10 +141,12 @@ void main() {
       await tester.pump();
 
       expect(find.text('Analysiere Rezept …'), findsOneWidget);
-      final button = tester
-          .widget<FilledButton>(find.ancestor(
-              of: find.text('Analysiere Rezept …'),
-              matching: find.byType(FilledButton)));
+      final button = tester.widget<FilledButton>(
+        find.ancestor(
+          of: find.text('Analysiere Rezept …'),
+          matching: find.byType(FilledButton),
+        ),
+      );
       expect(button.onPressed, isNull, reason: 'single-flight');
 
       repo.draftGate!.complete();
@@ -165,8 +177,9 @@ void main() {
       expect(repo.draftTexts, isEmpty);
     });
 
-    testWidgets('recipe text that merely contains a link is sent',
-        (tester) async {
+    testWidgets('recipe text that merely contains a link is sent', (
+      tester,
+    ) async {
       repo.nextDraft = draft;
       await openSheet(tester);
       await paste(tester, '$pasted\nQuelle: https://example.com/x');
@@ -209,8 +222,11 @@ void main() {
       await extract(tester);
 
       expect(find.textContaining('nicht konfiguriert'), findsOneWidget);
-      expect(find.text(pasted), findsOneWidget,
-          reason: 'the pasted text must stay visible');
+      expect(
+        find.text(pasted),
+        findsOneWidget,
+        reason: 'the pasted text must stay visible',
+      );
       expect(byKey('recipe-import-manual'), findsOneWidget);
       expect(byKey('recipe-import-draft-label'), findsNothing);
       expect(repo.createCalls, isEmpty);
@@ -236,9 +252,11 @@ void main() {
     testWidgets('an API error (e.g. rate limited) shows its safe message '
         'and keeps the text', (tester) async {
       repo.failDraftWith = const ApiException(
-          message: 'Zu viele Anfragen - bitte in einer Minute erneut '
-              'versuchen.',
-          statusCode: 429);
+        message:
+            'Zu viele Anfragen - bitte in einer Minute erneut '
+            'versuchen.',
+        statusCode: 429,
+      );
       await openSheet(tester);
       await paste(tester);
 
@@ -273,8 +291,9 @@ void main() {
   });
 
   group('editable review', () {
-    testWidgets('unknown facts are shown empty, never defaulted',
-        (tester) async {
+    testWidgets('unknown facts are shown empty, never defaulted', (
+      tester,
+    ) async {
       await reachReview(tester);
 
       final eierUnit = tester.widget<TextField>(field('Einheit').at(1));
@@ -284,8 +303,14 @@ void main() {
       expect(zimtQty.controller!.text, '');
       expect(zimtUnit.controller!.text, '');
       // Stated facts are carried over exactly.
-      expect(tester.widget<TextField>(field('Menge').at(0)).controller!.text, '200');
-      expect(tester.widget<TextField>(field('Einheit').at(0)).controller!.text, 'g');
+      expect(
+        tester.widget<TextField>(field('Menge').at(0)).controller!.text,
+        '200',
+      );
+      expect(
+        tester.widget<TextField>(field('Einheit').at(0)).controller!.text,
+        'g',
+      );
     });
 
     testWidgets('missing servings stay empty (no default)', (tester) async {
@@ -294,7 +319,11 @@ void main() {
         const RecipeDraftResult(
           name: 'X',
           ingredients: [
-            RecipeDraftIngredient(displayName: 'Skyr', quantity: 100, unit: 'g'),
+            RecipeDraftIngredient(
+              displayName: 'Skyr',
+              quantity: 100,
+              unit: 'g',
+            ),
           ],
           status: 'ok',
           provider: 'openai',
@@ -335,7 +364,11 @@ void main() {
           name: 'Skyr-Bowl',
           servings: 1,
           ingredients: [
-            RecipeDraftIngredient(displayName: 'Skyr', quantity: 250, unit: 'g'),
+            RecipeDraftIngredient(
+              displayName: 'Skyr',
+              quantity: 250,
+              unit: 'g',
+            ),
           ],
           kcal: 320,
           proteinG: 32,
@@ -379,7 +412,11 @@ void main() {
         const RecipeDraftResult(
           name: 'Bowl',
           ingredients: [
-            RecipeDraftIngredient(displayName: 'Skyr', quantity: 100, unit: 'g'),
+            RecipeDraftIngredient(
+              displayName: 'Skyr',
+              quantity: 100,
+              unit: 'g',
+            ),
           ],
           status: 'ok',
           provider: 'openai',
@@ -400,8 +437,11 @@ void main() {
 
       await tapVisible(tester, byKey('recipe-import-save'));
 
-      expect(find.textContaining('"Eier"'), findsOneWidget,
-          reason: 'the first unresolved ingredient is named');
+      expect(
+        find.textContaining('"Eier"'),
+        findsOneWidget,
+        reason: 'the first unresolved ingredient is named',
+      );
       expect(find.text('Fehlt'), findsWidgets);
       expect(repo.createCalls, isEmpty);
     });
@@ -426,16 +466,20 @@ void main() {
         {'display_name': 'Eier', 'quantity': 2.0, 'unit': 'Stk'},
         {'display_name': 'Zimt', 'quantity': 1.0, 'unit': 'TL'},
       ]);
-      expect(call['nutrition'], isNull,
-          reason: 'no nutrition was stated, so none is invented');
+      expect(
+        call['nutrition'],
+        isNull,
+        reason: 'no nutrition was stated, so none is invented',
+      );
       // A normal Recipe now exists and the sheet is gone.
       expect(repo.recipes.single.name, 'Protein-Pancakes');
       expect(byKey('recipe-import-draft-label'), findsNothing);
       expect(find.textContaining('gespeichert'), findsOneWidget);
     });
 
-    testWidgets('removing the unresolved ingredient also unblocks the save',
-        (tester) async {
+    testWidgets('removing the unresolved ingredient also unblocks the save', (
+      tester,
+    ) async {
       await reachReview(tester);
 
       // Drop Eier (row 1) and Zimt (row 2) — only fully-known Skyr remains.
@@ -457,7 +501,11 @@ void main() {
           name: 'Skyr-Bowl',
           servings: 1,
           ingredients: [
-            RecipeDraftIngredient(displayName: 'Skyr', quantity: 250, unit: 'g'),
+            RecipeDraftIngredient(
+              displayName: 'Skyr',
+              quantity: 250,
+              unit: 'g',
+            ),
           ],
           kcal: 320,
           proteinG: 32,
@@ -490,7 +538,11 @@ void main() {
           name: 'Bowl',
           servings: 1,
           ingredients: [
-            RecipeDraftIngredient(displayName: 'Skyr', quantity: 250, unit: 'g'),
+            RecipeDraftIngredient(
+              displayName: 'Skyr',
+              quantity: 250,
+              unit: 'g',
+            ),
           ],
           status: 'ok',
           provider: 'openai',
@@ -509,8 +561,10 @@ void main() {
 
     testWidgets('a save failure keeps the reviewed draft and shows the '
         'error', (tester) async {
-      repo.failCreateWith =
-          const ApiException(message: 'Rezept existiert schon.', statusCode: 409);
+      repo.failCreateWith = const ApiException(
+        message: 'Rezept existiert schon.',
+        statusCode: 409,
+      );
       await reachReview(tester);
       await tester.enterText(field('Einheit').at(1), 'Stk');
       await tester.enterText(field('Menge').at(2), '1');
@@ -520,14 +574,18 @@ void main() {
       await tapVisible(tester, byKey('recipe-import-save'));
 
       expect(find.text('Rezept existiert schon.'), findsOneWidget);
-      expect(byKey('recipe-import-draft-label'), findsOneWidget,
-          reason: 'the user must not lose their reviewed draft');
+      expect(
+        byKey('recipe-import-draft-label'),
+        findsOneWidget,
+        reason: 'the user must not lose their reviewed draft',
+      );
     });
   });
 
   group('cancel does not persist', () {
-    testWidgets('"Verwerfen" closes the reviewed draft without saving',
-        (tester) async {
+    testWidgets('"Verwerfen" closes the reviewed draft without saving', (
+      tester,
+    ) async {
       await reachReview(tester);
 
       await tapVisible(tester, byKey('recipe-import-discard'));
@@ -537,8 +595,9 @@ void main() {
       expect(repo.recipes, isEmpty);
     });
 
-    testWidgets('dismissing the sheet (tap outside) does not persist either',
-        (tester) async {
+    testWidgets('dismissing the sheet (tap outside) does not persist either', (
+      tester,
+    ) async {
       await reachReview(tester);
 
       await tester.tapAt(const Offset(10, 10));

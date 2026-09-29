@@ -36,9 +36,9 @@ void main() {
   });
 
   List<Override> voiceOverrides() => [
-        audioRecorderBackendProvider.overrideWithValue(backend),
-        transcriptionRepositoryProvider.overrideWithValue(transcription),
-      ];
+    audioRecorderBackendProvider.overrideWithValue(backend),
+    transcriptionRepositoryProvider.overrideWithValue(transcription),
+  ];
 
   /// mic tap → ~1 s of audio → stop → let the whole chain settle.
   Future<void> speak(WidgetTester tester) async {
@@ -65,16 +65,18 @@ void main() {
             fakeSessionOverride,
             activeWorkspaceIdProvider.overrideWithValue('ws-voice-nutrition'),
             activeUserIdProvider.overrideWithValue(1),
-            availabilityControllerProvider
-                .overrideWith(FakeAvailabilityController.new),
+            availabilityControllerProvider.overrideWith(
+              FakeAvailabilityController.new,
+            ),
           ],
           child: MaterialApp(
             home: Scaffold(
               body: Builder(
-                builder: (context) => ElevatedButton(
-                  onPressed: () => showAiLogSheet(context),
-                  child: const Text('open'),
-                ),
+                builder:
+                    (context) => ElevatedButton(
+                      onPressed: () => showAiLogSheet(context),
+                      child: const Text('open'),
+                    ),
               ),
             ),
           ),
@@ -97,18 +99,19 @@ void main() {
         'extraction → editable estimate → nothing logged yet', (tester) async {
       const spoken = 'Ich hatte 250 Gramm Skyr, eine Banane und 30 Gramm Whey.';
       transcription.nextResult = okTranscript(spoken);
-      final repo = FakeCaloriesRepository()
-        ..nextDraft = const NutritionLogDraftResult(
-          description: '250 g Skyr, Banane, 30 g Whey',
-          kcal: 420,
-          proteinG: 62,
-          carbsG: 40,
-          fatG: 3,
-          status: 'ok',
-          provider: 'openai',
-          degraded: false,
-          requestId: 'req-voice-1',
-        );
+      final repo =
+          FakeCaloriesRepository()
+            ..nextDraft = const NutritionLogDraftResult(
+              description: '250 g Skyr, Banane, 30 g Whey',
+              kcal: 420,
+              proteinG: 62,
+              carbsG: 40,
+              fatG: 3,
+              status: 'ok',
+              provider: 'openai',
+              degraded: false,
+              requestId: 'req-voice-1',
+            );
       await openSheet(tester, repo);
 
       await speak(tester);
@@ -118,7 +121,10 @@ void main() {
       expect(transcription.uploaded.length, 1);
       expect(repo.extractDraftCallCount, 1);
       expect(repo.extractDraftCalls.single['transcript'], spoken);
-      expect(repo.extractDraftCalls.single['workspaceId'], 'ws-voice-nutrition');
+      expect(
+        repo.extractDraftCalls.single['workspaceId'],
+        'ws-voice-nutrition',
+      );
       // The same review card typed text produces.
       expect(find.text('KI-SCHÄTZUNG – BITTE KURZ PRÜFEN'), findsOneWidget);
       expect(find.text('420'), findsOneWidget);
@@ -130,18 +136,19 @@ void main() {
     testWidgets('edit + Loggen persists once through the canonical log '
         'path, exactly like typed text', (tester) async {
       transcription.nextResult = okTranscript('250 g Skyr');
-      final repo = FakeCaloriesRepository()
-        ..nextDraft = const NutritionLogDraftResult(
-          description: '250 g Skyr',
-          kcal: 130,
-          proteinG: 20,
-          carbsG: 8,
-          fatG: 0.5,
-          status: 'ok',
-          provider: 'openai',
-          degraded: false,
-          requestId: 'req-voice-2',
-        );
+      final repo =
+          FakeCaloriesRepository()
+            ..nextDraft = const NutritionLogDraftResult(
+              description: '250 g Skyr',
+              kcal: 130,
+              proteinG: 20,
+              carbsG: 8,
+              fatG: 0.5,
+              status: 'ok',
+              provider: 'openai',
+              degraded: false,
+              requestId: 'req-voice-2',
+            );
       await openSheet(tester, repo);
       await speak(tester);
 
@@ -154,12 +161,16 @@ void main() {
       expect(repo.logCallCount, 1);
       expect(repo.logs.single.calories, 145);
       expect(repo.logs.single.source, 'voice_audit');
-      expect(repo.extractDraftCallCount, 1,
-          reason: 'confirming must not re-run extraction');
+      expect(
+        repo.extractDraftCallCount,
+        1,
+        reason: 'confirming must not re-run extraction',
+      );
     });
 
-    testWidgets('the transcript stays visible/editable in the text field',
-        (tester) async {
+    testWidgets('the transcript stays visible/editable in the text field', (
+      tester,
+    ) async {
       transcription.nextResult = okTranscript('zwei Eier und Toast');
       await openSheet(tester, FakeCaloriesRepository());
 
@@ -193,8 +204,9 @@ void main() {
       expect(repo.extractDraftCallCount, 1);
     });
 
-    testWidgets('cancelling a recording extracts and logs nothing',
-        (tester) async {
+    testWidgets('cancelling a recording extracts and logs nothing', (
+      tester,
+    ) async {
       final repo = FakeCaloriesRepository();
       await openSheet(tester, repo);
 
@@ -212,8 +224,9 @@ void main() {
       expect(repo.logCallCount, 0);
     });
 
-    testWidgets('permission denied leaves the sheet fully usable by text',
-        (tester) async {
+    testWidgets('permission denied leaves the sheet fully usable by text', (
+      tester,
+    ) async {
       backend.permissionGranted = false;
       await openSheet(tester, FakeCaloriesRepository());
 
@@ -242,13 +255,15 @@ void main() {
           child: MaterialApp(
             home: Scaffold(
               body: Builder(
-                builder: (context) => ElevatedButton(
-                  onPressed: () => showKitchenAuditSheet(
-                    context,
-                    onItemsSaved: onItemsSaved,
-                  ),
-                  child: const Text('open'),
-                ),
+                builder:
+                    (context) => ElevatedButton(
+                      onPressed:
+                          () => showKitchenAuditSheet(
+                            context,
+                            onItemsSaved: onItemsSaved,
+                          ),
+                      child: const Text('open'),
+                    ),
               ),
             ),
           ),
@@ -261,21 +276,31 @@ void main() {
     const spoken =
         'Ich habe Reis, vier Bananen, Milch und ungefähr 500 Gramm Hähnchen.';
 
-    FakeInventoryRepository repoWithCandidates() => FakeInventoryRepository()
-      ..nextResult = const KitchenAuditExtractionResult(
-        items: [
-          KitchenAuditCandidate(itemName: 'Reis'),
-          KitchenAuditCandidate(itemName: 'Bananen', quantity: 4, unit: 'Stk'),
-          KitchenAuditCandidate(itemName: 'Milch'),
-          KitchenAuditCandidate(itemName: 'Hähnchen', quantity: 500, unit: 'g'),
-        ],
-        provider: 'openai',
-        degraded: false,
-        requestId: 'req-kitchen-voice',
-      );
+    FakeInventoryRepository repoWithCandidates() =>
+        FakeInventoryRepository()
+          ..nextResult = const KitchenAuditExtractionResult(
+            items: [
+              KitchenAuditCandidate(itemName: 'Reis'),
+              KitchenAuditCandidate(
+                itemName: 'Bananen',
+                quantity: 4,
+                unit: 'Stk',
+              ),
+              KitchenAuditCandidate(itemName: 'Milch'),
+              KitchenAuditCandidate(
+                itemName: 'Hähnchen',
+                quantity: 500,
+                unit: 'g',
+              ),
+            ],
+            provider: 'openai',
+            degraded: false,
+            requestId: 'req-kitchen-voice',
+          );
 
-    testWidgets('the mic is a real control with Kitchen wording',
-        (tester) async {
+    testWidgets('the mic is a real control with Kitchen wording', (
+      tester,
+    ) async {
       await openSheet(tester, FakeInventoryRepository());
 
       expect(find.byKey(const ValueKey('voice-mic-button')), findsOneWidget);
@@ -283,8 +308,9 @@ void main() {
     });
 
     testWidgets('speech → transcript is passed into the Kitchen Audit '
-        'extraction → editable candidates → nothing persisted yet',
-        (tester) async {
+        'extraction → editable candidates → nothing persisted yet', (
+      tester,
+    ) async {
       transcription.nextResult = okTranscript(spoken);
       final repo = repoWithCandidates();
       await openSheet(tester, repo);
@@ -295,12 +321,17 @@ void main() {
       expect(repo.runKitchenAuditCallCount, 1);
       expect(repo.runKitchenAuditCalls.single['transcript'], spoken);
       expect(
-          repo.runKitchenAuditCalls.single['workspaceId'], 'ws-voice-kitchen');
+        repo.runKitchenAuditCalls.single['workspaceId'],
+        'ws-voice-kitchen',
+      );
       expect(find.text('Alles übernehmen'), findsOneWidget);
       expect(find.text('Reis'), findsOneWidget);
       expect(find.text('Hähnchen'), findsOneWidget);
-      expect(repo.addItemCalls, isEmpty,
-          reason: 'no inventory write before the explicit confirm');
+      expect(
+        repo.addItemCalls,
+        isEmpty,
+        reason: 'no inventory write before the explicit confirm',
+      );
     });
 
     testWidgets('"Alles übernehmen" persists the reviewed candidates through '
@@ -320,8 +351,9 @@ void main() {
       expect(find.text('4 Artikel gespeichert.'), findsOneWidget);
     });
 
-    testWidgets('a cancelled recording sends nothing to extraction',
-        (tester) async {
+    testWidgets('a cancelled recording sends nothing to extraction', (
+      tester,
+    ) async {
       final repo = repoWithCandidates();
       await openSheet(tester, repo);
 
@@ -338,41 +370,57 @@ void main() {
   });
 
   group('Onboarding Inventory Genesis — the same Kitchen voice primitive', () {
-    testWidgets('offers voice input and still allows "Später"',
-        (tester) async {
-      await tester.pumpWidget(_GenesisHarness.app(
-          FakeInventoryRepository(), backend, transcription));
+    testWidgets('offers voice input and still allows "Später"', (tester) async {
+      await tester.pumpWidget(
+        _GenesisHarness.app(FakeInventoryRepository(), backend, transcription),
+      );
       await tester.pump();
 
-      expect(find.byKey(const ValueKey('genesis-voice-button')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('genesis-voice-button')),
+        findsOneWidget,
+      );
       expect(find.text('Später'), findsOneWidget);
     });
 
     testWidgets('voice → Kitchen Audit sheet → confirm counts real saved '
         'items on the Genesis screen', (tester) async {
-      transcription.nextResult =
-          okTranscript('Ich habe Reis und vier Bananen.');
-      final repo = FakeInventoryRepository()
-        ..nextResult = const KitchenAuditExtractionResult(
-          items: [
-            KitchenAuditCandidate(itemName: 'Reis'),
-            KitchenAuditCandidate(itemName: 'Bananen', quantity: 4, unit: 'Stk'),
-          ],
-          provider: 'openai',
-          degraded: false,
-          requestId: 'req-genesis',
-        );
-      await tester.pumpWidget(_GenesisHarness.app(repo, backend, transcription));
+      transcription.nextResult = okTranscript(
+        'Ich habe Reis und vier Bananen.',
+      );
+      final repo =
+          FakeInventoryRepository()
+            ..nextResult = const KitchenAuditExtractionResult(
+              items: [
+                KitchenAuditCandidate(itemName: 'Reis'),
+                KitchenAuditCandidate(
+                  itemName: 'Bananen',
+                  quantity: 4,
+                  unit: 'Stk',
+                ),
+              ],
+              provider: 'openai',
+              degraded: false,
+              requestId: 'req-genesis',
+            );
+      await tester.pumpWidget(
+        _GenesisHarness.app(repo, backend, transcription),
+      );
       await tester.pump();
 
-      await tester.ensureVisible(find.byKey(const ValueKey('genesis-voice-button')));
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('genesis-voice-button')),
+      );
       await tester.tap(find.byKey(const ValueKey('genesis-voice-button')));
       await tester.pumpAndSettle();
       expect(find.text('Bestand erkennen'), findsOneWidget);
 
       await speak(tester);
-      expect(repo.addItemCalls, isEmpty,
-          reason: 'nothing persisted before the explicit confirm');
+      expect(
+        repo.addItemCalls,
+        isEmpty,
+        reason: 'nothing persisted before the explicit confirm',
+      );
       await tester.ensureVisible(find.text('Alles übernehmen'));
       await tester.tap(find.text('Alles übernehmen'));
       await tester.pumpAndSettle();
@@ -393,16 +441,15 @@ class _GenesisHarness {
     FakeInventoryRepository repo,
     FakeAudioRecorderBackend backend,
     FakeTranscriptionRepository transcription,
-  ) =>
-      ProviderScope(
-        overrides: [
-          audioRecorderBackendProvider.overrideWithValue(backend),
-          transcriptionRepositoryProvider.overrideWithValue(transcription),
-          inventoryRepositoryProvider.overrideWithValue(repo),
-          fakeSessionOverride,
-          activeWorkspaceIdProvider.overrideWithValue('ws-genesis'),
-          activeUserIdProvider.overrideWithValue(1),
-        ],
-        child: const MaterialApp(home: InventoryGenesisScreen()),
-      );
+  ) => ProviderScope(
+    overrides: [
+      audioRecorderBackendProvider.overrideWithValue(backend),
+      transcriptionRepositoryProvider.overrideWithValue(transcription),
+      inventoryRepositoryProvider.overrideWithValue(repo),
+      fakeSessionOverride,
+      activeWorkspaceIdProvider.overrideWithValue('ws-genesis'),
+      activeUserIdProvider.overrideWithValue(1),
+    ],
+    child: const MaterialApp(home: InventoryGenesisScreen()),
+  );
 }

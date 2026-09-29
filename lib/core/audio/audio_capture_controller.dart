@@ -254,7 +254,8 @@ class AudioCaptureController extends AutoDisposeNotifier<AudioCaptureState> {
       }
 
       final duration = Duration(
-        microseconds: pcm.length * Duration.microsecondsPerSecond ~/ _bytesPerSecond,
+        microseconds:
+            pcm.length * Duration.microsecondsPerSecond ~/ _bytesPerSecond,
       );
       final audio = RecordedAudio(
         bytes: encodePcm16AsWav(

@@ -115,9 +115,9 @@ class FakeTranscriptionRepository implements TranscriptionRepository {
 }
 
 TranscriptionResult okTranscript(String text) => TranscriptionResult(
-      transcript: text,
-      status: 'ok',
-      provider: 'openai',
-      degraded: false,
-      requestId: 'req-transcribe',
-    );
+  transcript: text,
+  status: 'ok',
+  provider: 'openai',
+  degraded: false,
+  requestId: 'req-transcribe',
+);

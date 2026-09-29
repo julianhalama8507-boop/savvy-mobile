@@ -2,7 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:savvy/features/onboarding/models/onboarding_models.dart'
     show DietaryPreference;
 import 'package:savvy/features/recipes/models/protein_resolution.dart';
-import 'package:savvy/features/today/models/today_models.dart' show MealPlanItem;
+import 'package:savvy/features/today/models/today_models.dart'
+    show MealPlanItem;
 
 import 'support/fake_recipes.dart';
 
@@ -13,15 +14,14 @@ void main() {
     required String recipeId,
     required int kcal,
     String status = 'pending',
-  }) =>
-      MealPlanItem(
-        id: id,
-        date: DateTime(2026, 9, 29),
-        slot: 'dinner',
-        recipeId: recipeId,
-        status: status,
-        plannedKcal: kcal,
-      );
+  }) => MealPlanItem(
+    id: id,
+    date: DateTime(2026, 9, 29),
+    slot: 'dinner',
+    recipeId: recipeId,
+    status: status,
+    plannedKcal: kcal,
+  );
 
   group('eligibility — only real nutrition', () {
     test('a saved recipe with unknown nutrition is never ranked', () {
@@ -54,7 +54,11 @@ void main() {
     test('no gap (<= 0) resolves nothing', () {
       final r = testRecipe(id: 'k', name: 'Known', kcal: 400, protein: 30);
       expect(
-        resolveProteinGap(remainingProteinG: 0, saved: [r], starters: const []).best,
+        resolveProteinGap(
+          remainingProteinG: 0,
+          saved: [r],
+          starters: const [],
+        ).best,
         isNull,
       );
     });
@@ -135,21 +139,37 @@ void main() {
       ];
 
       final forward = resolveProteinGap(
-          remainingProteinG: 35, saved: recipes, starters: const []);
+        remainingProteinG: 35,
+        saved: recipes,
+        starters: const [],
+      );
       final backward = resolveProteinGap(
-          remainingProteinG: 35,
-          saved: recipes.reversed.toList(),
-          starters: const []);
+        remainingProteinG: 35,
+        saved: recipes.reversed.toList(),
+        starters: const [],
+      );
 
       expect(forward.best!.id, backward.best!.id);
-      expect(forward.alternatives.map((e) => e.id),
-          backward.alternatives.map((e) => e.id));
+      expect(
+        forward.alternatives.map((e) => e.id),
+        backward.alternatives.map((e) => e.id),
+      );
     });
 
     test('equal distance: a meal that fits the remaining kcal wins', () {
       // Both are 5 g from a 35 g gap (30 and 40).
-      final heavy = testRecipe(id: 'heavy', name: 'A-Heavy', kcal: 900, protein: 40);
-      final light = testRecipe(id: 'light', name: 'Z-Light', kcal: 350, protein: 30);
+      final heavy = testRecipe(
+        id: 'heavy',
+        name: 'A-Heavy',
+        kcal: 900,
+        protein: 40,
+      );
+      final light = testRecipe(
+        id: 'light',
+        name: 'Z-Light',
+        kcal: 350,
+        protein: 30,
+      );
 
       final result = resolveProteinGap(
         remainingProteinG: 35,
@@ -161,23 +181,25 @@ void main() {
       expect(result.best!.id, 'light');
     });
 
-    test('equal distance and no known remaining kcal: name decides, then id',
-        () {
-      final b = testRecipe(id: '2', name: 'Bowl', kcal: 400, protein: 30);
-      final a = testRecipe(id: '9', name: 'Auflauf', kcal: 400, protein: 40);
-      final a2 = testRecipe(id: '1', name: 'Auflauf', kcal: 400, protein: 30);
+    test(
+      'equal distance and no known remaining kcal: name decides, then id',
+      () {
+        final b = testRecipe(id: '2', name: 'Bowl', kcal: 400, protein: 30);
+        final a = testRecipe(id: '9', name: 'Auflauf', kcal: 400, protein: 40);
+        final a2 = testRecipe(id: '1', name: 'Auflauf', kcal: 400, protein: 30);
 
-      final result = resolveProteinGap(
-        remainingProteinG: 35,
-        saved: [b, a, a2],
-        starters: const [],
-      );
+        final result = resolveProteinGap(
+          remainingProteinG: 35,
+          saved: [b, a, a2],
+          starters: const [],
+        );
 
-      // All three are 5 g from the gap → name decides (Auflauf < Bowl),
-      // then id as a string ('1' < '9').
-      expect(result.best!.name, 'Auflauf');
-      expect(result.best!.id, '1');
-    });
+        // All three are 5 g from the gap → name decides (Auflauf < Bowl),
+        // then id as a string ('1' < '9').
+        expect(result.best!.name, 'Auflauf');
+        expect(result.best!.id, '1');
+      },
+    );
 
     test('at most three alternatives are returned', () {
       final recipes = [
@@ -196,24 +218,39 @@ void main() {
   });
 
   group('source priority', () {
-    test('a suitable saved recipe is preferred over a closer starter entry',
-        () {
-      final saved = testRecipe(id: 's', name: 'Mein Bowl', kcal: 400, protein: 25);
-      final starter = testStarter(key: 'st', name: 'Perfekt', protein: 40);
+    test(
+      'a suitable saved recipe is preferred over a closer starter entry',
+      () {
+        final saved = testRecipe(
+          id: 's',
+          name: 'Mein Bowl',
+          kcal: 400,
+          protein: 25,
+        );
+        final starter = testStarter(key: 'st', name: 'Perfekt', protein: 40);
 
-      final result = resolveProteinGap(
-        remainingProteinG: 40,
-        saved: [saved],
-        starters: [starter],
-      );
+        final result = resolveProteinGap(
+          remainingProteinG: 40,
+          saved: [saved],
+          starters: [starter],
+        );
 
-      expect(result.best!.source, ProteinCandidateSource.saved);
-      expect(result.best!.id, 's');
-      expect(result.alternatives.single.source, ProteinCandidateSource.starter);
-    });
+        expect(result.best!.source, ProteinCandidateSource.saved);
+        expect(result.best!.id, 's');
+        expect(
+          result.alternatives.single.source,
+          ProteinCandidateSource.starter,
+        );
+      },
+    );
 
     test('no suitable saved recipe → the strongest starter option', () {
-      final weakSaved = testRecipe(id: 's', name: 'Salat', kcal: 100, protein: 3);
+      final weakSaved = testRecipe(
+        id: 's',
+        name: 'Salat',
+        kcal: 100,
+        protein: 3,
+      );
       final starters = [
         testStarter(key: 'a', name: 'Okay', protein: 22),
         testStarter(key: 'b', name: 'Beste', protein: 38),
@@ -238,15 +275,28 @@ void main() {
       );
 
       expect(result.best!.starter, isNotNull);
-      expect(result.best!.recipe, isNull,
-          reason: 'nothing has been imported/persisted');
+      expect(
+        result.best!.recipe,
+        isNull,
+        reason: 'nothing has been imported/persisted',
+      );
       expect(result.best!.proteinG, 30);
       expect(result.best!.kcal, 420);
     });
 
     test('a pending planned meal for today wins over saved and starter', () {
-      final saved = testRecipe(id: 'r1', name: 'Geplantes', kcal: 400, protein: 32);
-      final other = testRecipe(id: 'r2', name: 'Anderes', kcal: 400, protein: 35);
+      final saved = testRecipe(
+        id: 'r1',
+        name: 'Geplantes',
+        kcal: 400,
+        protein: 32,
+      );
+      final other = testRecipe(
+        id: 'r2',
+        name: 'Anderes',
+        kcal: 400,
+        protein: 35,
+      );
 
       final result = resolveProteinGap(
         remainingProteinG: 35,
@@ -261,7 +311,12 @@ void main() {
     });
 
     test('planned servings scale the real nutrition (2 servings = 2x)', () {
-      final saved = testRecipe(id: 'r1', name: 'Geplantes', kcal: 400, protein: 20);
+      final saved = testRecipe(
+        id: 'r1',
+        name: 'Geplantes',
+        kcal: 400,
+        protein: 20,
+      );
 
       final result = resolveProteinGap(
         remainingProteinG: 40,
@@ -277,7 +332,12 @@ void main() {
 
     test('already-eaten, unlinked, unknown-nutrition and ambiguous planned '
         'meals are ignored', () {
-      final saved = testRecipe(id: 'r1', name: 'Geplantes', kcal: 400, protein: 30);
+      final saved = testRecipe(
+        id: 'r1',
+        name: 'Geplantes',
+        kcal: 400,
+        protein: 30,
+      );
       final unknown = testRecipe(id: 'r2', name: 'Unbekannt');
 
       final result = resolveProteinGap(
@@ -300,11 +360,25 @@ void main() {
 
   group('diet is a hard filter', () {
     final meat = testRecipe(
-        id: 'm', name: 'Hähnchen', kcal: 450, protein: 45); // no tag
+      id: 'm',
+      name: 'Hähnchen',
+      kcal: 450,
+      protein: 45,
+    ); // no tag
     final veg = testRecipe(
-        id: 'v', name: 'Quark-Bowl', kcal: 350, protein: 35, dietaryTag: 'vegetarian');
+      id: 'v',
+      name: 'Quark-Bowl',
+      kcal: 350,
+      protein: 35,
+      dietaryTag: 'vegetarian',
+    );
     final vegan = testRecipe(
-        id: 'n', name: 'Tofu-Pfanne', kcal: 380, protein: 30, dietaryTag: 'vegan');
+      id: 'n',
+      name: 'Tofu-Pfanne',
+      kcal: 380,
+      protein: 30,
+      dietaryTag: 'vegan',
+    );
 
     test('vegan: only explicitly vegan recipes qualify', () {
       final result = resolveProteinGap(
@@ -318,8 +392,7 @@ void main() {
       expect(result.alternatives, isEmpty);
     });
 
-    test('vegetarian: vegetarian and vegan qualify; unclassified does not',
-        () {
+    test('vegetarian: vegetarian and vegan qualify; unclassified does not', () {
       final result = resolveProteinGap(
         remainingProteinG: 45,
         saved: [meat, veg, vegan],
@@ -349,7 +422,12 @@ void main() {
         saved: const [],
         starters: [
           testStarter(key: 'a', name: 'Fleisch', protein: 40),
-          testStarter(key: 'b', name: 'Veggie', protein: 30, dietaryTag: 'vegetarian'),
+          testStarter(
+            key: 'b',
+            name: 'Veggie',
+            protein: 30,
+            dietaryTag: 'vegetarian',
+          ),
         ],
         dietary: DietaryPreference.vegetarian,
       );

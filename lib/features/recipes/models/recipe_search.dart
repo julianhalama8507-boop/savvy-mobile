@@ -9,17 +9,19 @@ import 'recipe_models.dart';
 /// whichever fields they appear in). A blank query returns [recipes]
 /// unchanged, in their original order.
 List<Recipe> filterRecipes(List<Recipe> recipes, String query) {
-  final tokens = query
-      .toLowerCase()
-      .split(RegExp(r'\s+'))
-      .where((t) => t.isNotEmpty)
-      .toList();
+  final tokens =
+      query
+          .toLowerCase()
+          .split(RegExp(r'\s+'))
+          .where((t) => t.isNotEmpty)
+          .toList();
   if (tokens.isEmpty) return recipes;
 
   bool matches(Recipe recipe, String token) {
     if (recipe.name.toLowerCase().contains(token)) return true;
-    return recipe.ingredients
-        .any((i) => i.displayName.toLowerCase().contains(token));
+    return recipe.ingredients.any(
+      (i) => i.displayName.toLowerCase().contains(token),
+    );
   }
 
   return recipes

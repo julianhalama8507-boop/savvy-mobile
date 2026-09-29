@@ -43,8 +43,7 @@ void main() {
       expect(backend.startCount, 0);
     });
 
-    test('granted → requests permission once on the tap and records',
-        () async {
+    test('granted → requests permission once on the tap and records', () async {
       await controllerOf(container).start();
 
       expect(backend.permissionRequests, [true]);
@@ -52,15 +51,17 @@ void main() {
       expect(stateOf(container).status, AudioCaptureStatus.recording);
     });
 
-    test('denied → permissionDenied state, the recorder is never started',
-        () async {
-      backend.permissionGranted = false;
+    test(
+      'denied → permissionDenied state, the recorder is never started',
+      () async {
+        backend.permissionGranted = false;
 
-      await controllerOf(container).start();
+        await controllerOf(container).start();
 
-      expect(stateOf(container).status, AudioCaptureStatus.permissionDenied);
-      expect(backend.startCount, 0);
-    });
+        expect(stateOf(container).status, AudioCaptureStatus.permissionDenied);
+        expect(backend.startCount, 0);
+      },
+    );
 
     test('can be retried after a denial', () async {
       backend.permissionGranted = false;
@@ -72,47 +73,50 @@ void main() {
       expect(stateOf(container).status, AudioCaptureStatus.recording);
     });
 
-    test('unsupported platform (web) → unsupported, start is a no-op',
-        () async {
-      final web = FakeAudioRecorderBackend(supported: false);
-      final c = build(web);
+    test(
+      'unsupported platform (web) → unsupported, start is a no-op',
+      () async {
+        final web = FakeAudioRecorderBackend(supported: false);
+        final c = build(web);
 
-      expect(stateOf(c).status, AudioCaptureStatus.unsupported);
-      await controllerOf(c).start();
+        expect(stateOf(c).status, AudioCaptureStatus.unsupported);
+        await controllerOf(c).start();
 
-      expect(web.permissionRequests, isEmpty);
-      expect(web.startCount, 0);
-      expect(stateOf(c).status, AudioCaptureStatus.unsupported);
-    });
+        expect(web.permissionRequests, isEmpty);
+        expect(web.startCount, 0);
+        expect(stateOf(c).status, AudioCaptureStatus.unsupported);
+      },
+    );
   });
 
   group('start / stop', () {
-    test('stop returns a real RIFF/WAVE recording with the right MIME type',
-        () async {
-      await controllerOf(container).start();
-      backend.emitSeconds(1);
-      await settle();
+    test(
+      'stop returns a real RIFF/WAVE recording with the right MIME type',
+      () async {
+        await controllerOf(container).start();
+        backend.emitSeconds(1);
+        await settle();
 
-      final audio = await controllerOf(container).stop();
+        final audio = await controllerOf(container).stop();
 
-      expect(audio, isNotNull);
-      expect(audio!.mimeType, 'audio/wav');
-      expect(audio.filename, 'voice.wav');
-      expect(String.fromCharCodes(audio.bytes.sublist(0, 4)), 'RIFF');
-      expect(String.fromCharCodes(audio.bytes.sublist(8, 12)), 'WAVE');
-      expect(audio.bytes.length, 44 + 32000);
-      expect(audio.duration, const Duration(seconds: 1));
-      expect(backend.stopCount, 1);
-      expect(stateOf(container).status, AudioCaptureStatus.idle);
-    });
+        expect(audio, isNotNull);
+        expect(audio!.mimeType, 'audio/wav');
+        expect(audio.filename, 'voice.wav');
+        expect(String.fromCharCodes(audio.bytes.sublist(0, 4)), 'RIFF');
+        expect(String.fromCharCodes(audio.bytes.sublist(8, 12)), 'WAVE');
+        expect(audio.bytes.length, 44 + 32000);
+        expect(audio.duration, const Duration(seconds: 1));
+        expect(backend.stopCount, 1);
+        expect(stateOf(container).status, AudioCaptureStatus.idle);
+      },
+    );
 
     test('stop without a recording is a no-op', () async {
       expect(await controllerOf(container).stop(), isNull);
       expect(backend.stopCount, 0);
     });
 
-    test('a recording that is too short is rejected, never uploaded',
-        () async {
+    test('a recording that is too short is rejected, never uploaded', () async {
       await controllerOf(container).start();
       backend.emitSeconds(0.1);
       await settle();
@@ -184,8 +188,11 @@ void main() {
       await settle();
       final audio = await controllerOf(container).stop();
 
-      expect(audio!.bytes.length, 44 + 32000,
-          reason: 'only the second take\'s audio may be present');
+      expect(
+        audio!.bytes.length,
+        44 + 32000,
+        reason: 'only the second take\'s audio may be present',
+      );
     });
 
     test('disposing while recording cancels the recorder (no background '
