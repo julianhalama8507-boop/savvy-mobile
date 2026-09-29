@@ -133,3 +133,12 @@ class RecipesController extends AutoDisposeAsyncNotifier<List<Recipe>> {
 final recipesControllerProvider =
     AsyncNotifierProvider.autoDispose<RecipesController, List<Recipe>>(
         RecipesController.new);
+
+/// The first-party starter catalog, loaded on demand (used by the protein-gap
+/// resolution). Read-only — nothing is imported by loading it.
+final starterCatalogProvider =
+    FutureProvider.autoDispose<List<StarterRecipe>>((ref) {
+  return ref
+      .watch(recipesRepositoryProvider)
+      .fetchStarterCatalog(ref.watch(activeWorkspaceIdProvider));
+});

@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/navigation.dart';
 import '../../core/design/spacing.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/async_view.dart';
+import '../meals/widgets/weekly_planner_sheet.dart';
+import 'models/protein_resolution.dart';
 import 'models/recipe_models.dart';
 import 'models/recipe_search.dart';
 import 'state/recipes_controller.dart';
+import 'widgets/protein_gap_panel.dart';
 import 'widgets/recipe_import_sheet.dart';
 import 'widgets/starter_catalog_sheet.dart';
 
@@ -23,10 +27,17 @@ import 'widgets/starter_catalog_sheet.dart';
 /// a "help the user find it" affordance. It never auto-opens the plan
 /// sheet and never mutates anything; the user still taps the card
 /// themselves, same as browsing here directly.
+///
+/// POL-57 protein-gap resolution: [proteinGap], when given (the Today
+/// "NÄHRWERT" card's "Passendes Meal finden" CTA passes the backend's own
+/// `remaining_protein_g`), puts a [ProteinGapPanel] on top — one concrete,
+/// deterministically chosen meal from real nutrition snapshots. Purely
+/// navigation-level: it never imports, plans or logs anything by itself.
 class RecipesScreen extends ConsumerStatefulWidget {
-  const RecipesScreen({super.key, this.highlightRecipeId});
+  const RecipesScreen({super.key, this.highlightRecipeId, this.proteinGap});
 
   final String? highlightRecipeId;
+  final ProteinGapContext? proteinGap;
 
   @override
   ConsumerState<RecipesScreen> createState() => _RecipesScreenState();
@@ -96,34 +107,81 @@ class _RecipesScreenState extends ConsumerState<RecipesScreen> {
         onRetry: () => ref.read(recipesControllerProvider.notifier).refresh(),
         builder: (context, data) {
           final filtered = filterRecipes(data, _query);
-          return Column(
-            children: [
-              _RecipesHeader(
-                controller: _searchController,
-                onQueryChanged: (value) => setState(() => _query = value),
-                onClear: _clearSearch,
-                onCatalog: () => showStarterCatalogSheet(context),
-                onImport: () => showRecipeImportSheet(
-                  context,
-                  onManual: () => _openRecipeEditor(context, ref),
+          final gap = widget.proteinGap;
+          if (filtered.isNotEmpty) _maybeScrollToHighlight();
+          // One scrolling list (the protein-gap panel, when present, scrolls
+          // with the content rather than squeezing it on small phones).
+          return RefreshIndicator(
+            onRefresh: () =>
+                ref.read(recipesControllerProvider.notifier).refresh(),
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.only(bottom: 96),
+              children: [
+                if (gap != null)
+                  ProteinGapPanel(
+                    gap: gap,
+                    saved: data,
+                    onPlanSaved: (recipe) =>
+                        _openPlanMealSheet(context, ref, recipe),
+                    onImportStarter: _importAndPlan,
+                    onLogMeal: _logMeal,
+                    onPlanWeek: () => showWeeklyPlannerSheet(context),
+                    onBackToToday: () => Navigator.of(context).maybePop(),
+                  ),
+                _RecipesHeader(
+                  controller: _searchController,
+                  onQueryChanged: (value) => setState(() => _query = value),
+                  onClear: _clearSearch,
+                  onCatalog: () => showStarterCatalogSheet(context),
+                  onImport: () => showRecipeImportSheet(
+                    context,
+                    onManual: () => _openRecipeEditor(context, ref),
+                  ),
                 ),
-              ),
-              Expanded(child: _buildList(context, data, filtered)),
-            ],
+                ..._listChildren(context, data, filtered),
+              ],
+            ),
           );
         },
       ),
     );
   }
 
-  Widget _buildList(
+  /// "Übernehmen & einplanen": an explicit tap that imports the starter
+  /// entry through the existing idempotent import and then opens the
+  /// existing plan-a-meal sheet — where planning still needs its own
+  /// explicit "Einplanen".
+  Future<void> _importAndPlan(StarterRecipe starter) async {
+    try {
+      final recipe = await ref
+          .read(recipesControllerProvider.notifier)
+          .importStarterRecipe(starter.key);
+      if (!mounted) return;
+      if (recipe.hasNutrition) {
+        await _openPlanMealSheet(context, ref, recipe);
+      } else {
+        await _openRecipeEditor(context, ref, recipe: recipe);
+      }
+    } catch (e) {
+      if (mounted) _showError(context, e);
+    }
+  }
+
+  /// Back to Today and over to the Nutrition tab to log what was eaten.
+  void _logMeal() {
+    Navigator.of(context).maybePop();
+    ref.read(selectedTabProvider.notifier).select(SavvyTab.nutrition);
+  }
+
+  List<Widget> _listChildren(
     BuildContext context,
     List<Recipe> all,
     List<Recipe> filtered,
   ) {
     if (all.isEmpty) {
-      return const Center(
-        child: Padding(
+      return const [
+        Padding(
           padding: EdgeInsets.all(Spacing.xxl),
           child: Text(
             'Noch keine Rezepte. Mit + ein Rezept mit Zutaten anlegen, '
@@ -132,14 +190,14 @@ class _RecipesScreenState extends ConsumerState<RecipesScreen> {
             textAlign: TextAlign.center,
           ),
         ),
-      );
+      ];
     }
     if (filtered.isEmpty) {
       // An explicit "nothing matched" state — never a blank list that
       // could be mistaken for a failed load.
-      return Center(
-        key: const ValueKey('recipes-search-empty'),
-        child: Padding(
+      return [
+        Padding(
+          key: const ValueKey('recipes-search-empty'),
           padding: const EdgeInsets.all(Spacing.xxl),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -163,42 +221,36 @@ class _RecipesScreenState extends ConsumerState<RecipesScreen> {
             ],
           ),
         ),
-      );
+      ];
     }
-    _maybeScrollToHighlight();
     final searching = _query.trim().isNotEmpty;
-    return RefreshIndicator(
-      onRefresh: () => ref.read(recipesControllerProvider.notifier).refresh(),
-      child: ListView.builder(
+    return [
+      Padding(
         padding: const EdgeInsets.fromLTRB(
-            Spacing.pageGutter, Spacing.xs, Spacing.pageGutter, 96),
-        itemCount: filtered.length + 1,
-        itemBuilder: (context, index) {
-          if (index == 0) {
-            return Padding(
-              padding: const EdgeInsets.only(bottom: Spacing.sm),
-              child: Text(
-                searching
-                    ? 'MEINE REZEPTE · ${filtered.length} von ${all.length}'
-                    : 'MEINE REZEPTE · ${all.length}',
-                key: const ValueKey('recipes-section-mine'),
-                style: Theme.of(context)
-                    .textTheme
-                    .labelMedium
-                    ?.copyWith(color: AppColors.textMuted),
-              ),
-            );
-          }
-          final recipe = filtered[index - 1];
-          final isHighlighted = recipe.id == widget.highlightRecipeId;
-          return _RecipeCard(
-            key: isHighlighted ? _highlightedCardKey : null,
-            recipe: recipe,
-            highlighted: isHighlighted,
-          );
-        },
+            Spacing.pageGutter, Spacing.xs, Spacing.pageGutter, Spacing.sm),
+        child: Text(
+          searching
+              ? 'MEINE REZEPTE · ${filtered.length} von ${all.length}'
+              : 'MEINE REZEPTE · ${all.length}',
+          key: const ValueKey('recipes-section-mine'),
+          style: Theme.of(context)
+              .textTheme
+              .labelMedium
+              ?.copyWith(color: AppColors.textMuted),
+        ),
       ),
-    );
+      for (final recipe in filtered)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Spacing.pageGutter),
+          child: _RecipeCard(
+            key: recipe.id == widget.highlightRecipeId
+                ? _highlightedCardKey
+                : null,
+            recipe: recipe,
+            highlighted: recipe.id == widget.highlightRecipeId,
+          ),
+        ),
+    ];
   }
 }
 
