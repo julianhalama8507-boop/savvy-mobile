@@ -37,6 +37,10 @@ enum ShoppingPriority {
   bool get isToday => this == ShoppingPriority.today;
 }
 
+/// POL-57 P2B: purely a display concept — never a new server field, never
+/// persisted. See `ShoppingItem.source` for how it's derived.
+enum ShoppingItemSource { plannedMeal, reserve, manual }
+
 /// SPEC-013: distinguishes an auto-generated row's buy quantity from a
 /// user's explicit correction — see `ShoppingItem.procurementMode`.
 /// `manual` = a plain row with no automatic procurement concept.
@@ -187,6 +191,19 @@ class ShoppingItem {
   /// ("Diese Woche benötigt"); everything else ("Vorrat", "manual", …)
   /// belongs to "Vorrat & Langfristig".
   bool get isNeededThisWeek => reason.toLowerCase().startsWith('rezept');
+
+  /// POL-57 P2B: "why is this on my list?" — reuses the exact two signals
+  /// already established above, never a new server concept. A row can be
+  /// both plan-driven AND reserve-topped-up at once (see
+  /// `ShoppingGridCard._quantityLabel`'s "Pläne … · Mindestbestand +…"
+  /// case); [plannedMeal] wins in that case as the more actionable fact —
+  /// a concrete meal needs this — matching [isNeededThisWeek]'s own
+  /// urgency-first framing.
+  ShoppingItemSource get source {
+    if (isNeededThisWeek) return ShoppingItemSource.plannedMeal;
+    if (hasReserveContribution) return ShoppingItemSource.reserve;
+    return ShoppingItemSource.manual;
+  }
 
   ShoppingItem copyWith({
     String? itemName,

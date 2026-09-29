@@ -16,6 +16,7 @@ ShoppingItem _item({
   String? packageUnit,
   int? packagesToBuy,
   double reserveRequiredAmount = 0.0,
+  String reason = 'Rezept: Bolognese',
 }) =>
     ShoppingItem.fromJson({
       'id': 1,
@@ -26,7 +27,7 @@ ShoppingItem _item({
       'amount': amount,
       'unit': unit,
       'est_price': 1.0,
-      'reason': 'Rezept: Bolognese',
+      'reason': reason,
       'price_per_unit': 0.0025,
       'checked': false,
       'required_amount': requiredAmount,
@@ -172,6 +173,78 @@ void main() {
     expect(find.textContaining('Mindestbestand +100 g'), findsOneWidget);
     expect(find.text('Kaufen 500 g'), findsOneWidget);
     expect(find.textContaining('bleiben'), findsNothing);
+  });
+
+  group('POL-57 P2B: source badge ("why is this on my list?")', () {
+    testWidgets('a plan-derived item shows a PLAN badge', (tester) async {
+      await _pump(tester, _item(reason: 'Rezept: Bolognese'));
+
+      expect(find.text('PLAN'), findsOneWidget);
+      expect(find.text('VORRAT'), findsNothing);
+      expect(find.text('MANUELL'), findsNothing);
+    });
+
+    testWidgets('a reserve-only item shows a VORRAT badge', (tester) async {
+      await _pump(
+        tester,
+        _item(reason: 'Mindestbestand', reserveRequiredAmount: 200),
+      );
+
+      expect(find.text('VORRAT'), findsOneWidget);
+      expect(find.text('PLAN'), findsNothing);
+      expect(find.text('MANUELL'), findsNothing);
+    });
+
+    testWidgets('a plain manual item shows a MANUELL badge', (tester) async {
+      await _pump(tester, _item(reason: 'manual'));
+
+      expect(find.text('MANUELL'), findsOneWidget);
+      expect(find.text('PLAN'), findsNothing);
+      expect(find.text('VORRAT'), findsNothing);
+    });
+
+    testWidgets('a plan item that also carries a reserve contribution shows PLAN, not VORRAT',
+        (tester) async {
+      // Mirrors the mixed "Pläne … · Mindestbestand +…" case — the plan
+      // badge is the more actionable fact (see ShoppingItem.source's doc
+      // comment).
+      await _pump(
+        tester,
+        _item(
+          reason: 'Rezept: Bolognese',
+          requiredAmount: 400,
+          amount: 700,
+          reserveRequiredAmount: 300,
+        ),
+      );
+
+      expect(find.text('PLAN'), findsOneWidget);
+      expect(find.text('VORRAT'), findsNothing);
+    });
+
+    testWidgets('a checked-off item shows no source badge at all', (tester) async {
+      await _pump(
+        tester,
+        ShoppingItem.fromJson({
+          'id': 1,
+          'workspace_id': 'ws-1',
+          'user_id': 1,
+          'item_name': 'Nudeln',
+          'category': '🍞 Vorrat',
+          'amount': 400,
+          'unit': 'g',
+          'est_price': 1.0,
+          'reason': 'Rezept: Bolognese',
+          'price_per_unit': 0.0025,
+          'checked': true,
+          'required_amount': 400,
+        }),
+      );
+
+      expect(find.text('PLAN'), findsNothing);
+      expect(find.text('VORRAT'), findsNothing);
+      expect(find.text('MANUELL'), findsNothing);
+    });
   });
 
   testWidgets('purchase, edit and toggle callbacks remain wired', (tester) async {

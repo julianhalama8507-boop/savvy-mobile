@@ -11,6 +11,7 @@ import '../../core/widgets/async_view.dart';
 import '../../core/widgets/world_hero.dart';
 import '../household/models/household_models.dart';
 import '../household/state/household_controller.dart';
+import '../meals/widgets/weekly_planner_sheet.dart';
 import '../purchases/widgets/purchase_capture_screen.dart';
 import '../quick_add/quick_add_sheet.dart';
 import '../recipes/recipes_screen.dart';
@@ -117,8 +118,21 @@ class ShoppingScreen extends ConsumerWidget {
                         accent: AppColors.primaryAccent,
                         items: data.neededThisWeek,
                         household: household,
-                        emptyMessage:
-                            'Alles für den 7-Tage-Plan ist bereits im Haus.',
+                        // POL-57 P2B: honest, backend-derived distinction —
+                        // `plan.plannedMeals` (from the same 7-day plan the
+                        // Weekly Planner populates) tells us whether this is
+                        // "nothing missing" or "no plan exists yet"; never
+                        // guessed from the empty list alone.
+                        emptyMessage: data.plan.plannedMeals == 0
+                            ? 'Noch kein Essensplan für diese Woche — der '
+                                'Wochenplaner sagt dir, was du brauchst.'
+                            : 'Alles für den 7-Tage-Plan ist bereits im Haus.',
+                        emptyActionLabel: data.plan.plannedMeals == 0
+                            ? 'Wochenplaner öffnen'
+                            : null,
+                        onEmptyAction: data.plan.plannedMeals == 0
+                            ? () => showWeeklyPlannerSheet(context)
+                            : null,
                         onToggle: (item, checked) =>
                             _toggle(context, ref, item, checked),
                         onPurchase: (item) => _purchase(context, ref, item),
@@ -132,7 +146,13 @@ class ShoppingScreen extends ConsumerWidget {
                         accent: AppColors.secondaryAccent,
                         items: data.futureStock,
                         household: household,
-                        emptyMessage: 'Keine langfristigen Vorräte geplant.',
+                        emptyMessage: 'Noch keine Mindestbestände '
+                            'festgelegt — leg fest, was nie ausgehen soll.',
+                        emptyActionLabel: 'Mindestbestand festlegen',
+                        onEmptyAction: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                              builder: (_) => const ReserveProfilesScreen()),
+                        ),
                         onToggle: (item, checked) =>
                             _toggle(context, ref, item, checked),
                         onPurchase: (item) => _purchase(context, ref, item),
@@ -459,6 +479,8 @@ class _ListSection extends StatelessWidget {
     required this.items,
     required this.household,
     required this.emptyMessage,
+    this.emptyActionLabel,
+    this.onEmptyAction,
     required this.onToggle,
     required this.onPurchase,
     required this.onEdit,
@@ -470,6 +492,13 @@ class _ListSection extends StatelessWidget {
   final List<ShoppingItem> items;
   final Household household;
   final String emptyMessage;
+
+  /// POL-57 P2B: when non-null (together with [onEmptyAction]), the empty
+  /// state offers one concrete next step instead of just stating that
+  /// nothing is here — mirrors the same "empty state with a real CTA"
+  /// pattern P0D already established for Reserve Profiles.
+  final String? emptyActionLabel;
+  final VoidCallback? onEmptyAction;
   final void Function(ShoppingItem item, bool checked) onToggle;
   final ValueChanged<ShoppingItem> onPurchase;
   final ValueChanged<ShoppingItem> onEdit;
@@ -498,10 +527,22 @@ class _ListSection extends StatelessWidget {
           Card(
             child: Padding(
               padding: const EdgeInsets.all(Spacing.lg),
-              child: Text(
-                emptyMessage,
-                style: theme.textTheme.bodyMedium
-                    ?.copyWith(color: AppColors.textMuted),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    emptyMessage,
+                    style: theme.textTheme.bodyMedium
+                        ?.copyWith(color: AppColors.textMuted),
+                  ),
+                  if (emptyActionLabel != null && onEmptyAction != null) ...[
+                    const SizedBox(height: Spacing.sm),
+                    OutlinedButton(
+                      onPressed: onEmptyAction,
+                      child: Text(emptyActionLabel!),
+                    ),
+                  ],
+                ],
               ),
             ),
           )
@@ -631,6 +672,10 @@ class _ShoppingRow extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (!item.checked) ...[
+                    const SizedBox(width: 8),
+                    _SourceBadge(item: item),
+                  ],
                   if (item.isNeededToday && !item.checked) ...[
                     const SizedBox(width: 8),
                     const _TodayBadge(),
@@ -718,6 +763,42 @@ class _OwnerChip extends StatelessWidget {
       ),
       child: Text(
         ownership.label(currentUserId).toUpperCase(),
+        style: TextStyle(
+          fontSize: 9.5,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.4,
+          color: color,
+        ),
+      ),
+    );
+  }
+}
+
+/// POL-57 P2B: "why is this on my list?" — mirrors
+/// `ShoppingGridCard`'s own badge exactly (see `ShoppingItem.source`'s doc
+/// comment for how the classification is derived); each widget keeps its
+/// own tiny label/color mapping, matching how `_quantityLabel` is already
+/// duplicated per-widget in this file rather than shared.
+class _SourceBadge extends StatelessWidget {
+  const _SourceBadge({required this.item});
+
+  final ShoppingItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, color) = switch (item.source) {
+      ShoppingItemSource.plannedMeal => ('PLAN', AppColors.info),
+      ShoppingItemSource.reserve => ('VORRAT', AppColors.warning),
+      ShoppingItemSource.manual => ('MANUELL', AppColors.textMuted),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        borderRadius: Corners.pillRadius,
+      ),
+      child: Text(
+        label,
         style: TextStyle(
           fontSize: 9.5,
           fontWeight: FontWeight.w800,
