@@ -15,6 +15,7 @@ import 'widgets/budget_inventory_chart.dart';
 import 'widgets/live_dashboard_tiles.dart';
 import 'widgets/macro_donut_card.dart';
 import 'widgets/next_best_action_card.dart';
+import 'widgets/weekly_planner_entry_card.dart';
 
 /// The Today Experience — Savvy's Dashboard world (SPEC-003.1, refined by
 /// SPEC-010, SPEC-016A).
@@ -113,6 +114,8 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                             : null,
                   ),
                 ),
+                const SizedBox(height: Spacing.md),
+                const WeeklyPlannerEntryCard(),
                 const SizedBox(height: Spacing.md),
                 const Row(
                   crossAxisAlignment: CrossAxisAlignment.start,

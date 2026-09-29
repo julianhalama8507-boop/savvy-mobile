@@ -3066,6 +3066,79 @@
           }
         }
       }
+    },
+    {
+      "id": "meals_list",
+      "source_file": "lib/features/meals/data/meals_repository.dart",
+      "source_method": "fetchMealPlan",
+      "method": "GET",
+      "path": "/meals/{workspace_id}",
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {
+        "start_date": {
+          "required": true,
+          "type": "string"
+        },
+        "end_date": {
+          "required": true,
+          "type": "string"
+        }
+      },
+      "headers": {},
+      "request": null,
+      "response": {
+        "status": 200,
+        "shape": "list",
+        "tolerant": false,
+        "required": {},
+        "item_required": {
+          "path": "items[]",
+          "fields": {
+            "date": {
+              "type": "string",
+              "nullable": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "meals_weekly_plan",
+      "source_file": "lib/features/meals/data/meals_repository.dart",
+      "source_method": "generateWeeklyPlan",
+      "method": "POST",
+      "path": "/meals/{workspace_id}/weekly-plan",
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "mode": {
+            "type": "string",
+            "nullable": false
+          },
+          "dietary": {
+            "type": "string",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {
+          "start_date": {
+            "type": "string",
+            "nullable": false
+          }
+        }
+      },
+      "response": {
+        "status": 201,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     }
   ],
   "inactive_callsite_allowlist": []

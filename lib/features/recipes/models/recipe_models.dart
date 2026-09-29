@@ -95,6 +95,7 @@ class Recipe {
     this.defaultProteinG,
     this.defaultCarbsG,
     this.defaultFatG,
+    this.dietaryTag,
     required this.ownerId,
     required this.ownerName,
     required this.visibilityTag,
@@ -122,6 +123,11 @@ class Recipe {
   final double? defaultCarbsG;
   final double? defaultFatG;
 
+  /// POL-57 P0E — `'vegetarian'` | `'vegan'` | null ("not classified",
+  /// never inferred/guessed). Drives the Weekly Planner's dietary
+  /// hard-filter (see `weekly_planner_sheet.dart`).
+  final String? dietaryTag;
+
   final int? ownerId;
   final String? ownerName;
   final String visibilityTag;
@@ -148,6 +154,7 @@ class Recipe {
             : _asDouble(json['default_carbs_g']),
         defaultFatG:
             json['default_fat_g'] == null ? null : _asDouble(json['default_fat_g']),
+        dietaryTag: json['dietary_tag'] as String?,
         ownerId: json['owner_id'] as int?,
         ownerName: json['owner_name'] as String?,
         visibilityTag: json['visibility_tag'] as String? ?? 'household',
