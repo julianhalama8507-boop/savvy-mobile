@@ -110,6 +110,8 @@ void main() {
     // Edit the AI's kcal estimate before confirming.
     final kcalField = find.widgetWithText(TextField, '130');
     await tester.enterText(kcalField, '140');
+    // The sheet is scrollable; bring the confirm action into view first.
+    await tester.ensureVisible(find.text('Loggen'));
     await tester.tap(find.text('Loggen'));
     await tester.pumpAndSettle();
 

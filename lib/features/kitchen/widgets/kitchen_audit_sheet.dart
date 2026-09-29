@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../voice/widgets/voice_capture_panel.dart';
 import '../models/inventory_models.dart';
 import '../state/inventory_controller.dart';
 
@@ -13,7 +14,13 @@ import '../state/inventory_controller.dart';
 /// POL-57 pre-beta pass: extraction alone is no longer the end of this
 /// flow — see [_ResultCard]/[_CandidateEditRow] below for the review +
 /// confirm step that actually persists to Inventory.
-Future<void> showKitchenAuditSheet(BuildContext context) {
+///
+/// [onItemsSaved] fires with the number of items a confirm actually
+/// persisted (used by onboarding's Inventory Genesis to count real items).
+Future<void> showKitchenAuditSheet(
+  BuildContext context, {
+  ValueChanged<int>? onItemsSaved,
+}) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -21,7 +28,7 @@ Future<void> showKitchenAuditSheet(BuildContext context) {
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
     ),
-    builder: (_) => const KitchenAuditSheet(),
+    builder: (_) => KitchenAuditSheet(onItemsSaved: onItemsSaved),
   );
 }
 
@@ -58,12 +65,14 @@ class _EditableRow {
   }
 }
 
-/// Kitchen Audit — describes existing groceries in free text (voice
-/// transcription plugs into the same text field later), reviews what
+/// Kitchen Audit — describes existing groceries by voice ([VoiceCapturePanel]
+/// transcribes into the same text field) or free text, reviews what
 /// Savvy's AI Gateway recognized as editable candidate rows, and persists
 /// only what the user explicitly confirms.
 class KitchenAuditSheet extends ConsumerStatefulWidget {
-  const KitchenAuditSheet({super.key});
+  const KitchenAuditSheet({super.key, this.onItemsSaved});
+
+  final ValueChanged<int>? onItemsSaved;
 
   @override
   ConsumerState<KitchenAuditSheet> createState() => _KitchenAuditSheetState();
@@ -148,6 +157,9 @@ class _KitchenAuditSheetState extends ConsumerState<KitchenAuditSheet> {
       final result = await ref
           .read(inventoryControllerProvider.notifier)
           .confirmKitchenAuditCandidates(items);
+      if (result.succeededCount > 0) {
+        widget.onItemsSaved?.call(result.succeededCount);
+      }
       if (!mounted) return;
       setState(() {
         _confirmResult = result;
@@ -222,6 +234,15 @@ class _KitchenAuditSheetState extends ConsumerState<KitchenAuditSheet> {
             ],
           ),
           const SizedBox(height: 18),
+          VoiceCapturePanel(
+            idleLabel: 'Sprich deinen Bestand ein',
+            enabled: !_sending && !_confirming,
+            onTranscript: (transcript) {
+              _input.text = transcript;
+              _submit();
+            },
+          ),
+          const SizedBox(height: 12),
           TextField(
             controller: _input,
             minLines: 2,
@@ -229,9 +250,7 @@ class _KitchenAuditSheetState extends ConsumerState<KitchenAuditSheet> {
             textInputAction: TextInputAction.send,
             onSubmitted: (_) => _submit(),
             decoration: const InputDecoration(
-              hintText: '„500 g Nudeln, 2 Eier, etwas Milch“',
-              prefixIcon: Icon(Icons.mic_none_rounded,
-                  color: AppColors.textMuted),
+              hintText: '… oder tippe: „500 g Nudeln, 2 Eier, etwas Milch“',
             ),
           ),
           const SizedBox(height: 12),

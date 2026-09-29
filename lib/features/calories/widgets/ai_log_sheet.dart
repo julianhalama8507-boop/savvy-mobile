@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../voice/widgets/voice_capture_panel.dart';
 import '../models/calories_models.dart';
 import '../state/calories_controller.dart';
 
@@ -18,13 +19,12 @@ import '../state/calories_controller.dart';
 /// local deterministic fallback for a nutrition estimate — an unavailable
 /// provider is reported as exactly that, never a guessed value.
 ///
-/// Real microphone capture is not wired up in this pass — no audio
-/// recording package could be added in this environment (network egress to
-/// pub.dev's package index is blocked here). Exactly like the existing
-/// Kitchen Audit flow already does, the mic icon on the text field below is
-/// a label for where transcribed speech will land once real capture exists
-/// — it is decorative, and no audio is ever recorded. The text path below
-/// is the real, fully working, end-to-end AI logging pipeline.
+/// Voice and text converge on ONE review path: [VoiceCapturePanel] records
+/// and transcribes (`POST /ai/{ws}/transcribe`), and the transcript is
+/// dropped into the same text field and run through the same
+/// [_AiLogSheetState._submit] → `nutrition-log-draft/extract` → editable
+/// estimate → explicit "Loggen" confirmation as typed text. Nothing is
+/// persisted before that confirmation.
 Future<void> showAiLogSheet(BuildContext context) {
   return showModalBottomSheet<void>(
     context: context,
@@ -193,6 +193,14 @@ class _AiLogSheetState extends ConsumerState<AiLogSheet> {
             ],
           ),
           const SizedBox(height: 18),
+          VoiceCapturePanel(
+            enabled: !_sending,
+            onTranscript: (transcript) {
+              _input.text = transcript;
+              _submit();
+            },
+          ),
+          const SizedBox(height: 12),
           TextField(
             controller: _input,
             minLines: 2,
@@ -200,8 +208,7 @@ class _AiLogSheetState extends ConsumerState<AiLogSheet> {
             textInputAction: TextInputAction.send,
             onSubmitted: (_) => _submit(),
             decoration: const InputDecoration(
-              hintText: '„250g Skyr mit einer Banane“',
-              prefixIcon: Icon(Icons.mic_none_rounded, color: AppColors.textMuted),
+              hintText: '… oder tippe: „250g Skyr mit einer Banane“',
             ),
           ),
           const SizedBox(height: 12),
@@ -215,7 +222,7 @@ class _AiLogSheetState extends ConsumerState<AiLogSheet> {
                         strokeWidth: 2, color: Colors.white),
                   )
                 : const Icon(Icons.send_rounded),
-            label: Text(_sending ? 'Wird geschätzt …' : 'Schätzung anfordern'),
+            label: Text(_sending ? 'Schätze Nährwerte …' : 'Schätzung anfordern'),
           ),
           if (error != null) ...[
             const SizedBox(height: 12),

@@ -1,13 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- SPEC-011B Phase 2: mobile_scanner (barcode/QR scan entry point on
-         the Calories world). No microphone permission is requested — real
-         audio capture is not wired up yet (POL-57 pre-beta pass: blocked by
-         this dev environment's network egress, not a product decision). The
-         mic/chat AI-logging entry points are UI-only and never capture
-         audio; they send typed text to the AI Gateway (see
-         features/calories/widgets/ai_log_sheet.dart). Add RECORD_AUDIO only
-         once a real recording package is wired up. -->
+         the Calories world). -->
     <uses-permission android:name="android.permission.CAMERA"/>
+    <!-- Voice input (Ernährung AI log, Kitchen Audit, onboarding Inventory
+         Genesis) via the `record` package. Requested at runtime only when
+         the user taps the mic — never at startup. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-feature android:name="android.hardware.microphone" android:required="false"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
     <!-- SPEC-029A: Availability Foundation — READ-ONLY device-calendar

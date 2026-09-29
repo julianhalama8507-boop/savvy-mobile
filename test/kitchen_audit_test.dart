@@ -559,6 +559,7 @@ void main() {
       await tester.tap(find.text('Bestand analysieren'));
       await tester.pumpAndSettle();
 
+      await tester.ensureVisible(find.text('Alles übernehmen'));
       await tester.tap(find.text('Alles übernehmen'));
       await tester.pumpAndSettle();
 
@@ -593,6 +594,7 @@ void main() {
       await tester.tap(find.byType(Checkbox).first);
       await tester.pumpAndSettle();
 
+      await tester.ensureVisible(find.text('Alles übernehmen'));
       await tester.tap(find.text('Alles übernehmen'));
       await tester.pumpAndSettle();
 

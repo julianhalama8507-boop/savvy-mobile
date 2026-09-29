@@ -6,6 +6,7 @@ import '../../../../core/network/api_exception.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../auth/state/session_controller.dart';
 import '../../../kitchen/data/inventory_repository.dart';
+import '../../../kitchen/widgets/kitchen_audit_sheet.dart';
 import '../../models/onboarding_models.dart';
 import '../../state/onboarding_flow_controller.dart';
 import '../premium_onboarding_stage.dart';
@@ -159,6 +160,22 @@ class _InventoryGenesisScreenState
                           .read(premiumOnboardingStageProvider.notifier)
                           .goBack(),
             ),
+            // The SAME Kitchen Audit voice/text flow used in Kitchen itself
+            // (mic → transcribe → editable candidates → explicit confirm) —
+            // no separate recorder or extraction path lives here.
+            OutlinedButton.icon(
+              key: const ValueKey('genesis-voice-button'),
+              onPressed:
+                  () => showKitchenAuditSheet(
+                    context,
+                    onItemsSaved: (count) {
+                      if (mounted) setState(() => _addedCount += count);
+                    },
+                  ),
+              icon: const Icon(Icons.mic_rounded),
+              label: const Text('Per Sprache hinzufügen'),
+            ),
+            const SizedBox(height: Spacing.md),
             Wrap(
               spacing: 8,
               runSpacing: 8,
