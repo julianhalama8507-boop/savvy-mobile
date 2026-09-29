@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -222,33 +223,46 @@ class CalendarOptionalScreen extends ConsumerWidget {
           children: [
             const PremiumStageHeader(title: 'Kalender verbinden?'),
             Text(
-              'POLAWARE kann Rücksicht auf volle Tage nehmen — nur lesend, '
-              'nie ohne deine Zustimmung.',
+              kIsWeb
+                  ? 'Die Kalender-Rücksichtnahme liest den Kalender deines '
+                      'Geräts und ist deshalb nur in der POLAWARE-App für '
+                      'iOS und Android verfügbar.'
+                  : 'POLAWARE kann Rücksicht auf volle Tage nehmen — nur lesend, '
+                      'nie ohne deine Zustimmung.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: AppColors.textMuted,
               ),
             ),
             const SizedBox(height: Spacing.lg),
-            FilledButton(
-              onPressed: () async {
-                await ref
-                    .read(availabilityControllerProvider.notifier)
-                    .connect();
-                if (!context.mounted) return;
-                ref
-                    .read(premiumOnboardingStageProvider.notifier)
-                    .goTo(PremiumOnboardingStage.ready);
-              },
-              child: const Text('Kalender verbinden'),
-            ),
-            const SizedBox(height: Spacing.sm),
-            TextButton(
-              onPressed:
-                  () => ref
+            if (!kIsWeb) ...[
+              FilledButton(
+                onPressed: () async {
+                  await ref
+                      .read(availabilityControllerProvider.notifier)
+                      .connect();
+                  if (!context.mounted) return;
+                  ref
                       .read(premiumOnboardingStageProvider.notifier)
-                      .goTo(PremiumOnboardingStage.ready),
-              child: const Text('Später'),
-            ),
+                      .goTo(PremiumOnboardingStage.ready);
+                },
+                child: const Text('Kalender verbinden'),
+              ),
+              const SizedBox(height: Spacing.sm),
+              TextButton(
+                onPressed:
+                    () => ref
+                        .read(premiumOnboardingStageProvider.notifier)
+                        .goTo(PremiumOnboardingStage.ready),
+                child: const Text('Später'),
+              ),
+            ] else
+              FilledButton(
+                onPressed:
+                    () => ref
+                        .read(premiumOnboardingStageProvider.notifier)
+                        .goTo(PremiumOnboardingStage.ready),
+                child: const Text('Weiter'),
+              ),
           ],
         ),
       ),
