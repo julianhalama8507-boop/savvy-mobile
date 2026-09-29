@@ -20,11 +20,42 @@
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="A new Flutter project.">
 
+  <!--
+    POL-57 P2A: this app targets mobile browsers (pre-auth/onboarding is
+    reachable via web before app install) but shipped with no viewport meta
+    at all — the classic root cause of iOS Safari's erratic auto-zoom/
+    layout behavior when a text field gains focus, which is exactly when
+    the reported "keyboard black void" appeared. `viewport-fit=cover`
+    additionally lets the app draw edge-to-edge under the iOS safe areas
+    instead of leaving an unpainted strip there.
+  -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="POLAWARE">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!--
+    POL-57 P2A: matches `AppColors.polarSkyDeep` (`#03050b` — "never true
+    black: the world must read as night, not a void", per that constant's
+    own doc comment in app_colors.dart). Without this, the page's default
+    white background showed through any gap between the DOM and Flutter's
+    canvas — during initial paint, a route transition, or the browser
+    viewport resizing for the on-screen keyboard — as a jarring white
+    strip (or, given the OS chrome's own black status-bar styling above, a
+    void with no "night sky" texture at all) instead of this app's actual
+    background.
+  -->
+  <meta name="theme-color" content="#03050b">
+  <style>
+    html, body {
+      background-color: #03050b;
+      height: 100%;
+      margin: 0;
+    }
+  </style>
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
