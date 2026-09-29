@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_client.dart';
+import '../models/recipe_draft_models.dart';
 import '../models/recipe_models.dart';
 
 /// Repository for the SPEC-012A Recipe domain, plus the minimum meal-planning
@@ -133,6 +134,22 @@ class RecipesRepository {
       '/recipes/$workspaceId/starter-catalog/$catalogKey/import',
     );
     return Recipe.fromJson(json);
+  }
+
+  /// POL-57 recipe import: sends pasted recipe TEXT to the AI Gateway's
+  /// `POST /ai/{ws}/recipe-draft/extract` and returns a READ-ONLY draft.
+  /// Never persists a recipe and never sends a URL to be fetched — the
+  /// user reviews/edits the draft and only then does the canonical
+  /// [createRecipe] save it.
+  Future<RecipeDraftResult> extractRecipeDraft(
+    String workspaceId,
+    String text,
+  ) async {
+    final json = await _client.postObject(
+      '/ai/$workspaceId/recipe-draft/extract',
+      body: {'text': text},
+    );
+    return RecipeDraftResult.fromJson(json);
   }
 }
 

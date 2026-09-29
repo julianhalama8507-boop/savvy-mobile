@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/state/session_controller.dart';
 import '../data/recipes_repository.dart';
+import '../models/recipe_draft_models.dart';
 import '../models/recipe_models.dart';
 
 /// Owns the workspace's recipe list — load, create, update ingredients,
@@ -71,6 +72,16 @@ class RecipesController extends AutoDisposeAsyncNotifier<List<Recipe>> {
     if (previous.any((r) => r.id == imported.id)) return imported;
     state = AsyncData([...previous, imported]);
     return imported;
+  }
+
+  /// POL-57 recipe import: runs pasted recipe [text] through the AI
+  /// Gateway and returns a READ-ONLY draft. Deliberately leaves [state]
+  /// untouched — nothing is persisted until the user confirms the reviewed
+  /// draft via [createRecipe].
+  Future<RecipeDraftResult> runRecipeDraft(String text) {
+    return ref
+        .read(recipesRepositoryProvider)
+        .extractRecipeDraft(ref.read(activeWorkspaceIdProvider), text);
   }
 
   Future<void> deleteRecipe(Recipe recipe) async {

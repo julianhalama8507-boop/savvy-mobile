@@ -6,7 +6,9 @@ import '../../core/network/api_exception.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/async_view.dart';
 import 'models/recipe_models.dart';
+import 'models/recipe_search.dart';
 import 'state/recipes_controller.dart';
+import 'widgets/recipe_import_sheet.dart';
 import 'widgets/starter_catalog_sheet.dart';
 
 /// SPEC-012A · The minimum usable Recipe UI: create a recipe with
@@ -32,7 +34,20 @@ class RecipesScreen extends ConsumerStatefulWidget {
 
 class _RecipesScreenState extends ConsumerState<RecipesScreen> {
   final GlobalKey _highlightedCardKey = GlobalKey();
+  final TextEditingController _searchController = TextEditingController();
   bool _didScrollToHighlight = false;
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    setState(() => _query = '');
+  }
 
   /// Schedules a post-frame check rather than acting mid-build: the
   /// highlighted card's [GlobalKey] only has a `currentContext` once
@@ -80,38 +95,178 @@ class _RecipesScreenState extends ConsumerState<RecipesScreen> {
         value: recipes,
         onRetry: () => ref.read(recipesControllerProvider.notifier).refresh(),
         builder: (context, data) {
-          if (data.isEmpty) {
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(Spacing.xxl),
-                child: Text(
-                  'Noch keine Rezepte. Mit + ein Rezept mit Zutaten anlegen, '
-                  'oder oben rechts eins aus dem Katalog übernehmen.',
-                  textAlign: TextAlign.center,
+          final filtered = filterRecipes(data, _query);
+          return Column(
+            children: [
+              _RecipesHeader(
+                controller: _searchController,
+                onQueryChanged: (value) => setState(() => _query = value),
+                onClear: _clearSearch,
+                onCatalog: () => showStarterCatalogSheet(context),
+                onImport: () => showRecipeImportSheet(
+                  context,
+                  onManual: () => _openRecipeEditor(context, ref),
                 ),
+              ),
+              Expanded(child: _buildList(context, data, filtered)),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildList(
+    BuildContext context,
+    List<Recipe> all,
+    List<Recipe> filtered,
+  ) {
+    if (all.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(Spacing.xxl),
+          child: Text(
+            'Noch keine Rezepte. Mit + ein Rezept mit Zutaten anlegen, '
+            'ein Rezept importieren oder eins aus dem Rezept-Katalog '
+            'übernehmen.',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
+    if (filtered.isEmpty) {
+      // An explicit "nothing matched" state — never a blank list that
+      // could be mistaken for a failed load.
+      return Center(
+        key: const ValueKey('recipes-search-empty'),
+        child: Padding(
+          padding: const EdgeInsets.all(Spacing.xxl),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.search_off_rounded,
+                  size: 36, color: AppColors.textMuted),
+              const SizedBox(height: Spacing.sm),
+              Text(
+                'Keines deiner Rezepte passt zu „${_query.trim()}“.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: Spacing.sm),
+              TextButton(
+                onPressed: _clearSearch,
+                child: const Text('Suche zurücksetzen'),
+              ),
+              TextButton(
+                onPressed: () => showStarterCatalogSheet(context),
+                child: const Text('Im Rezept-Katalog suchen'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    _maybeScrollToHighlight();
+    final searching = _query.trim().isNotEmpty;
+    return RefreshIndicator(
+      onRefresh: () => ref.read(recipesControllerProvider.notifier).refresh(),
+      child: ListView.builder(
+        padding: const EdgeInsets.fromLTRB(
+            Spacing.pageGutter, Spacing.xs, Spacing.pageGutter, 96),
+        itemCount: filtered.length + 1,
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: Spacing.sm),
+              child: Text(
+                searching
+                    ? 'MEINE REZEPTE · ${filtered.length} von ${all.length}'
+                    : 'MEINE REZEPTE · ${all.length}',
+                key: const ValueKey('recipes-section-mine'),
+                style: Theme.of(context)
+                    .textTheme
+                    .labelMedium
+                    ?.copyWith(color: AppColors.textMuted),
               ),
             );
           }
-          _maybeScrollToHighlight();
-          return RefreshIndicator(
-            onRefresh: () =>
-                ref.read(recipesControllerProvider.notifier).refresh(),
-            child: ListView.builder(
-              padding: const EdgeInsets.fromLTRB(
-                  Spacing.pageGutter, Spacing.md, Spacing.pageGutter, 96),
-              itemCount: data.length,
-              itemBuilder: (context, index) {
-                final recipe = data[index];
-                final isHighlighted = recipe.id == widget.highlightRecipeId;
-                return _RecipeCard(
-                  key: isHighlighted ? _highlightedCardKey : null,
-                  recipe: recipe,
-                  highlighted: isHighlighted,
-                );
-              },
-            ),
+          final recipe = filtered[index - 1];
+          final isHighlighted = recipe.id == widget.highlightRecipeId;
+          return _RecipeCard(
+            key: isHighlighted ? _highlightedCardKey : null,
+            recipe: recipe,
+            highlighted: isHighlighted,
           );
         },
+      ),
+    );
+  }
+}
+
+/// Search field plus the two clearly separate ways to get more recipes: the
+/// first-party "Rezept-Katalog" and importing pasted text.
+class _RecipesHeader extends StatelessWidget {
+  const _RecipesHeader({
+    required this.controller,
+    required this.onQueryChanged,
+    required this.onClear,
+    required this.onCatalog,
+    required this.onImport,
+  });
+
+  final TextEditingController controller;
+  final ValueChanged<String> onQueryChanged;
+  final VoidCallback onClear;
+  final VoidCallback onCatalog;
+  final VoidCallback onImport;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+          Spacing.pageGutter, Spacing.md, Spacing.pageGutter, Spacing.xs),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            key: const ValueKey('recipes-search-field'),
+            controller: controller,
+            onChanged: onQueryChanged,
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              hintText: 'Meine Rezepte durchsuchen (Name oder Zutat)',
+              prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: controller.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Suche zurücksetzen',
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: onClear,
+                    ),
+            ),
+          ),
+          const SizedBox(height: Spacing.sm),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const ValueKey('recipes-open-catalog'),
+                  onPressed: onCatalog,
+                  icon: const Icon(Icons.menu_book_rounded, size: 18),
+                  label: const Text('Rezept-Katalog'),
+                ),
+              ),
+              const SizedBox(width: Spacing.sm),
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const ValueKey('recipes-open-import'),
+                  onPressed: onImport,
+                  icon: const Icon(Icons.content_paste_rounded, size: 18),
+                  label: const Text('Rezept importieren'),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
