@@ -3139,6 +3139,87 @@
         "tolerant": true,
         "required": {}
       }
+    },
+    {
+      "id": "recipe_starter_catalog_list",
+      "source_file": "lib/features/recipes/data/recipes_repository.dart",
+      "source_method": "fetchStarterCatalog",
+      "method": "GET",
+      "path": "/recipes/{workspace_id}/starter-catalog",
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {
+        "dietary": {
+          "required": false,
+          "type": "string"
+        }
+      },
+      "headers": {},
+      "request": null,
+      "response": {
+        "status": 200,
+        "shape": "list",
+        "tolerant": false,
+        "required": {},
+        "item_required": {
+          "path": "items[]",
+          "fields": {
+            "key": {
+              "type": "string",
+              "nullable": false
+            },
+            "name": {
+              "type": "string",
+              "nullable": false
+            },
+            "servings": {
+              "type": "integer",
+              "nullable": false
+            },
+            "default_kcal": {
+              "type": "number",
+              "nullable": false
+            },
+            "default_protein_g": {
+              "type": "number",
+              "nullable": false
+            },
+            "default_carbs_g": {
+              "type": "number",
+              "nullable": false
+            },
+            "default_fat_g": {
+              "type": "number",
+              "nullable": false
+            },
+            "ingredients": {
+              "type": "array",
+              "nullable": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "recipe_starter_catalog_import",
+      "source_file": "lib/features/recipes/data/recipes_repository.dart",
+      "source_method": "importStarterRecipe",
+      "method": "POST",
+      "path": "/recipes/{workspace_id}/starter-catalog/{catalog_key}/import",
+      "path_params": [
+        "workspace_id",
+        "catalog_key"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {
+        "status": 201,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     }
   ],
   "inactive_callsite_allowlist": []

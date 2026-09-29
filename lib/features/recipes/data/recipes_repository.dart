@@ -105,6 +105,35 @@ class RecipesRepository {
       },
     );
   }
+
+  /// POL-57 P1A/P0E: the static first-party starter catalog — read-only,
+  /// never persisted until explicitly imported. [dietary] mirrors the
+  /// Weekly Planner's own closed none/vegetarian/vegan vocabulary.
+  Future<List<StarterRecipe>> fetchStarterCatalog(
+    String workspaceId, {
+    String? dietary,
+  }) async {
+    final json = await _client.getList(
+      '/recipes/$workspaceId/starter-catalog',
+      query: dietary == null ? null : {'dietary': dietary},
+    );
+    return json
+        .map((r) => StarterRecipe.fromJson(r as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// Turns one starter-catalog entry into a real, household-owned Recipe.
+  /// Idempotent server-side: importing the same [catalogKey] twice returns
+  /// the same Recipe rather than creating a duplicate.
+  Future<Recipe> importStarterRecipe(
+    String workspaceId,
+    String catalogKey,
+  ) async {
+    final json = await _client.postObject(
+      '/recipes/$workspaceId/starter-catalog/$catalogKey/import',
+    );
+    return Recipe.fromJson(json);
+  }
 }
 
 final recipesRepositoryProvider = Provider<RecipesRepository>(

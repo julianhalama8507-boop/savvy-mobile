@@ -7,6 +7,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/widgets/async_view.dart';
 import 'models/recipe_models.dart';
 import 'state/recipes_controller.dart';
+import 'widgets/starter_catalog_sheet.dart';
 
 /// SPEC-012A · The minimum usable Recipe UI: create a recipe with
 /// ingredients, edit/delete it, and plan a meal from it (linking
@@ -61,7 +62,16 @@ class _RecipesScreenState extends ConsumerState<RecipesScreen> {
     final recipes = ref.watch(recipesControllerProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Rezepte')),
+      appBar: AppBar(
+        title: const Text('Rezepte'),
+        actions: [
+          IconButton(
+            tooltip: 'Rezept-Katalog',
+            icon: const Icon(Icons.menu_book_rounded),
+            onPressed: () => showStarterCatalogSheet(context),
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton(
         onPressed: () => _openRecipeEditor(context, ref),
         child: const Icon(Icons.add_rounded),
@@ -75,7 +85,8 @@ class _RecipesScreenState extends ConsumerState<RecipesScreen> {
               child: Padding(
                 padding: EdgeInsets.all(Spacing.xxl),
                 child: Text(
-                  'Noch keine Rezepte. Mit + ein Rezept mit Zutaten anlegen.',
+                  'Noch keine Rezepte. Mit + ein Rezept mit Zutaten anlegen, '
+                  'oder oben rechts eins aus dem Katalog übernehmen.',
                   textAlign: TextAlign.center,
                 ),
               ),

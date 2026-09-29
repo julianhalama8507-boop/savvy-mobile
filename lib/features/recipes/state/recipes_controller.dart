@@ -59,6 +59,20 @@ class RecipesController extends AutoDisposeAsyncNotifier<List<Recipe>> {
     return updated;
   }
 
+  /// POL-57 P1A: imports one starter-catalog entry as a real Recipe. The
+  /// backend is idempotent per (workspace, catalog key); if the same entry
+  /// was already imported, the existing Recipe is returned unchanged and
+  /// this simply avoids adding a duplicate to the in-memory list.
+  Future<Recipe> importStarterRecipe(String catalogKey) async {
+    final imported = await ref
+        .read(recipesRepositoryProvider)
+        .importStarterRecipe(ref.read(activeWorkspaceIdProvider), catalogKey);
+    final previous = state.valueOrNull ?? const <Recipe>[];
+    if (previous.any((r) => r.id == imported.id)) return imported;
+    state = AsyncData([...previous, imported]);
+    return imported;
+  }
+
   Future<void> deleteRecipe(Recipe recipe) async {
     final previous = state.valueOrNull;
     if (previous != null) {

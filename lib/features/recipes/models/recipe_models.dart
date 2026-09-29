@@ -163,3 +163,64 @@ class Recipe {
             .toList(),
       );
 }
+
+/// One entry of the static, first-party starter recipe catalog (POL-57
+/// P1A/P0E) — mirrors `StarterRecipeOut`. Never a persisted `Recipe` until
+/// explicitly imported via `RecipesRepository.importStarterRecipe`.
+class StarterRecipeIngredient {
+  const StarterRecipeIngredient({
+    required this.displayName,
+    required this.quantity,
+    required this.unit,
+  });
+
+  final String displayName;
+  final double quantity;
+  final String unit;
+
+  factory StarterRecipeIngredient.fromJson(Map<String, dynamic> json) =>
+      StarterRecipeIngredient(
+        displayName: json['display_name'] as String? ?? '',
+        quantity: _asDouble(json['quantity']),
+        unit: json['unit'] as String? ?? '',
+      );
+}
+
+class StarterRecipe {
+  const StarterRecipe({
+    required this.key,
+    required this.name,
+    required this.servings,
+    this.dietaryTag,
+    required this.defaultKcal,
+    required this.defaultProteinG,
+    required this.defaultCarbsG,
+    required this.defaultFatG,
+    required this.ingredients,
+  });
+
+  final String key;
+  final String name;
+  final int servings;
+  final String? dietaryTag;
+  final double defaultKcal;
+  final double defaultProteinG;
+  final double defaultCarbsG;
+  final double defaultFatG;
+  final List<StarterRecipeIngredient> ingredients;
+
+  factory StarterRecipe.fromJson(Map<String, dynamic> json) => StarterRecipe(
+        key: json['key'] as String? ?? '',
+        name: json['name'] as String? ?? '',
+        servings: _asInt(json['servings']),
+        dietaryTag: json['dietary_tag'] as String?,
+        defaultKcal: _asDouble(json['default_kcal']),
+        defaultProteinG: _asDouble(json['default_protein_g']),
+        defaultCarbsG: _asDouble(json['default_carbs_g']),
+        defaultFatG: _asDouble(json['default_fat_g']),
+        ingredients: (json['ingredients'] as List<dynamic>? ?? const [])
+            .map((i) =>
+                StarterRecipeIngredient.fromJson(i as Map<String, dynamic>))
+            .toList(),
+      );
+}
