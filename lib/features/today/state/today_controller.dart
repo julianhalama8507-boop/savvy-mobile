@@ -101,11 +101,25 @@ class TodayController extends AutoDisposeAsyncNotifier<TodayResponse> {
   /// precedence between them) and re-fetches with the new context — the
   /// backend remains the sole authority on the resulting candidate set;
   /// this method never filters/reranks anything itself.
-  Future<void> toggleContext(TodayContext ctx) async {
+  ///
+  /// POL-57 P1B: returns `true` when, after the re-fetch, there IS a
+  /// current recommendation and its `recommendationFingerprint` is
+  /// UNCHANGED from before the toggle — the caller uses this to show an
+  /// honest "Berücksichtigt für deine Empfehlung." confirmation, so a tap
+  /// that genuinely had no effect on today's top recommendation never
+  /// looks like it silently did nothing. A real fingerprint change is
+  /// already visible on its own via `NextBestActionCard`'s existing
+  /// `AnimatedSwitcher` (keyed by fingerprint) — no separate change signal
+  /// is needed for that case. `false` when there is no current
+  /// recommendation at all (nothing to truthfully claim was "considered").
+  Future<bool> toggleContext(TodayContext ctx) async {
+    final beforeFingerprint = state.valueOrNull?.nextBestAction?.recommendationFingerprint;
     final next = Set<TodayContext>.of(_activeContext);
     if (!next.remove(ctx)) next.add(ctx);
     _activeContext = next;
     await refresh();
+    final afterFingerprint = state.valueOrNull?.nextBestAction?.recommendationFingerprint;
+    return afterFingerprint != null && beforeFingerprint == afterFingerprint;
   }
 
   /// The Magic Tap: `POST /meals/{ws}/{plan_id}/done`, then a full

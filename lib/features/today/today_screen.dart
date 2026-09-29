@@ -159,11 +159,50 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
 /// `TodayController.toggleContext`). Deliberately NOT persisted anywhere
 /// on this client — a fresh `ConsumerState`/provider instance (leaving and
 /// reopening Today) always starts with both off.
-class _ContextChipRow extends ConsumerWidget {
+class _ContextChipRow extends ConsumerStatefulWidget {
   const _ContextChipRow();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_ContextChipRow> createState() => _ContextChipRowState();
+}
+
+class _ContextChipRowState extends ConsumerState<_ContextChipRow> {
+  // POL-57 P1B — which chip's toggle is currently in flight, if any (the
+  // real loading feedback that was previously entirely missing: a tap
+  // silently waited on the full Today re-fetch with no visible sign
+  // anything was happening). Also used to block a second toggle from
+  // firing mid-request.
+  TodayContext? _pending;
+
+  Future<void> _handleToggle(TodayContext ctx) async {
+    if (_pending != null) return;
+    setState(() => _pending = ctx);
+    try {
+      final unchanged = await ref
+          .read(todayControllerProvider.notifier)
+          .toggleContext(ctx);
+      if (!mounted) return;
+      // POL-57 P1B: a real fingerprint change is already visible via
+      // NextBestActionCard's own AnimatedSwitcher — this message only
+      // fires for the OTHER honest case: the toggle was received and
+      // applied, but today's top recommendation genuinely didn't need to
+      // change because of it. Never shown when there's no recommendation
+      // to have considered at all (see toggleContext's docstring).
+      if (unchanged) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Berücksichtigt für deine Empfehlung.'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _pending = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     // Rebuild trigger only — `activeContext` itself lives on the notifier
     // instance (never persisted, see its own docstring), and the notifier
     // reassigns `state` at the end of `toggleContext`, so watching the
@@ -179,9 +218,8 @@ class _ContextChipRow extends ConsumerWidget {
             (ctx) => _ContextPill(
               label: ctx.label,
               selected: active.contains(ctx),
-              onTap: () => ref
-                  .read(todayControllerProvider.notifier)
-                  .toggleContext(ctx),
+              loading: _pending == ctx,
+              onTap: _pending == null ? () => _handleToggle(ctx) : null,
             ),
           )
           .toList(growable: false),
@@ -193,12 +231,14 @@ class _ContextPill extends StatelessWidget {
   const _ContextPill({
     required this.label,
     required this.selected,
+    required this.loading,
     required this.onTap,
   });
 
   final String label;
   final bool selected;
-  final VoidCallback onTap;
+  final bool loading;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -213,6 +253,10 @@ class _ContextPill extends StatelessWidget {
           curve: Curves.easeOut,
           padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
           decoration: BoxDecoration(
+            // POL-57 P1B: an "unmistakable" selected state — the tint/
+            // border alone (unchanged below) could still read as ambiguous
+            // at a glance, so a selected chip now also always shows a
+            // leading check mark (below), never relying on color alone.
             color: selected
                 ? AppColors.primaryAccent.withValues(alpha: 0.18)
                 : AppColors.surfaceElevated,
@@ -221,13 +265,30 @@ class _ContextPill extends StatelessWidget {
               color: selected ? AppColors.primaryAccent : AppColors.border,
             ),
           ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              color: selected ? AppColors.primaryAccent : AppColors.textPrimary,
-            ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (loading) ...[
+                const SizedBox(
+                  width: 12,
+                  height: 12,
+                  child: CircularProgressIndicator(strokeWidth: 1.8),
+                ),
+                const SizedBox(width: 6),
+              ] else if (selected) ...[
+                const Icon(Icons.check_rounded,
+                    size: 14, color: AppColors.primaryAccent),
+                const SizedBox(width: 4),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: selected ? AppColors.primaryAccent : AppColors.textPrimary,
+                ),
+              ),
+            ],
           ),
         ),
       ),

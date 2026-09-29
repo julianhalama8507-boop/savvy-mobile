@@ -146,6 +146,71 @@ void main() {
     expect(repo.fetchContextCalls.last, {TodayContext.away});
   });
 
+  group('toggleContext return value (POL-57 P1B — honest change/no-change '
+      'signal for the UI)', () {
+    test('returns true when the current recommendation is present and its '
+        'fingerprint is unchanged by the toggle', () async {
+      final repo = _FakeTodayRepository()
+        ..nextBestActionJson = _actionJson(type: 'expiry', fingerprint: 'fp-stable');
+      final container = ProviderContainer(overrides: [
+        todayRepositoryProvider.overrideWithValue(repo),
+        sessionControllerProvider.overrideWith(FakeSessionController.new),
+        availabilityControllerProvider.overrideWith(FakeAvailabilityController.new),
+      ]);
+      addTearDown(container.dispose);
+      await container.read(sessionControllerProvider.future);
+      await container.read(todayControllerProvider.future);
+
+      final unchanged = await container
+          .read(todayControllerProvider.notifier)
+          .toggleContext(TodayContext.noCooking);
+
+      expect(unchanged, isTrue);
+    });
+
+    test('returns false when the toggle produces a genuinely different '
+        'recommendation', () async {
+      final repo = _FakeTodayRepository()
+        ..nextBestActionJson = _actionJson(type: 'expiry', fingerprint: 'fp-before');
+      final container = ProviderContainer(overrides: [
+        todayRepositoryProvider.overrideWithValue(repo),
+        sessionControllerProvider.overrideWith(FakeSessionController.new),
+        availabilityControllerProvider.overrideWith(FakeAvailabilityController.new),
+      ]);
+      addTearDown(container.dispose);
+      await container.read(sessionControllerProvider.future);
+      await container.read(todayControllerProvider.future);
+
+      // Simulate the backend genuinely reranking once no_cooking is active.
+      repo.nextBestActionJson =
+          _actionJson(type: 'shopping_shortfall', fingerprint: 'fp-after');
+      final unchanged = await container
+          .read(todayControllerProvider.notifier)
+          .toggleContext(TodayContext.noCooking);
+
+      expect(unchanged, isFalse);
+    });
+
+    test('returns false when there is no current recommendation at all — '
+        'never claims "considered" for nothing', () async {
+      final repo = _FakeTodayRepository()..nextBestActionJson = null;
+      final container = ProviderContainer(overrides: [
+        todayRepositoryProvider.overrideWithValue(repo),
+        sessionControllerProvider.overrideWith(FakeSessionController.new),
+        availabilityControllerProvider.overrideWith(FakeAvailabilityController.new),
+      ]);
+      addTearDown(container.dispose);
+      await container.read(sessionControllerProvider.future);
+      await container.read(todayControllerProvider.future);
+
+      final unchanged = await container
+          .read(todayControllerProvider.notifier)
+          .toggleContext(TodayContext.noCooking);
+
+      expect(unchanged, isFalse);
+    });
+  });
+
   test('replacePrimaryWithAlternative records `replaced` and swaps to the SAME alternative, unaltered', () async {
     final primaryJson = _actionJson(type: 'expiry', fingerprint: 'fp-primary');
     final altJson = _actionJson(
