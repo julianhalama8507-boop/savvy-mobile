@@ -519,27 +519,166 @@ void main() {
       expect(find.text('Alles übernehmen'), findsOneWidget);
     });
 
-    testWidgets('unknown quantity/unit pre-fills an EDITABLE, visible starting '
-        'value (1 / Stk) rather than blocking confirmation silently',
-        (tester) async {
-      final repo = FakeInventoryRepository()
-        ..nextResult = const KitchenAuditExtractionResult(
-          items: [KitchenAuditCandidate(itemName: 'Milch')],
-          provider: 'local',
+    KitchenAuditExtractionResult unknownAmountResult() =>
+        const KitchenAuditExtractionResult(
+          items: [
+            KitchenAuditCandidate(itemName: 'Reis'),
+            KitchenAuditCandidate(itemName: 'Bananen', quantity: 4, unit: 'Stk'),
+            KitchenAuditCandidate(itemName: 'Milch'),
+            KitchenAuditCandidate(itemName: 'Hähnchen', quantity: 500, unit: 'g'),
+          ],
+          provider: 'openai',
           degraded: false,
           requestId: 'req-2',
         );
+
+    Future<void> analyze(WidgetTester tester, FakeInventoryRepository repo) async {
       await tester.pumpWidget(buildTestApp(repo));
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
-
-      await tester.enterText(find.byType(TextField).first, 'etwas Milch');
+      await tester.enterText(find.byType(TextField).first, 'Reis, Bananen, Milch');
       await tester.tap(find.text('Bestand analysieren'));
       await tester.pumpAndSettle();
+    }
 
+    Finder amountField(int row) => find.byType(TextField).at(1 + row * 3 + 1);
+    Finder unitField(int row) => find.byType(TextField).at(1 + row * 3 + 2);
+
+    testWidgets('unknown quantity/unit stays EMPTY and visibly "Menge fehlt" — '
+        'never a guessed 1 / Stk', (tester) async {
+      final repo = FakeInventoryRepository()..nextResult = unknownAmountResult();
+      await analyze(tester, repo);
+
+      expect(find.text('Reis'), findsOneWidget);
       expect(find.text('Milch'), findsOneWidget);
-      expect(find.text('1'), findsOneWidget);
-      expect(find.text('Stk'), findsOneWidget);
+      // Known rows keep exactly their real values; the unknown ones show
+      // NO number and NO unit (only the hint placeholders).
+      expect(find.text('4'), findsOneWidget);
+      expect(find.text('500'), findsOneWidget);
+      expect(find.text('1'), findsNothing);
+      expect(find.text('Stk'), findsOneWidget); // only Bananen's real unit
+      String amountText(int row) =>
+          tester.widget<TextField>(amountField(row)).controller!.text;
+      String unitText(int row) =>
+          tester.widget<TextField>(unitField(row)).controller!.text;
+      // Reis (0) and Milch (2): empty controllers, "Menge fehlt" hint.
+      for (final row in [0, 2]) {
+        expect(amountText(row), isEmpty);
+        expect(unitText(row), isEmpty);
+        expect(tester.widget<TextField>(amountField(row)).decoration!.hintText,
+            'Menge fehlt');
+      }
+      expect((amountText(1), unitText(1)), ('4', 'Stk'));
+      expect((amountText(3), unitText(3)), ('500', 'g'));
+    });
+
+    testWidgets('a selected unknown candidate cannot silently persist: inline '
+        'errors, nothing saved, nothing dropped', (tester) async {
+      final repo = FakeInventoryRepository()..nextResult = unknownAmountResult();
+      await analyze(tester, repo);
+
+      await tester.ensureVisible(find.text('Alles übernehmen'));
+      await tester.tap(find.text('Alles übernehmen'));
+      await tester.pumpAndSettle();
+
+      expect(repo.addItemCalls, isEmpty);
+      expect(
+        find.text('Bitte Menge und Einheit ergänzen oder den Artikel abwählen.'),
+        findsOneWidget,
+      );
+      // Inline: Reis (0) + Milch (2) show the errors; complete rows don't.
+      String? amountError(int row) =>
+          tester.widget<TextField>(amountField(row)).decoration!.errorText;
+      String? unitError(int row) =>
+          tester.widget<TextField>(unitField(row)).decoration!.errorText;
+      for (final row in [0, 2]) {
+        expect(amountError(row), 'Menge fehlt');
+        expect(unitError(row), 'Einheit fehlt');
+      }
+      for (final row in [1, 3]) {
+        expect(amountError(row), isNull);
+        expect(unitError(row), isNull);
+      }
+      // All four candidates are still in review.
+      expect(find.byType(Checkbox), findsNWidgets(4));
+    });
+
+    testWidgets('entering a real amount + unit for the unknown rows lets '
+        'everything persist exactly as reviewed', (tester) async {
+      final repo = FakeInventoryRepository()..nextResult = unknownAmountResult();
+      await analyze(tester, repo);
+
+      await tester.enterText(amountField(0), '500');
+      await tester.enterText(unitField(0), 'g');
+      // Deselect Milch instead of guessing an amount for it.
+      await tester.tap(find.byType(Checkbox).at(2));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Alles übernehmen'));
+      await tester.tap(find.text('Alles übernehmen'));
+      await tester.pumpAndSettle();
+
+      final saved = {
+        for (final c in repo.addItemCalls)
+          c['itemName']: (c['amount'], c['unit']),
+      };
+      expect(saved, {
+        'Reis': (500.0, 'g'),
+        'Bananen': (4.0, 'Stk'),
+        'Hähnchen': (500.0, 'g'),
+      });
+      expect(saved.containsKey('Milch'), isFalse);
+    });
+
+    testWidgets('deselecting every unknown candidate lets the valid ones '
+        'persist without any edit', (tester) async {
+      final repo = FakeInventoryRepository()..nextResult = unknownAmountResult();
+      await analyze(tester, repo);
+
+      await tester.tap(find.byType(Checkbox).at(0));
+      await tester.tap(find.byType(Checkbox).at(2));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Alles übernehmen'));
+      await tester.tap(find.text('Alles übernehmen'));
+      await tester.pumpAndSettle();
+
+      expect(repo.addItemCalls.map((c) => c['itemName']), ['Bananen', 'Hähnchen']);
+    });
+
+    testWidgets('a non-positive amount is rejected like a missing one', (
+      tester,
+    ) async {
+      final repo = FakeInventoryRepository()..nextResult = unknownAmountResult();
+      await analyze(tester, repo);
+
+      await tester.enterText(amountField(0), '0');
+      await tester.enterText(unitField(0), 'g');
+      await tester.tap(find.byType(Checkbox).at(2));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Alles übernehmen'));
+      await tester.tap(find.text('Alles übernehmen'));
+      await tester.pumpAndSettle();
+
+      expect(repo.addItemCalls, isEmpty);
+      expect(find.text('Ungültig'), findsOneWidget);
+    });
+
+    testWidgets('old fully-valid payloads still work with no extra step', (
+      tester,
+    ) async {
+      final repo = FakeInventoryRepository()
+        ..nextResult = const KitchenAuditExtractionResult(
+          items: [KitchenAuditCandidate(itemName: 'Eier', quantity: 6, unit: 'Stk')],
+          provider: 'local',
+          degraded: false,
+          requestId: 'req-old',
+        );
+      await analyze(tester, repo);
+      await tester.ensureVisible(find.text('Alles übernehmen'));
+      await tester.tap(find.text('Alles übernehmen'));
+      await tester.pumpAndSettle();
+      expect(repo.addItemCalls.single['amount'], 6.0);
+      expect(repo.addItemCalls.single['unit'], 'Stk');
     });
 
     testWidgets('confirming persists the candidate and clears the review list',

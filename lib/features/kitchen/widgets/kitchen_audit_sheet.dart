@@ -32,27 +32,49 @@ Future<void> showKitchenAuditSheet(
   );
 }
 
-/// One row's editable, user-reviewed state — starts from whatever the AI
-/// candidate honestly knew, with a visible/editable quantity so an
-/// unrecognized amount is never silently invented (see
-/// [InventoryController.confirmKitchenAuditCandidates]'s doc comment for
-/// why quantity/unit are the one thing this flow cannot leave genuinely
-/// unknown).
+/// One row's editable, user-reviewed state — starts from EXACTLY what the AI
+/// candidate honestly knew. A quantity/unit the candidate did not state
+/// starts EMPTY ("Menge fehlt"), never a guessed `1` / `Stk`: unknown stays
+/// unknown, and the user must either enter a real amount + unit or
+/// deselect the row before it can be persisted (see
+/// [InventoryController.confirmKitchenAuditCandidates], which needs a real
+/// quantity for the canonical Inventory row).
 class _EditableRow {
   _EditableRow(KitchenAuditCandidate candidate)
       : itemName = candidate.itemName,
         included = true,
         nameController = TextEditingController(text: candidate.itemName),
         amountController = TextEditingController(
-          text: _formatQuantity(candidate.quantity ?? 1),
+          text: candidate.quantity == null
+              ? ''
+              : _formatQuantity(candidate.quantity!),
         ),
-        unitController = TextEditingController(text: candidate.unit ?? 'Stk');
+        unitController = TextEditingController(text: candidate.unit ?? '');
 
   String itemName;
   bool included;
+
+  /// Set once the user tried to confirm with this row still incomplete, so
+  /// inline errors appear only after an attempt (not on first render).
+  bool showErrors = false;
   final TextEditingController nameController;
   final TextEditingController amountController;
   final TextEditingController unitController;
+
+  double? get parsedAmount =>
+      double.tryParse(amountController.text.trim().replaceAll(',', '.'));
+
+  bool get amountMissing => amountController.text.trim().isEmpty;
+  bool get amountInvalid =>
+      !amountMissing && ((parsedAmount ?? 0) <= 0);
+  bool get unitMissing => unitController.text.trim().isEmpty;
+
+  /// A selected row can be persisted only with a real, positive amount, a
+  /// unit and a name.
+  bool get isComplete =>
+      nameController.text.trim().isNotEmpty &&
+      (parsedAmount ?? 0) > 0 &&
+      !unitMissing;
 
   static String _formatQuantity(double value) => value == value.roundToDouble()
       ? value.toStringAsFixed(0)
@@ -134,20 +156,28 @@ class _KitchenAuditSheetState extends ConsumerState<KitchenAuditSheet> {
     final selected = rows.where((r) => r.included).toList();
     if (selected.isEmpty) return;
 
-    final items = <ConfirmedKitchenAuditItem>[];
-    for (final row in selected) {
-      final name = row.nameController.text.trim();
-      final amount = double.tryParse(
-        row.amountController.text.trim().replaceAll(',', '.'),
-      );
-      final unit = row.unitController.text.trim();
-      if (name.isEmpty || amount == null || amount <= 0 || unit.isEmpty) {
-        setState(() => _error =
-            'Bitte für "${row.itemName}" eine gültige Menge und Einheit angeben.');
-        return;
-      }
-      items.add(ConfirmedKitchenAuditItem(itemName: name, amount: amount, unit: unit));
+    // Review boundary: nothing is persisted while ANY selected row is
+    // incomplete. Incomplete rows get inline errors; the user enters a real
+    // amount + unit or deselects the row. Nothing is auto-filled or dropped.
+    final incomplete = selected.where((r) => !r.isComplete).toList();
+    if (incomplete.isNotEmpty) {
+      setState(() {
+        for (final row in incomplete) {
+          row.showErrors = true;
+        }
+        _error = 'Bitte Menge und Einheit ergänzen oder den Artikel abwählen.';
+      });
+      return;
     }
+
+    final items = <ConfirmedKitchenAuditItem>[
+      for (final row in selected)
+        ConfirmedKitchenAuditItem(
+          itemName: row.nameController.text.trim(),
+          amount: row.parsedAmount!,
+          unit: row.unitController.text.trim(),
+        ),
+    ];
 
     setState(() {
       _confirming = true;
@@ -470,10 +500,24 @@ class _CandidateEditRow extends StatelessWidget {
             child: TextField(
               controller: row.amountController,
               enabled: row.included,
+              onChanged: (_) => onChanged(),
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
               style: theme.textTheme.bodyMedium,
-              decoration: const InputDecoration(isDense: true, hintText: 'Menge'),
+              decoration: InputDecoration(
+                isDense: true,
+                // A missing amount is shown as such — never a guessed value.
+                hintText: 'Menge fehlt',
+                hintStyle: row.included && row.amountMissing
+                    ? const TextStyle(color: AppColors.warning)
+                    : null,
+                errorText: row.included && row.showErrors
+                    ? (row.amountMissing
+                        ? 'Menge fehlt'
+                        : (row.amountInvalid ? 'Ungültig' : null))
+                    : null,
+                errorStyle: const TextStyle(fontSize: 10),
+              ),
             ),
           ),
           const SizedBox(width: 6),
@@ -481,8 +525,16 @@ class _CandidateEditRow extends StatelessWidget {
             child: TextField(
               controller: row.unitController,
               enabled: row.included,
+              onChanged: (_) => onChanged(),
               style: theme.textTheme.bodyMedium,
-              decoration: const InputDecoration(isDense: true, hintText: 'Einheit'),
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: 'Einheit',
+                errorText: row.included && row.showErrors && row.unitMissing
+                    ? 'Einheit fehlt'
+                    : null,
+                errorStyle: const TextStyle(fontSize: 10),
+              ),
             ),
           ),
         ],
