@@ -179,6 +179,7 @@ class ApiClient {
     required String filename,
     required String contentType,
     CancelToken? cancelToken,
+    Duration? receiveTimeout,
   }) async {
     final formData = FormData.fromMap({
       'file': MultipartFile.fromBytes(
@@ -192,6 +193,11 @@ class ApiClient {
         path,
         data: formData,
         cancelToken: cancelToken,
+        // A per-call budget for slow uploads (e.g. receipt vision
+        // extraction); everything else keeps the app-wide timeout.
+        options: receiveTimeout == null
+            ? null
+            : Options(receiveTimeout: receiveTimeout),
       ),
     );
     return response ?? const <String, dynamic>{};

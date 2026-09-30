@@ -9,6 +9,10 @@ import '../models/purchase_draft.dart';
 /// canonical Purchase command (`/purchases/{ws}`, unchanged by this SPEC).
 /// Barcode input reuses the existing product-lookup endpoint via
 /// `IntegrationsRepository.lookupBarcode` — no new call for it here.
+/// Receive budget for the receipt-extraction upload — above the backend's
+/// 30 s vision timeout so the server, not the client, decides when it gives up.
+const Duration receiptExtractionReceiveTimeout = Duration(seconds: 45);
+
 class PurchasesRepository {
   PurchasesRepository(this._client);
 
@@ -28,6 +32,10 @@ class PurchasesRepository {
       bytes: bytes,
       filename: filename,
       contentType: contentType,
+      // Vision extraction of a real receipt photo takes >10 s (the backend
+      // allows it up to 30 s); the app-wide 12 s receive timeout would cut
+      // it off. Keep a margin above the backend's own limit.
+      receiveTimeout: receiptExtractionReceiveTimeout,
     );
     return ReceiptDraftResult.fromJson(json);
   }
