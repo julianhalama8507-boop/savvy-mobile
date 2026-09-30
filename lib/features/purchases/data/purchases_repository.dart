@@ -40,6 +40,37 @@ class PurchasesRepository {
     return ReceiptDraftResult.fromJson(json);
   }
 
+  /// Read-only prefill for a receipt under review: remembered names/package
+  /// sizes (this workspace's own confirmed corrections, or the local barcode
+  /// catalog) and an expiry ESTIMATE per line. Returns one hit per input
+  /// line, in order.
+  Future<List<ReceiptMemoryHit>> lookupReceiptMemory(
+    String workspaceId, {
+    String? merchant,
+    required List<PurchaseDraftLine> lines,
+  }) async {
+    final json = await _client.postObject(
+      '/purchases/$workspaceId/receipt-memory/lookup',
+      body: {
+        if (merchant != null && merchant.trim().isNotEmpty) 'merchant': merchant.trim(),
+        'purchased_on': DateTime.now().toIso8601String().split('T').first,
+        'lines': [
+          for (final l in lines)
+            {
+              'receipt_label': l.receiptLabel,
+              if (l.barcode != null && l.barcode!.isNotEmpty) 'barcode': l.barcode,
+              if (l.itemName != null && l.itemName!.trim().isNotEmpty)
+                'item_name': l.itemName!.trim(),
+              if (l.storageLocation != null) 'storage_location': l.storageLocation,
+            },
+        ],
+      },
+    );
+    return (json['lines'] as List<dynamic>? ?? const [])
+        .map((e) => ReceiptMemoryHit.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
   /// Confirms a reviewed [PurchaseDraft] via the canonical, pre-existing
   /// `POST /purchases/{workspace_id}` — the one and only place any of the
   /// three input methods (receipt/barcode/manual) ever creates real

@@ -21,6 +21,14 @@ import 'support/fake_availability_controller.dart';
 /// `purchase_draft_controller_test.dart`'s private `_RecordingPurchasesRepository`,
 /// which is file-private there.
 class _FakePurchasesRepository implements PurchasesRepository {
+  @override
+  Future<List<ReceiptMemoryHit>> lookupReceiptMemory(
+    String workspaceId, {
+    String? merchant,
+    required List<PurchaseDraftLine> lines,
+  }) async =>
+      const [];
+
   ReceiptDraftResult? nextReceiptResult;
   Object? nextReceiptError;
   PurchaseConfirmResult? nextConfirmResult;

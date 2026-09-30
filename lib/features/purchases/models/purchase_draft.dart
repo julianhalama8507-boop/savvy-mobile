@@ -14,6 +14,13 @@ import '../../finance/models/finance_models.dart';
 
 double? _asDoubleOrNull(dynamic v) => v == null ? null : (v as num).toDouble();
 
+String _isoDay(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+/// `dd.MM.` — the short form used for expiry hints.
+String formatDayMonth(DateTime d) =>
+    '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}.';
+
 /// Where a draft line's initial values came from — purely informational
 /// (drives the review UI), never sent to the backend.
 enum PurchaseLineSource { receipt, barcode, manual }
@@ -63,7 +70,25 @@ class PurchaseDraftLine {
     this.confidence = PurchaseLineConfidence.unknown,
     this.exclusionReason,
     this.userInclusionOverride,
+    this.receiptLabel,
+    this.memorySource,
+    this.expirationDate,
+    this.expirationIsEstimate = false,
   });
+
+  /// The retailer text this receipt line was read from, sent on confirm so
+  /// the workspace can remember a correction. Never changed by edits.
+  final String? receiptLabel;
+
+  /// Where an applied prefill came from (`barcode_catalog` |
+  /// `workspace_alias`), purely informational.
+  final String? memorySource;
+
+  /// Expiry for the resulting Inventory item. [expirationIsEstimate] is
+  /// true only while this is the untouched suggestion; any edit makes it
+  /// a user-confirmed date. `null` = unknown (never fabricated).
+  final DateTime? expirationDate;
+  final bool expirationIsEstimate;
 
   /// Optional packaging snapshot ("2 × 500 g"): number of packages and the
   /// physical size of ONE package (`g`/`kg`/`ml`/`l`). A package SIZE is
@@ -167,6 +192,10 @@ class PurchaseDraftLine {
     bool clearFulfillsShoppingListItemId = false,
     bool? userInclusionOverride,
     bool clearUserInclusionOverride = false,
+    String? memorySource,
+    DateTime? expirationDate,
+    bool? expirationIsEstimate,
+    bool clearExpiration = false,
   }) {
     return PurchaseDraftLine(
       id: id,
@@ -197,6 +226,13 @@ class PurchaseDraftLine {
       userInclusionOverride: clearUserInclusionOverride
           ? null
           : (userInclusionOverride ?? this.userInclusionOverride),
+      receiptLabel: receiptLabel,
+      memorySource: memorySource ?? this.memorySource,
+      expirationDate:
+          clearExpiration ? null : (expirationDate ?? this.expirationDate),
+      expirationIsEstimate: clearExpiration
+          ? false
+          : (expirationIsEstimate ?? this.expirationIsEstimate),
     );
   }
 
@@ -217,6 +253,15 @@ class PurchaseDraftLine {
         },
         if (lineTotal != null) 'line_total': lineTotal,
         if (barcode != null && barcode!.isNotEmpty) 'barcode': barcode,
+        if (source == PurchaseLineSource.receipt &&
+            receiptLabel != null &&
+            receiptLabel!.trim().isNotEmpty)
+          'receipt_label': receiptLabel!.trim(),
+        if (expirationDate != null) ...{
+          'expiration_date': _isoDay(expirationDate!),
+          'expiration_source':
+              expirationIsEstimate ? 'estimated' : 'user_confirmed',
+        },
         if (isFood != null) 'is_food': isFood,
         if (storageLocation != null) 'storage_location': storageLocation,
         if (isMealPrep != null) 'is_meal_prep': isMealPrep,
@@ -224,6 +269,96 @@ class PurchaseDraftLine {
         if (fulfillsShoppingListItemId != null)
           'fulfills_shopping_list_item_id': fulfillsShoppingListItemId,
       };
+}
+
+/// One line of the read-only `receipt-memory/lookup` answer: what this
+/// workspace already confirmed about a receipt label, plus an expiry
+/// ESTIMATE. Both are suggestions for the review, never facts.
+class ReceiptMemoryMatch {
+  const ReceiptMemoryMatch({
+    required this.source,
+    required this.displayName,
+    this.barcode,
+    this.packageSizeAmount,
+    this.packageSizeUnit,
+  });
+
+  final String source;
+  final String displayName;
+  final String? barcode;
+  final double? packageSizeAmount;
+  final String? packageSizeUnit;
+}
+
+class ReceiptMemoryHit {
+  const ReceiptMemoryHit({this.match, this.expirySuggestion});
+
+  final ReceiptMemoryMatch? match;
+  final DateTime? expirySuggestion;
+
+  factory ReceiptMemoryHit.fromJson(Map<String, dynamic> json) {
+    final m = json['match'] as Map<String, dynamic>?;
+    final e = json['expiry_suggestion'] as Map<String, dynamic>?;
+    return ReceiptMemoryHit(
+      match: m == null
+          ? null
+          : ReceiptMemoryMatch(
+              source: m['source'] as String? ?? 'workspace_alias',
+              displayName: m['display_name'] as String? ?? '',
+              barcode: m['barcode'] as String?,
+              packageSizeAmount: _asDoubleOrNull(m['package_size_amount']),
+              packageSizeUnit: m['package_size_unit'] as String?,
+            ),
+      expirySuggestion:
+          e == null ? null : DateTime.tryParse(e['expires_on'] as String? ?? ''),
+    );
+  }
+}
+
+/// Applies a memory/estimate hit to a freshly extracted receipt line.
+///
+/// Priority (user stays in control, review is never skipped): what the
+/// receipt itself printed wins, then the remembered values, then the AI
+/// draft. Concretely: a remembered name replaces the AI draft name; a
+/// remembered package size is used only when the receipt printed neither a
+/// package size nor a physical quantity, and the package COUNT is taken
+/// only from a whole number the receipt stated (never assumed to be 1).
+PurchaseDraftLine applyReceiptMemory(PurchaseDraftLine line, ReceiptMemoryHit? hit) {
+  if (hit == null) return line;
+  var out = line;
+  final match = hit.match;
+  if (match != null && match.displayName.trim().isNotEmpty) {
+    out = out.copyWith(
+      itemName: match.displayName.trim(),
+      barcode: match.barcode,
+      memorySource: match.source,
+    );
+    final size = match.packageSizeAmount;
+    final sizeUnit = match.packageSizeUnit;
+    final unitLower = out.unit?.trim().toLowerCase();
+    final statedPhysical = out.amount != null &&
+        unitLower != null &&
+        const {'g', 'kg', 'ml', 'l'}.contains(unitLower);
+    if (!out.hasPackageSize && size != null && sizeUnit != null && !statedPhysical) {
+      final stated = out.amount;
+      final count = (stated != null && stated >= 1 && stated == stated.roundToDouble())
+          ? stated.toInt()
+          : null;
+      final total = PurchaseDraftLine.totalFromPackages(count, size);
+      out = out.copyWith(
+        packageCount: count,
+        packageSizeAmount: size,
+        packageSizeUnit: sizeUnit,
+        amount: total,
+        clearAmount: total == null,
+        unit: sizeUnit,
+      );
+    }
+  }
+  if (hit.expirySuggestion != null && out.expirationDate == null) {
+    out = out.copyWith(expirationDate: hit.expirySuggestion, expirationIsEstimate: true);
+  }
+  return out;
 }
 
 /// One candidate line as the backend's receipt-draft extraction reported
@@ -299,6 +434,9 @@ class ReceiptDraftLineCandidate {
         lineTotal: lineTotal,
         barcode: barcode,
         isFood: isFood,
+        receiptLabel: (itemName?.trim().isNotEmpty ?? false)
+            ? itemName!.trim()
+            : (rawText.trim().isEmpty ? null : rawText.trim()),
         kind: _kindFromApi(kind),
         confidence: _confidenceFromApi(confidence),
         exclusionReason: exclusionReason,

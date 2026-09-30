@@ -114,9 +114,14 @@ class PurchaseDraftController extends AutoDisposeNotifier<PurchaseDraftState> {
             contentType: contentType,
           );
 
-      final newLines = [
+      var newLines = [
         for (final candidate in result.lines) candidate.toDraftLine(generateIdempotencyKey()),
       ];
+      newLines = await _prefillFromMemory(
+        workspaceId,
+        state.draft.merchant ?? result.merchant,
+        newLines,
+      );
 
       final next = state.draft.copyWith(
         lines: [...state.draft.lines, ...newLines],
@@ -156,6 +161,39 @@ class PurchaseDraftController extends AutoDisposeNotifier<PurchaseDraftState> {
         receiptMessage: 'Kassenbon konnte nicht verarbeitet werden.',
       );
       analytics.capture(CaptureFailed.forReceiptExtraction(error: e));
+    }
+  }
+
+  /// Best-effort prefill from the workspace's confirmed receipt memory and
+  /// the expiry estimator. It only ever PRE-FILLS editable review fields: if
+  /// the lookup fails the receipt is still fully reviewable (unprefilled),
+  /// so this deliberately never blocks or fails the extraction.
+  Future<List<PurchaseDraftLine>> _prefillFromMemory(
+    String workspaceId,
+    String? merchant,
+    List<PurchaseDraftLine> lines,
+  ) async {
+    final eligible = [
+      for (var i = 0; i < lines.length; i++)
+        if (lines[i].kind != PurchaseLineKind.excluded &&
+            (lines[i].receiptLabel?.isNotEmpty ?? false))
+          i,
+    ];
+    if (eligible.isEmpty) return lines;
+    try {
+      final hits = await ref.read(purchasesRepositoryProvider).lookupReceiptMemory(
+            workspaceId,
+            merchant: merchant,
+            lines: [for (final i in eligible) lines[i]],
+          );
+      if (hits.length != eligible.length) return lines;
+      final out = [...lines];
+      for (var k = 0; k < eligible.length; k++) {
+        out[eligible[k]] = applyReceiptMemory(lines[eligible[k]], hits[k]);
+      }
+      return out;
+    } on ApiException {
+      return lines;
     }
   }
 
@@ -247,6 +285,7 @@ class PurchaseDraftController extends AutoDisposeNotifier<PurchaseDraftState> {
     int? packageCount,
     double? packageSizeAmount,
     String? packageSizeUnit,
+    DateTime? expirationDate,
   }) {
     final line = PurchaseDraftLine(
       id: generateIdempotencyKey(),
@@ -264,6 +303,7 @@ class PurchaseDraftController extends AutoDisposeNotifier<PurchaseDraftState> {
       isMealPrep: isMealPrep,
       ownership: ownership,
       fulfillsShoppingListItemId: fulfillsShoppingListItemId,
+      expirationDate: expirationDate,
       kind: PurchaseLineKind.product,
       confidence: PurchaseLineConfidence.unknown,
     );

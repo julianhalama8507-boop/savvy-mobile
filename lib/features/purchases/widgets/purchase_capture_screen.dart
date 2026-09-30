@@ -396,6 +396,14 @@ class _DraftLineTile extends ConsumerWidget {
     if (line.lineTotal != null) {
       subtitleParts.add('${line.lineTotal!.toStringAsFixed(2)} €');
     }
+    if (line.expirationDate != null && !line.isExcluded) {
+      subtitleParts.add(line.expirationIsEstimate
+          ? 'Haltbar ca. ${formatDayMonth(line.expirationDate!)} (geschätzt)'
+          : 'Haltbar bis ${formatDayMonth(line.expirationDate!)}');
+    }
+    if (line.memorySource != null && !line.isExcluded) {
+      subtitleParts.add('aus deiner Erinnerung');
+    }
     if (line.isExcluded) {
       subtitleParts.add(line.exclusionReason ?? 'ausgeschlossen');
     } else if (line.needsReview) {

@@ -71,6 +71,8 @@ class _PurchaseLineFormState extends ConsumerState<_PurchaseLineForm> {
   bool? _isFood;
   int? _fulfillsShoppingListItemId;
   late ItemOwnership _ownership;
+  DateTime? _expiration;
+  late bool _expirationIsEstimate;
   String? _error;
 
   @override
@@ -94,6 +96,8 @@ class _PurchaseLineFormState extends ConsumerState<_PurchaseLineForm> {
     _isFood = line?.isFood;
     _fulfillsShoppingListItemId = line?.fulfillsShoppingListItemId;
     _ownership = line?.ownership ?? const ItemOwnership();
+    _expiration = line?.expirationDate;
+    _expirationIsEstimate = line?.expirationIsEstimate ?? false;
   }
 
   @override
@@ -172,6 +176,7 @@ class _PurchaseLineFormState extends ConsumerState<_PurchaseLineForm> {
         isFood: _isFood,
         ownership: _ownership,
         fulfillsShoppingListItemId: _fulfillsShoppingListItemId,
+        expirationDate: _expiration,
       );
     } else {
       controller.updateLine(
@@ -194,10 +199,28 @@ class _PurchaseLineFormState extends ConsumerState<_PurchaseLineForm> {
           fulfillsShoppingListItemId: _fulfillsShoppingListItemId,
           clearFulfillsShoppingListItemId: _fulfillsShoppingListItemId == null,
           userInclusionOverride: true,
+          expirationDate: _expiration,
+          expirationIsEstimate: _expirationIsEstimate,
+          clearExpiration: _expiration == null,
         ),
       );
     }
     Navigator.of(context).pop();
+  }
+
+  Future<void> _pickExpiration() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _expiration ?? now.add(const Duration(days: 7)),
+      firstDate: now.subtract(const Duration(days: 30)),
+      lastDate: now.add(const Duration(days: 365 * 5)),
+    );
+    if (picked == null) return;
+    setState(() {
+      _expiration = picked;
+      _expirationIsEstimate = false; // the user's own date
+    });
   }
 
   List<ShoppingItem> _possibleShoppingMatches(BuildContext context) {
@@ -384,6 +407,36 @@ class _PurchaseLineFormState extends ConsumerState<_PurchaseLineForm> {
                 ),
               ),
               const SizedBox(height: 16),
+              Text('HALTBAR BIS', style: theme.textTheme.labelMedium),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _expiration == null
+                          ? 'Unbekannt'
+                          : _expirationIsEstimate
+                              ? 'ca. ${formatDayMonth(_expiration!)} · geschätzt'
+                              : formatDayMonth(_expiration!),
+                      key: const ValueKey('expiry-label'),
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _pickExpiration,
+                    child: Text(_expiration == null ? 'Datum angeben' : 'Ändern'),
+                  ),
+                  if (_expiration != null)
+                    TextButton(
+                      onPressed: () => setState(() {
+                        _expiration = null;
+                        _expirationIsEstimate = false;
+                      }),
+                      child: const Text('Entfernen'),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
               Text('LEBENSMITTEL?', style: theme.textTheme.labelMedium),
               const SizedBox(height: 8),
               Wrap(
