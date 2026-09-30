@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/domain_sync.dart';
+import '../../../app/navigation.dart';
 import '../../auth/state/session_controller.dart';
 import '../data/finance_repository.dart';
 import '../models/finance_models.dart';
@@ -49,6 +51,23 @@ class FinanceController extends AutoDisposeAsyncNotifier<FinanceOverview> {
     // refreshed the overview (a new expense, a settlement, a consumption)
     // must not leave a stale history list behind.
     ref.invalidate(expenseHistoryProvider);
+  }
+
+  /// Refreshes once when the Finance world becomes the active page again.
+  ///
+  /// The five worlds live in a kept-alive `PageView`, so returning to Finance
+  /// does not rebuild this controller; without this, data changed elsewhere
+  /// (another device, another member) stays stale until a pull-to-refresh.
+  /// Unlike [refresh], a failure here never replaces a usable screen with an
+  /// error card: the previous data stays visible and pull-to-refresh / the
+  /// retry affordance remain available.
+  Future<void> refreshOnActivation() async {
+    final previous = state.valueOrNull;
+    if (state.isLoading) return; // the first load is already in flight
+    await refresh();
+    if (previous != null && state.hasError) {
+      state = AsyncData(previous);
+    }
   }
 
   /// "Ausgabe löschen" — removes one expense and reverses exactly its own
@@ -152,4 +171,22 @@ final expenseHistoryProvider =
   return ref
       .watch(financeRepositoryProvider)
       .fetchExpenses(ref.watch(activeWorkspaceIdProvider));
+});
+
+/// Refreshes Finance exactly once each time the Finance world becomes the
+/// active page (bottom-nav tap, swipe that settles, or a programmatic jump —
+/// all of them write [selectedTabProvider]). It fires on a tab CHANGE only, so
+/// ordinary rebuilds, or staying on Finance, never refetch.
+///
+/// When the controller does not exist yet (the page is built lazily on first
+/// visit) its own first build performs the initial load, so nothing is
+/// refreshed here — that would fetch twice.
+final financeActivationRefreshProvider = Provider<void>((ref) {
+  ref.listen<SavvyTab>(selectedTabProvider, (previous, next) {
+    if (next != SavvyTab.finance || previous == SavvyTab.finance) return;
+    if (!ref.exists(financeControllerProvider)) return;
+    unawaited(
+      ref.read(financeControllerProvider.notifier).refreshOnActivation(),
+    );
+  });
 });

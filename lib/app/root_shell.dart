@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/calories/calories_screen.dart';
 import '../features/finance/finance_screen.dart';
+import '../features/finance/state/finance_controller.dart';
 import '../features/kitchen/kitchen_screen.dart';
 import '../features/shopping/shopping_screen.dart';
 import '../features/today/today_screen.dart';
@@ -102,6 +103,9 @@ class _RootShellState extends ConsumerState<RootShell> {
         animateToWorld(_controller, next.index);
       }
     });
+
+    // Refreshes Finance once each time its world becomes active again.
+    ref.watch(financeActivationRefreshProvider);
 
     final tab = ref.watch(selectedTabProvider);
 
