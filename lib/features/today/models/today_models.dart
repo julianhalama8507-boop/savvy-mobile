@@ -145,6 +145,55 @@ class Recipe {
       };
 }
 
+/// Mirrors `TodayPlannedFocusOut`: the one planned meal Today leads with.
+/// Every ingredient field is nullable on purpose — `null` means the backend
+/// could not read a recipe for this meal (unknown), never "0 available".
+class TodayPlannedFocus {
+  const TodayPlannedFocus({
+    required this.mealId,
+    required this.recipeId,
+    required this.name,
+    required this.slot,
+    required this.servings,
+    required this.overdue,
+    required this.ingredientsTotal,
+    required this.ingredientsAvailable,
+    required this.missingIngredientNames,
+    required this.makeable,
+    required this.otherPendingCount,
+  });
+
+  final String mealId;
+  final String? recipeId;
+  final String name;
+  final String slot;
+  final int servings;
+  final bool overdue;
+  final int? ingredientsTotal;
+  final int? ingredientsAvailable;
+  final List<String> missingIngredientNames;
+  final bool? makeable;
+  final int otherPendingCount;
+
+  factory TodayPlannedFocus.fromJson(Map<String, dynamic> json) =>
+      TodayPlannedFocus(
+        mealId: json['meal_id'] as String? ?? '',
+        recipeId: json['recipe_id'] as String?,
+        name: json['name'] as String? ?? '',
+        slot: json['slot'] as String? ?? '',
+        servings: (json['servings'] as num?)?.toInt() ?? 1,
+        overdue: json['overdue'] as bool? ?? false,
+        ingredientsTotal: (json['ingredients_total'] as num?)?.toInt(),
+        ingredientsAvailable: (json['ingredients_available'] as num?)?.toInt(),
+        missingIngredientNames:
+            (json['missing_ingredient_names'] as List<dynamic>? ?? const [])
+                .map((e) => e.toString())
+                .toList(),
+        makeable: json['makeable'] as bool?,
+        otherPendingCount: (json['other_pending_count'] as num?)?.toInt() ?? 0,
+      );
+}
+
 /// Mirrors `MealPlanOut`.
 class MealPlanItem {
   const MealPlanItem({
@@ -728,6 +777,7 @@ class TodayResponse {
     required this.tiles,
     required this.macros,
     required this.plan,
+    this.plannedFocus,
   });
 
   final String workspaceId;
@@ -757,6 +807,10 @@ class TodayResponse {
   final MacroSummary macros;
   final List<MealPlanItem> plan;
 
+  /// The planned meal Today should lead with; `null` when nothing is
+  /// pending or a no-cooking/away context is active.
+  final TodayPlannedFocus? plannedFocus;
+
   bool get dayComplete => dayState == 'DAY_COMPLETE';
 
   factory TodayResponse.fromJson(Map<String, dynamic> json) => TodayResponse(
@@ -779,6 +833,10 @@ class TodayResponse {
         plan: (json['plan'] as List<dynamic>? ?? const [])
             .map((p) => MealPlanItem.fromJson(p as Map<String, dynamic>))
             .toList(),
+        plannedFocus: json['planned_focus'] is Map<String, dynamic>
+            ? TodayPlannedFocus.fromJson(
+                json['planned_focus'] as Map<String, dynamic>)
+            : null,
       );
 
   Map<String, dynamic> toJson() => {

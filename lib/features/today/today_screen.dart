@@ -15,6 +15,7 @@ import 'widgets/budget_inventory_chart.dart';
 import 'widgets/live_dashboard_tiles.dart';
 import 'widgets/macro_donut_card.dart';
 import 'widgets/next_best_action_card.dart';
+import 'widgets/planned_focus_card.dart';
 import 'widgets/weekly_planner_entry_card.dart';
 
 /// The Today Experience — Savvy's Dashboard world (SPEC-003.1, refined by
@@ -83,15 +84,27 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                   const _BusyBanner(),
                   const SizedBox(height: Spacing.sm),
                 ],
-                // Dashboard Hero — SPEC-016A's Next Best Action.
-                AppearFadeSlide(
-                  child: NextBestActionCard(
-                    action: data.nextBestAction,
-                    dayState: data.dayState,
-                    alternatives: data.alternatives,
+                // A real planned meal leads: what, when, and the one next
+                // action. Without one, the Next Best Action below is the hero.
+                if (data.plannedFocus != null) ...[
+                  AppearFadeSlide(
+                    child: PlannedFocusCard(focus: data.plannedFocus!),
                   ),
-                ),
-                const SizedBox(height: Spacing.md),
+                  const SizedBox(height: Spacing.md),
+                ],
+                // Dashboard Hero — SPEC-016A's Next Best Action. Skipped
+                // only when it is the very same planned meal the focus card
+                // above already presents (never two cards for one meal).
+                if (!_focusCoversAction(data)) ...[
+                  AppearFadeSlide(
+                    child: NextBestActionCard(
+                      action: data.nextBestAction,
+                      dayState: data.dayState,
+                      alternatives: data.alternatives,
+                    ),
+                  ),
+                  const SizedBox(height: Spacing.md),
+                ],
                 // Nutrition Hero — calories / health, carrying the green accent.
                 AppearFadeSlide(
                   delay: const Duration(milliseconds: 60),
@@ -133,6 +146,15 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
         ),
       ),
     );
+  }
+
+  static bool _focusCoversAction(TodayResponse data) {
+    final action = data.nextBestAction;
+    final focus = data.plannedFocus;
+    return focus != null &&
+        action != null &&
+        action.type == NextBestActionType.plannedMeal &&
+        action.action.planId == focus.mealId;
   }
 
   // SPEC-016A: the Magic Tap ("Eaten") / skip / reroll handlers that used
