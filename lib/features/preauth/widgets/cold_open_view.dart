@@ -121,8 +121,12 @@ class ColdOpenView extends StatelessWidget {
                     ),
                     const SizedBox(height: Spacing.sm),
                     TextButton(
+                      // The CTA zone sits on the light snow ground
+                      // ([AppColors.frostForeground]); this text must be
+                      // dark to be readable — it used to be drawn in that
+                      // same ground colour, i.e. invisible.
                       style: TextButton.styleFrom(
-                        foregroundColor: AppColors.frostForeground,
+                        foregroundColor: AppColors.frostShadow,
                       ),
                       onPressed: onSecondary,
                       child: const Text('Ich habe schon ein Konto'),

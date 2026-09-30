@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:savvy/core/network/api_exception.dart';
+import 'package:savvy/core/theme/app_colors.dart';
 import 'package:savvy/features/preauth/preauth_screen.dart';
 import 'package:savvy/features/preauth/widgets/calibration_line.dart';
 import 'package:savvy/features/preauth/widgets/polar_background.dart';
@@ -408,6 +409,27 @@ void main() {
       // Native may autofocus; Web must not.
       if (kIsWeb) expect(field.focusNode!.hasFocus, isFalse);
     });
+  });
+
+  group('secondary CTA legibility', () {
+    double luminance(Color c) => c.computeLuminance();
+    double contrast(Color a, Color b) {
+      final l1 = luminance(a), l2 = luminance(b);
+      final hi = l1 > l2 ? l1 : l2, lo = l1 > l2 ? l2 : l1;
+      return (hi + 0.05) / (lo + 0.05);
+    }
+
+    testWidgets(
+      '"Ich habe schon ein Konto" is readable against the snow ground it sits on',
+      (tester) async {
+        await pumpPreAuthScreen(tester);
+        final button = tester.widget<TextButton>(
+          find.widgetWithText(TextButton, 'Ich habe schon ein Konto'),
+        );
+        final fg = button.style!.foregroundColor!.resolve(<WidgetState>{})!;
+        expect(contrast(fg, AppColors.frostForeground), greaterThanOrEqualTo(4.5));
+      },
+    );
   });
 
   group('CTA visibility and accessibility', () {
