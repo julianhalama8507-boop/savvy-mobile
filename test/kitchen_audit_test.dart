@@ -54,6 +54,11 @@ class FakeInventoryRepository implements InventoryRepository {
       throw UnimplementedError();
 
   @override
+  Future<ConsumptionReversalResult> reverseConsumption(
+          String workspaceId, int eventId) async =>
+      throw UnimplementedError();
+
+  @override
   Future<DiscardResult> discard(String workspaceId, int itemId,
           {bool asWaste = true}) async =>
       throw UnimplementedError();

@@ -151,6 +151,22 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
     return result;
   }
 
+  /// "Rückgängig" right after a consumption: corrects it with compensating
+  /// events (see [InventoryRepository.reverseConsumption]). Everything the
+  /// consumption touched — stock, household balances, Finance, Today — is
+  /// refreshed afterwards, even when the backend refuses, so the UI never
+  /// keeps a stale picture. Throws [ApiException] on refusal (409 =
+  /// no longer safely reversible).
+  Future<ConsumptionReversalResult> reverseConsumption(int eventId) async {
+    try {
+      return await ref
+          .read(inventoryRepositoryProvider)
+          .reverseConsumption(ref.read(activeWorkspaceIdProvider), eventId);
+    } finally {
+      await syncAllDomains(ref);
+    }
+  }
+
   /// Swipe left → discards the item as waste.
   ///
   /// `POST /inventory/{ws}/{id}/discard` does NOT write to any Finance

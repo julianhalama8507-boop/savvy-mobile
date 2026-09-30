@@ -3352,6 +3352,26 @@
         "shape": "empty",
         "required": {}
       }
+    },
+    {
+      "id": "inventory_reverse_consumption",
+      "source_file": "lib/features/kitchen/data/inventory_repository.dart",
+      "source_method": "reverseConsumption",
+      "method": "POST",
+      "path": "/inventory/{workspace_id}/consumptions/{inventory_event_id}/reverse",
+      "path_params": [
+        "workspace_id",
+        "inventory_event_id"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     }
   ],
   "inactive_callsite_allowlist": []

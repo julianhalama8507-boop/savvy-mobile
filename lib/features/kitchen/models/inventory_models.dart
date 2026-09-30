@@ -387,10 +387,15 @@ class HouseholdObligationNotice {
 /// `POST /inventory/{ws}/{id}/consume`: the post-consume item snapshot plus
 /// the household obligation this consumption created, if any.
 class ConsumeResult {
-  const ConsumeResult({required this.item, this.obligation});
+  const ConsumeResult({required this.item, this.obligation, this.eventId});
 
   final InventoryItem item;
   final HouseholdObligationNotice? obligation;
+
+  /// The factual consume event this call recorded — the handle
+  /// `POST /inventory/{ws}/consumptions/{id}/reverse` needs to correct a
+  /// mistaken consumption. Null only for a backend that predates it.
+  final int? eventId;
 
   factory ConsumeResult.fromJson(Map<String, dynamic> json) {
     final raw = json['household_obligation'];
@@ -399,8 +404,62 @@ class ConsumeResult {
       obligation: raw is Map<String, dynamic>
           ? HouseholdObligationNotice.fromJson(raw)
           : null,
+      eventId: (json['inventory_event_id'] as num?)?.toInt(),
     );
   }
+}
+
+/// `POST /inventory/{ws}/consumptions/{id}/reverse`: a mistaken consumption
+/// was corrected with compensating events (history is kept). [obligation] is
+/// present only when the consumption had created a real debt that was
+/// reversed with it; [replayed] is true when this exact correction had
+/// already been made (nothing changed again).
+class ConsumptionReversalResult {
+  const ConsumptionReversalResult({
+    required this.itemName,
+    required this.restoredAmount,
+    required this.unit,
+    this.obligation,
+    required this.replayed,
+  });
+
+  final String itemName;
+  final double restoredAmount;
+  final String unit;
+  final ReversedObligationNotice? obligation;
+  final bool replayed;
+
+  factory ConsumptionReversalResult.fromJson(Map<String, dynamic> json) {
+    final raw = json['obligation_reversed'];
+    return ConsumptionReversalResult(
+      itemName: json['item_name'] as String? ?? '',
+      restoredAmount: _asDouble(json['restored_amount']),
+      unit: json['unit'] as String? ?? '',
+      obligation: raw is Map<String, dynamic>
+          ? ReversedObligationNotice.fromJson(raw)
+          : null,
+      replayed: json['replayed'] as bool? ?? false,
+    );
+  }
+}
+
+class ReversedObligationNotice {
+  const ReversedObligationNotice({
+    required this.amountEur,
+    required this.debtorName,
+    required this.creditorName,
+  });
+
+  final double amountEur;
+  final String debtorName;
+  final String creditorName;
+
+  factory ReversedObligationNotice.fromJson(Map<String, dynamic> json) =>
+      ReversedObligationNotice(
+        amountEur: _asDouble(json['amount_eur']),
+        debtorName: json['debtor_name'] as String? ?? '',
+        creditorName: json['creditor_name'] as String? ?? '',
+      );
 }
 
 class DiscardResult {

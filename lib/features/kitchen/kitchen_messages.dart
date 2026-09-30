@@ -17,6 +17,23 @@ String consumeMessage(String itemName, {HouseholdObligationNotice? obligation}) 
   return '$base Du schuldest ${obligation.creditorName} $euro €.';
 }
 
+/// Confirmation copy for "Verbrauch rückgängig machen".
+const String reverseConsumptionConfirmTitle = 'Verbrauch rückgängig machen?';
+const String reverseConsumptionConfirmBody =
+    'Bestand und die dadurch entstandene WG-Abrechnung werden korrigiert. '
+    'Der ursprüngliche Vorgang bleibt in der Historie erhalten.';
+
+/// What a successful correction actually did — the money sentence appears
+/// only when the backend reports a reversed debt.
+String reversalMessage(ConsumptionReversalResult result) {
+  if (result.replayed) return 'Dieser Verbrauch war bereits rückgängig gemacht.';
+  final base = '${result.itemName} wiederhergestellt.';
+  final debt = result.obligation;
+  if (debt == null) return base;
+  final euro = debt.amountEur.toStringAsFixed(2).replaceAll('.', ',');
+  return '$base Abrechnung von $euro € korrigiert.';
+}
+
 /// `POST /inventory/{ws}/{id}/discard` does NOT write to any Finance
 /// waste-history engine — no such canonical table exists in the active
 /// backend schema (see `InventoryRepository.discard`'s doc comment). The

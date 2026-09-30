@@ -76,6 +76,21 @@ class InventoryRepository {
     return ConsumeResult.fromJson(json);
   }
 
+  /// Corrects a mistaken consumption (`POST
+  /// /inventory/{ws}/consumptions/{eventId}/reverse`) with compensating
+  /// events — the original consumption and any debt stay in the history.
+  /// The backend restores the stock and, only if the consumption had created
+  /// a real debt, reverses it; it answers 409 when that is no longer safe
+  /// (e.g. the debt was already settled) and 403 for anyone but the member
+  /// who consumed.
+  Future<ConsumptionReversalResult> reverseConsumption(
+      String workspaceId, int eventId) async {
+    final json = await _client.postObject(
+      '/inventory/$workspaceId/consumptions/$eventId/reverse',
+    );
+    return ConsumptionReversalResult.fromJson(json);
+  }
+
   /// Discards an item's entire remaining quantity, removing the row.
   /// With [asWaste] true, the response's `loss_eur` is a real-time value —
   /// the discarded amount × its price — computed at the moment of removal.

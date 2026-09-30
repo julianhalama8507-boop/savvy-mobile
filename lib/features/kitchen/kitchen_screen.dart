@@ -222,11 +222,20 @@ class KitchenScreen extends ConsumerWidget {
       final result =
           await ref.read(inventoryControllerProvider.notifier).consume(item);
       if (context.mounted) {
+        final eventId = result.eventId;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               consumeMessage(item.itemName, obligation: result.obligation),
             ),
+            // The natural place to fix a slip: right where it happened.
+            duration: const Duration(seconds: 12),
+            action: eventId == null
+                ? null
+                : SnackBarAction(
+                    label: 'Rückgängig',
+                    onPressed: () => _confirmReverse(context, ref, eventId),
+                  ),
           ),
         );
       }
@@ -235,6 +244,39 @@ class KitchenScreen extends ConsumerWidget {
       if (!context.mounted) return false;
       _showError(context, e);
       return false;
+    }
+  }
+
+  Future<void> _confirmReverse(
+      BuildContext context, WidgetRef ref, int eventId) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text(reverseConsumptionConfirmTitle),
+        content: const Text(reverseConsumptionConfirmBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Abbrechen'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Verbrauch rückgängig machen'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    try {
+      final result = await ref
+          .read(inventoryControllerProvider.notifier)
+          .reverseConsumption(eventId);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(reversalMessage(result))));
+    } catch (e) {
+      if (!context.mounted) return;
+      _showError(context, e);
     }
   }
 
