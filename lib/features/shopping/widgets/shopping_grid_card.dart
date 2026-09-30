@@ -1,3 +1,4 @@
+import '../../../core/design/product_glyph.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/design/animation_system.dart';
@@ -39,7 +40,11 @@ class ShoppingGridCard extends StatelessWidget {
     final accent = SavvyWorld.shopping.accent;
 
     return ResponsiveItemCard(
-      icon: _categoryGlyph(item.category),
+      icon: resolveProductGlyph(
+        name: item.itemName,
+        category: item.category,
+        fallback: '🛒',
+      ),
       accent: accent,
       dimmed: item.checked,
       title: item.itemName,
@@ -158,20 +163,6 @@ class ShoppingGridCard extends StatelessWidget {
         ShoppingItemSource.reserve => AppColors.warning,
         ShoppingItemSource.manual => AppColors.textMuted,
       };
-
-  /// A small, safe category → glyph map with a neutral cart fallback.
-  static String _categoryGlyph(String category) {
-    final c = category.toLowerCase();
-    if (c.contains('obst') || c.contains('gemüse')) return '🥦';
-    if (c.contains('fleisch') || c.contains('fisch')) return '🍖';
-    if (c.contains('käse') || c.contains('milch') || c.contains('molker')) {
-      return '🧀';
-    }
-    if (c.contains('back') || c.contains('brot')) return '🥖';
-    if (c.contains('getränk') || c.contains('wasser')) return '🥤';
-    if (c.contains('tiefkühl') || c.contains('frost')) return '🧊';
-    return '🛒';
-  }
 }
 
 class _ToggleCircle extends StatelessWidget {

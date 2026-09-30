@@ -1,3 +1,4 @@
+import '../../core/design/product_glyph.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -409,7 +410,11 @@ class _PlanSuggestionRow extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        Text(entry.icon, style: const TextStyle(fontSize: 15)),
+        Text(
+          resolveProductGlyph(
+              name: entry.name, backendIcon: entry.icon, category: entry.cat),
+          style: const TextStyle(fontSize: 15),
+        ),
         const SizedBox(width: 6),
         Expanded(
           child: Text(

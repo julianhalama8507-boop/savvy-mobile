@@ -32,7 +32,7 @@ Future<ProviderContainer> _open(WidgetTester tester, PurchaseDraftLine line) asy
   ]);
   addTearDown(container.dispose);
   // keeps the auto-dispose draft controller alive, like the real screen
-  container.listen(purchaseDraftControllerProvider, (_, __) {});
+  container.listen(purchaseDraftControllerProvider, (_, _) {});
   container.read(purchaseDraftControllerProvider.notifier).updateLine('none', (l) => l);
   await tester.pumpWidget(
     UncontrolledProviderScope(

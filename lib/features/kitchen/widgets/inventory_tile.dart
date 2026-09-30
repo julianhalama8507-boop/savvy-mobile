@@ -1,3 +1,4 @@
+import '../../../core/design/product_glyph.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
@@ -106,7 +107,14 @@ class InventoryTile extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             child: Row(
               children: [
-                Text(item.icon, style: const TextStyle(fontSize: 22)),
+                Text(
+                  resolveProductGlyph(
+                    name: item.itemName,
+                    backendIcon: item.icon,
+                    category: item.category,
+                  ),
+                  style: const TextStyle(fontSize: 22),
+                ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
