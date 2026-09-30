@@ -219,10 +219,15 @@ class KitchenScreen extends ConsumerWidget {
   Future<bool> _consume(
       BuildContext context, WidgetRef ref, InventoryItem item) async {
     try {
-      await ref.read(inventoryControllerProvider.notifier).consume(item);
+      final result =
+          await ref.read(inventoryControllerProvider.notifier).consume(item);
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(consumeMessage(item.itemName))),
+          SnackBar(
+            content: Text(
+              consumeMessage(item.itemName, obligation: result.obligation),
+            ),
+          ),
         );
       }
       return true;

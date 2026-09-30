@@ -136,16 +136,14 @@ class InventoryController extends AutoDisposeAsyncNotifier<KitchenData> {
 
   /// Swipe right → consumes the item's full remaining amount.
   ///
-  /// `POST /inventory/{ws}/{id}/consume` is a pure inventory-quantity
-  /// mutation — it does NOT debit any budget or write to any Finance
-  /// table; no canonical table for that exists in the active backend
-  /// schema (see `InventoryRepository.consume`'s doc comment for the full
-  /// rationale). Afterwards every domain controller is still refreshed
-  /// (Principle 3), since the corrected stock affects what Finance/Today/
-  /// the shopping planner display even without a financial side effect
-  /// here. Throws [ApiException] on failure — the caller shows the
-  /// snackbar.
-  Future<InventoryItem> consume(InventoryItem item) async {
+  /// `POST /inventory/{ws}/{id}/consume` reduces the stock and — when the
+  /// consumer is not the owner and the item's price is confirmed — also
+  /// creates a real household obligation (see `InventoryRepository
+  /// .consume`). Afterwards every domain controller is refreshed
+  /// (Principle 3), which is what makes that new obligation show up in
+  /// Finance/Household immediately. Throws [ApiException] on failure — the
+  /// caller shows the snackbar.
+  Future<ConsumeResult> consume(InventoryItem item) async {
     final result = await ref
         .read(inventoryRepositoryProvider)
         .consume(ref.read(activeWorkspaceIdProvider), item.id, item.amount);

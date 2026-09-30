@@ -6,12 +6,16 @@ import 'models/inventory_models.dart';
 /// doesn't exist", "never present an unknown loss as a confirmed €0.00")
 /// are directly unit-testable without pumping the whole Kitchen screen.
 
-/// `POST /inventory/{ws}/{id}/consume` is a pure inventory-quantity
-/// mutation — it does NOT debit any budget or write to any Finance table
-/// (see `InventoryRepository.consume`'s doc comment). The old copy ("X €
-/// als Verbrauch gebucht") implied a financial booking that never
-/// happened; this states only what actually occurred.
-String consumeMessage(String itemName) => '$itemName verzehrt · Bestand aktualisiert.';
+/// `POST /inventory/{ws}/{id}/consume` updates the stock and — only when
+/// the backend reports one — a real household obligation. This states only
+/// what actually occurred: the debt sentence appears iff [obligation] is
+/// non-null (never inferred client-side, never for an unknown price).
+String consumeMessage(String itemName, {HouseholdObligationNotice? obligation}) {
+  final base = '$itemName verzehrt · Bestand aktualisiert.';
+  if (obligation == null) return base;
+  final euro = obligation.amountEur.toStringAsFixed(2).replaceAll('.', ',');
+  return '$base Du schuldest ${obligation.creditorName} $euro €.';
+}
 
 /// `POST /inventory/{ws}/{id}/discard` does NOT write to any Finance
 /// waste-history engine — no such canonical table exists in the active

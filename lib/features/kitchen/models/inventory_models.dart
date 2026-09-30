@@ -364,6 +364,45 @@ class ExpiryRadarItem {
 /// `loss_eur_known`) says whether [lossEur] is actually a confirmed fact —
 /// an UNKNOWN or LEGACY item price must never be presented as a real
 /// "€0.00 loss"; use [confirmedLossEur] rather than [lossEur] directly.
+/// A real household obligation created by one consume: the consumer now
+/// owes [creditorName] [amountEur]. Only present when the backend created
+/// one (someone else's item with a confirmed price) — `null` otherwise, and
+/// never inferred client-side.
+class HouseholdObligationNotice {
+  const HouseholdObligationNotice({
+    required this.amountEur,
+    required this.creditorName,
+  });
+
+  final double amountEur;
+  final String creditorName;
+
+  factory HouseholdObligationNotice.fromJson(Map<String, dynamic> json) =>
+      HouseholdObligationNotice(
+        amountEur: _asDouble(json['amount_eur']),
+        creditorName: json['creditor_name'] as String? ?? '',
+      );
+}
+
+/// `POST /inventory/{ws}/{id}/consume`: the post-consume item snapshot plus
+/// the household obligation this consumption created, if any.
+class ConsumeResult {
+  const ConsumeResult({required this.item, this.obligation});
+
+  final InventoryItem item;
+  final HouseholdObligationNotice? obligation;
+
+  factory ConsumeResult.fromJson(Map<String, dynamic> json) {
+    final raw = json['household_obligation'];
+    return ConsumeResult(
+      item: InventoryItem.fromJson(json),
+      obligation: raw is Map<String, dynamic>
+          ? HouseholdObligationNotice.fromJson(raw)
+          : null,
+    );
+  }
+}
+
 class DiscardResult {
   const DiscardResult({
     required this.itemId,

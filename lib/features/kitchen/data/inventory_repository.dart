@@ -63,16 +63,17 @@ class InventoryRepository {
   /// exactly that much (the item is removed once its quantity reaches
   /// zero). Returns the item snapshot with the updated residual amount.
   ///
-  /// This does not currently debit any budget or write to any Finance
-  /// table — no canonical table for that exists in the active backend
-  /// schema yet. It is a pure inventory-quantity mutation.
-  Future<InventoryItem> consume(
+  /// Consuming another member's item with a confirmed price also creates a
+  /// real household obligation server-side (same transaction); the result
+  /// carries it in [ConsumeResult.obligation]. It never debits a budget
+  /// and creates nothing for own/household items or unknown prices.
+  Future<ConsumeResult> consume(
       String workspaceId, int itemId, double amount) async {
     final json = await _client.postObject(
       '/inventory/$workspaceId/$itemId/consume',
       body: {'amount': amount},
     );
-    return InventoryItem.fromJson(json);
+    return ConsumeResult.fromJson(json);
   }
 
   /// Discards an item's entire remaining quantity, removing the row.

@@ -15,6 +15,36 @@ void main() {
       expect(message, isNot(contains('gebucht')));
       expect(message, isNot(contains('€')));
     });
+
+    test('states the household debt only when the backend reported one', () {
+      const notice = HouseholdObligationNotice(
+        amountEur: 2.5,
+        creditorName: 'Max',
+      );
+      expect(
+        consumeMessage('Skyr', obligation: notice),
+        'Skyr verzehrt · Bestand aktualisiert. Du schuldest Max 2,50 €.',
+      );
+      expect(consumeMessage('Skyr'), isNot(contains('schuldest')));
+    });
+
+    test('ConsumeResult parses the obligation and treats absence as none', () {
+      Map<String, dynamic> json(Object? obligation) => {
+        'id': 1,
+        'user_id': 1,
+        'item_name': 'Skyr',
+        'amount': 250.0,
+        'unit': 'g',
+        'price_per_unit': 0.01,
+        'household_obligation': obligation,
+      };
+      final withDebt = ConsumeResult.fromJson(
+        json({'amount_eur': 2.5, 'creditor_name': 'Max'}),
+      );
+      expect(withDebt.obligation?.amountEur, 2.5);
+      expect(withDebt.obligation?.creditorName, 'Max');
+      expect(ConsumeResult.fromJson(json(null)).obligation, isNull);
+    });
   });
 
   group('discardMessage', () {

@@ -49,7 +49,7 @@ class FakeInventoryRepository implements InventoryRepository {
       const [];
 
   @override
-  Future<InventoryItem> consume(
+  Future<ConsumeResult> consume(
           String workspaceId, int itemId, double amount) async =>
       throw UnimplementedError();
 
