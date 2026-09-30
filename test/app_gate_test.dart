@@ -169,20 +169,21 @@ void main() {
 
       expect(find.byType(PreAuthScreen), findsOneWidget);
 
-      // Cold Open -> Name.
+      // Cold Open -> Account.
       await tester.tap(find.text('Ja. Legen wir los.'));
       await tester.pumpAndSettle();
 
-      // Name -> Account.
-      await tester.enterText(find.byType(TextField), 'Ada Lovelace');
+      // Account -> Name.
+      final fields = find.byType(TextFormField);
+      await tester.enterText(fields.at(0), 'ada@example.com');
+      await tester.enterText(fields.at(1), 'super-secret');
       await tester.pumpAndSettle();
       await tester.tap(find.text('Weiter'));
       await tester.pumpAndSettle();
 
-      // Account -> register.
-      final fields = find.byType(TextFormField);
-      await tester.enterText(fields.at(0), 'ada@example.com');
-      await tester.enterText(fields.at(1), 'super-secret');
+      // Name -> register.
+      await tester.enterText(find.byType(TextField), 'Ada Lovelace');
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Konto erstellen'));
       // Not pumpAndSettle: the onboarding gate this lands on is deliberately
       // stuck in AsyncLoading (see _NeverResolvingOnboardingStatusController),
@@ -276,17 +277,18 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Cold Open -> Name -> Account, through the real AppGate-mounted tree.
+        // Cold Open -> Account -> Name, through the real AppGate-mounted tree.
         await tester.tap(find.text('Ja. Legen wir los.'));
         await tester.pumpAndSettle();
-        await tester.enterText(find.byType(TextField), 'Ada Lovelace');
+        final fields = find.byType(TextFormField);
+        await tester.enterText(fields.at(0), 'ada@example.com');
+        await tester.enterText(fields.at(1), 'super-secret');
         await tester.pumpAndSettle();
         await tester.tap(find.text('Weiter'));
         await tester.pumpAndSettle();
 
-        final fields = find.byType(TextFormField);
-        await tester.enterText(fields.at(0), 'ada@example.com');
-        await tester.enterText(fields.at(1), 'super-secret');
+        await tester.enterText(find.byType(TextField), 'Ada Lovelace');
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Konto erstellen'));
         await tester.pumpAndSettle();
 
@@ -300,11 +302,11 @@ void main() {
 
         // AppGate itself did NOT swap to the generic error/retry card.
         expect(find.byType(ErrorRetryView), findsNothing);
-        // The user is still on PreAuthScreen, still on the Account step.
+        // The user is still on PreAuthScreen, still on the (final) Name step.
         expect(find.byType(PreAuthScreen), findsOneWidget);
         expect(find.text('E-Mail bereits vergeben'), findsOneWidget);
-        // The entered email was not cleared.
-        expect(find.text('ada@example.com'), findsOneWidget);
+        // The entered name was not cleared.
+        expect(find.text('Ada Lovelace'), findsOneWidget);
       },
     );
 

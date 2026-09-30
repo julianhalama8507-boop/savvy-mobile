@@ -85,6 +85,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final isLoading = ref.watch(sessionControllerProvider).isLoading;
 
     return Scaffold(
+      // See PolarAuthCard: the card owns keyboard insets.
+      resizeToAvoidBottomInset: false,
       backgroundColor: Colors.transparent,
       body: SafeArea(
         child: PolarAuthCard(

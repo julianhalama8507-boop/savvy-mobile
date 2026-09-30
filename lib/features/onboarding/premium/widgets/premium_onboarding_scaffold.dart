@@ -38,6 +38,9 @@ class PremiumOnboardingScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      // See PolarAuthCard: the card owns keyboard insets; the world
+      // background must keep its full size.
+      resizeToAvoidBottomInset: false,
       backgroundColor: AppColors.polarSkyDeep,
       body: Stack(
         fit: StackFit.expand,

@@ -10,12 +10,13 @@ enum PreAuthStage {
   /// The first real unauthenticated product screen.
   coldOpen,
 
-  /// Captures the display name that will become `SessionController
-  /// .register`'s `displayName`.
-  name,
-
-  /// Captures email + password and performs the real registration call.
+  /// Captures email + password (held in memory only). First step after
+  /// Cold Open: account credentials come before identity.
   account,
+
+  /// Captures the display name and — now that every required field exists
+  /// — performs the ONE real `SessionController.register` call.
+  name,
 
   /// The login-only return path for a user who already has an account.
   existingLogin,

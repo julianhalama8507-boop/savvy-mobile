@@ -1,40 +1,47 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/design/spacing.dart';
-import '../../../core/network/api_exception.dart';
-import '../../auth/state/session_controller.dart';
 
-/// POL-57 Phase 3 — the Account step inside [AuthCardShell].
+/// POL-57 — the Account step inside [AuthCardShell]: the FIRST step after
+/// Cold Open (account credentials before identity).
 ///
-/// Calls the real `SessionController.register(...)` — never `AuthRepository`
-/// directly — and performs no navigation of its own. On success,
-/// `sessionControllerProvider` resolves to a non-null [SessionData] and
-/// [AppGate] naturally rebuilds past PreAuth; this widget only ever reads
-/// the resulting state to decide whether to show an inline error.
-class AccountStepView extends ConsumerStatefulWidget {
+/// Purely local UI state: nothing is sent to the backend and no account is
+/// created here. [onSubmit] only fires with validated credentials; the
+/// pre-auth flow holds them in memory until the Name step, which performs
+/// the ONE canonical `SessionController.register` call once every required
+/// field exists. Coming back from the Name step re-mounts this view with
+/// the previously entered values ([initialEmail]/[initialPassword]).
+class AccountStepView extends StatefulWidget {
   const AccountStepView({
     super.key,
-    required this.displayName,
+    required this.initialEmail,
+    required this.initialPassword,
     required this.onBack,
+    required this.onSubmit,
   });
 
-  /// The trimmed name captured by [NameStepView], passed through unchanged
-  /// as `SessionController.register`'s `displayName`.
-  final String displayName;
+  final String initialEmail;
+  final String initialPassword;
 
-  /// Returns to the Name step.
+  /// Returns to the Cold Open.
   final VoidCallback onBack;
 
+  /// Fires with the trimmed e-mail and the untouched password once both
+  /// validate.
+  final void Function(String email, String password) onSubmit;
+
   @override
-  ConsumerState<AccountStepView> createState() => _AccountStepViewState();
+  State<AccountStepView> createState() => _AccountStepViewState();
 }
 
-class _AccountStepViewState extends ConsumerState<AccountStepView> {
+class _AccountStepViewState extends State<AccountStepView> {
   final _formKey = GlobalKey<FormState>();
-  final _emailController = TextEditingController();
-  final _passwordController = TextEditingController();
-  String? _errorMessage;
+  late final _emailController = TextEditingController(
+    text: widget.initialEmail,
+  );
+  late final _passwordController = TextEditingController(
+    text: widget.initialPassword,
+  );
 
   @override
   void dispose() {
@@ -43,46 +50,14 @@ class _AccountStepViewState extends ConsumerState<AccountStepView> {
     super.dispose();
   }
 
-  Future<void> _submit() async {
+  void _submit() {
     if (!_formKey.currentState!.validate()) return;
-    setState(() => _errorMessage = null);
-
-    final notifier = ref.read(sessionControllerProvider.notifier);
-    try {
-      await notifier.register(
-        email: _emailController.text.trim(),
-        password: _passwordController.text,
-        displayName: widget.displayName,
-      );
-      // POL-57 Phase 3 safety pass: the widget may have been disposed
-      // during the await (e.g. the user navigated away, or a success
-      // already swapped AppGate's subtree out from under this widget) —
-      // `ref` is only safe to use while still mounted, so this must guard
-      // BEFORE the read, not just before the following setState.
-      if (!mounted) return;
-      // A failure surfaces through sessionControllerProvider's AsyncError
-      // state (read below), not an exception here — register() uses
-      // AsyncValue.guard internally. Check the resulting state instead of
-      // assuming success.
-      final result = ref.read(sessionControllerProvider);
-      if (result.hasError) {
-        setState(() => _errorMessage = _describeError(result.error));
-      }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _errorMessage = _describeError(e));
-    }
-  }
-
-  String _describeError(Object? error) {
-    if (error is ApiException) return error.message;
-    return 'Registrierung fehlgeschlagen: $error';
+    widget.onSubmit(_emailController.text.trim(), _passwordController.text);
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isLoading = ref.watch(sessionControllerProvider).isLoading;
 
     return Form(
       key: _formKey,
@@ -96,7 +71,7 @@ class _AccountStepViewState extends ConsumerState<AccountStepView> {
               button: true,
               label: 'Zurück',
               child: IconButton(
-                onPressed: isLoading ? null : widget.onBack,
+                onPressed: widget.onBack,
                 icon: const Icon(Icons.arrow_back_rounded),
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
@@ -111,7 +86,7 @@ class _AccountStepViewState extends ConsumerState<AccountStepView> {
             decoration: const InputDecoration(labelText: 'E-Mail'),
             keyboardType: TextInputType.emailAddress,
             textInputAction: TextInputAction.next,
-            enabled: !isLoading,
+            autofillHints: const [AutofillHints.email],
             validator:
                 (v) =>
                     (v == null || !v.contains('@'))
@@ -124,41 +99,14 @@ class _AccountStepViewState extends ConsumerState<AccountStepView> {
             decoration: const InputDecoration(labelText: 'Passwort'),
             obscureText: true,
             textInputAction: TextInputAction.done,
-            enabled: !isLoading,
+            autofillHints: const [AutofillHints.newPassword],
             validator:
                 (v) =>
                     (v == null || v.length < 8) ? 'Mindestens 8 Zeichen' : null,
-            onFieldSubmitted: (_) {
-              if (!isLoading) _submit();
-            },
+            onFieldSubmitted: (_) => _submit(),
           ),
-          if (_errorMessage != null) ...[
-            const SizedBox(height: Spacing.lg),
-            Text(
-              _errorMessage!,
-              style: TextStyle(color: theme.colorScheme.error),
-            ),
-          ],
           const SizedBox(height: Spacing.xl),
-          Semantics(
-            button: true,
-            enabled: !isLoading,
-            label: isLoading ? 'Konto wird erstellt' : 'Konto erstellen',
-            child: FilledButton(
-              onPressed: isLoading ? null : _submit,
-              child:
-                  isLoading
-                      ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                      : const Text('Konto erstellen'),
-            ),
-          ),
+          FilledButton(onPressed: _submit, child: const Text('Weiter')),
         ],
       ),
     );

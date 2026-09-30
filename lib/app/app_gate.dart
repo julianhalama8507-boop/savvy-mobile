@@ -16,7 +16,7 @@ import 'root_shell.dart';
 ///     * Still resolving -> [BrandRevealSurface] (POL-57 Phase 3), shown for
 ///       exactly as long as session resolution genuinely takes — no
 ///       artificial minimum display time.
-///     * `null` -> [PreAuthScreen] — the Cold Open -> Name -> Account
+///     * `null` -> [PreAuthScreen] — the Cold Open -> Account -> Name
 ///       registration journey, or its login-only return path. Nothing
 ///       below this widget may read [activeWorkspaceIdProvider] or
 ///       [activeUserIdProvider] (both throw) until this resolves to a real
@@ -27,7 +27,7 @@ import 'root_shell.dart';
 ///       false`) -> the shared error/retry card (see [AsyncView]). A
 ///       failed login/register *attempt* is deliberately NOT treated as
 ///       this kind of error — see [AsyncView.skipError]'s doc comment —
-///       so it never blows PreAuth off the screen; [AccountStepView] and
+///       so it never blows PreAuth off the screen; [NameStepView] and
 ///       [LoginScreen] surface that failure inline themselves.
 ///  2. **Onboarding** — `has_completed_onboarding`. `false` -> traps the
 ///     user on [PremiumOnboardingScreen] (POL-57 / Premium Onboarding V2 —

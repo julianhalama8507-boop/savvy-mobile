@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../core/design/spacing.dart';
@@ -29,17 +31,32 @@ class PolarAuthCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final baseTheme = Theme.of(context);
 
+    // Keyboard handling lives HERE, not in the host Scaffold: every host
+    // (PreAuthScreen, LoginScreen, PremiumOnboardingScaffold) sets
+    // `resizeToAvoidBottomInset: false` so the Polar world background is
+    // never resized when the software keyboard opens — a resized body is
+    // what exposed the bare page background ("black void") on real iOS
+    // Safari. Instead this scroll view pads its own bottom by the
+    // keyboard inset, so the focused field scrolls into view and the CTA
+    // stays reachable above the keyboard.
+    final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
+
     return LayoutBuilder(
       builder: (context, constraints) {
+        // Never negative, even with an extreme inset on a short viewport.
+        final minContentHeight = math.max(
+          0.0,
+          constraints.maxHeight - Spacing.xxl * 2 - keyboardInset,
+        );
         return SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(
-            horizontal: Spacing.xl,
-            vertical: Spacing.xxl,
+          padding: EdgeInsets.fromLTRB(
+            Spacing.xl,
+            Spacing.xxl,
+            Spacing.xl,
+            Spacing.xxl + keyboardInset,
           ),
           child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minHeight: constraints.maxHeight - Spacing.xxl * 2,
-            ),
+            constraints: BoxConstraints(minHeight: minContentHeight),
             // POL-57 Phase 4 correction pass: a plain `Center` read as
             // sitting slightly too low across Name/Account/Login, with
             // more dead space above the card than felt intentional. This

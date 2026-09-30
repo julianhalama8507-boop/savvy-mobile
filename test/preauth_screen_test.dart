@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,8 +12,8 @@ import 'package:savvy/features/preauth/widgets/polar_background.dart';
 import 'support/fake_auth_session.dart';
 
 /// POL-57 Phase 3/4 — behavior coverage for the PreAuth entry flow: Cold
-/// Open copy/CTAs, the Name step's validation, the Name -> Account morph,
-/// the real registration call, the login-only return path, reduced
+/// Open copy/CTAs, the Account -> Name order (credentials first), the
+/// single real registration call, the login-only return path, reduced
 /// motion, compact/keyboard-constrained layouts, and (Phase 4) the shared
 /// visual world's intensity wiring. Deliberately behavior/layout-safety
 /// tests, not golden/pixel tests — the artwork itself isn't asserted on.
@@ -46,6 +47,28 @@ Future<FakeAuthRepository> pumpPreAuthScreen(
   return auth;
 }
 
+/// Fills the Account step (already on screen) and continues to the Name
+/// step.
+Future<void> enterAccountAndContinue(
+  WidgetTester tester, {
+  String email = 'ada@example.com',
+  String password = 'super-secret',
+}) async {
+  final fields = find.byType(TextFormField);
+  await tester.enterText(fields.at(0), email);
+  await tester.enterText(fields.at(1), password);
+  await tester.pumpAndSettle();
+  await tester.tap(find.widgetWithText(FilledButton, 'Weiter'));
+  await tester.pumpAndSettle();
+}
+
+/// Cold Open -> Account -> Name.
+Future<void> goToNameStep(WidgetTester tester) async {
+  await tester.tap(find.text('Ja. Legen wir los.'));
+  await tester.pumpAndSettle();
+  await enterAccountAndContinue(tester);
+}
+
 void main() {
   group('Cold Open', () {
     testWidgets('shows the exact approved headline and both CTAs', (
@@ -61,13 +84,16 @@ void main() {
       expect(find.text('Ich habe schon ein Konto'), findsOneWidget);
     });
 
-    testWidgets('primary CTA moves to the Name step', (tester) async {
+    testWidgets('primary CTA moves to the Account step (credentials first)', (
+      tester,
+    ) async {
       await pumpPreAuthScreen(tester);
 
       await tester.tap(find.text('Ja. Legen wir los.'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Wie dürfen wir dich nennen?'), findsOneWidget);
+      expect(find.text('Wie erreichen wir dich?'), findsOneWidget);
+      expect(find.text('Wie dürfen wir dich nennen?'), findsNothing);
       expect(
         find.text('Bereit, weniger selbst überlegen zu müssen?'),
         findsNothing,
@@ -117,37 +143,30 @@ void main() {
     });
   });
 
-  group('Name step', () {
-    testWidgets('empty/whitespace-only name cannot continue', (tester) async {
+  group('Account step (first)', () {
+    testWidgets('invalid credentials cannot continue', (tester) async {
       await pumpPreAuthScreen(tester);
       await tester.tap(find.text('Ja. Legen wir los.'));
       await tester.pumpAndSettle();
 
-      await tester.enterText(find.byType(TextField), '   ');
+      await tester.tap(find.widgetWithText(FilledButton, 'Weiter'));
       await tester.pumpAndSettle();
-
-      final button = tester.widget<FilledButton>(
-        find.widgetWithText(FilledButton, 'Weiter'),
-      );
-      expect(button.onPressed, isNull);
-      // Submitting via the keyboard action also may not advance.
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pumpAndSettle();
-      expect(find.text('Wie dürfen wir dich nennen?'), findsOneWidget);
+      expect(find.text('Gültige E-Mail eingeben'), findsOneWidget);
+      expect(find.text('Mindestens 8 Zeichen'), findsOneWidget);
+      expect(find.text('Wie erreichen wir dich?'), findsOneWidget);
     });
 
-    testWidgets('a valid name proceeds to the Account step', (tester) async {
-      await pumpPreAuthScreen(tester);
-      await tester.tap(find.text('Ja. Legen wir los.'));
-      await tester.pumpAndSettle();
+    testWidgets('valid credentials proceed to the Name step and never '
+        'register yet', (tester) async {
+      final auth = await pumpPreAuthScreen(tester);
+      await goToNameStep(tester);
 
-      await tester.enterText(find.byType(TextField), 'Ada Lovelace');
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Weiter'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Konto erstellen'), findsOneWidget);
-      expect(find.byType(TextFormField), findsNWidgets(2));
+      expect(find.text('Wie dürfen wir dich nennen?'), findsOneWidget);
+      expect(
+        find.widgetWithText(FilledButton, 'Konto erstellen'),
+        findsOneWidget,
+      );
+      expect(auth.registerCallCount, 0);
     });
 
     testWidgets(
@@ -169,22 +188,32 @@ void main() {
     );
   });
 
-  group('Name -> Account registration', () {
-    testWidgets('preserves the exact trimmed display name through to '
-        'SessionController.register', (tester) async {
+  group('Name step (last) and registration', () {
+    testWidgets('empty/whitespace-only name cannot register', (tester) async {
       final auth = await pumpPreAuthScreen(tester);
-      await tester.tap(find.text('Ja. Legen wir los.'));
+      await goToNameStep(tester);
+
+      await tester.enterText(find.byType(TextField), '   ');
       await tester.pumpAndSettle();
+
+      final button = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Konto erstellen'),
+      );
+      expect(button.onPressed, isNull);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text('Wie dürfen wir dich nennen?'), findsOneWidget);
+      expect(auth.registerCallCount, 0);
+    });
+
+    testWidgets('registers exactly once with the credentials and the exact '
+        'trimmed name', (tester) async {
+      final auth = await pumpPreAuthScreen(tester);
+      await goToNameStep(tester);
 
       await tester.enterText(find.byType(TextField), '  Ada Lovelace  ');
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Weiter'));
-      await tester.pumpAndSettle();
-
-      final fields = find.byType(TextFormField);
-      await tester.enterText(fields.at(0), 'ada@example.com');
-      await tester.enterText(fields.at(1), 'super-secret');
-      await tester.tap(find.text('Konto erstellen'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Konto erstellen'));
       await tester.pumpAndSettle();
 
       expect(auth.registerCallCount, 1);
@@ -193,32 +222,46 @@ void main() {
       expect(auth.lastRegisterPassword, 'super-secret');
     });
 
+    testWidgets('back to Account keeps the credentials and the typed name', (
+      tester,
+    ) async {
+      final auth = await pumpPreAuthScreen(tester);
+      await goToNameStep(tester);
+      await tester.enterText(find.byType(TextField), 'Ada');
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+      await tester.pumpAndSettle();
+      expect(find.text('Wie erreichen wir dich?'), findsOneWidget);
+      expect(find.text('ada@example.com'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Weiter'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ada'), findsOneWidget);
+      expect(auth.registerCallCount, 0);
+    });
+
     testWidgets(
-      'a registration failure remains on the Account step and shows an error',
+      'a registration failure stays on the Name step, shows the error and '
+      'preserves every input',
       (tester) async {
         final auth = await pumpPreAuthScreen(tester);
         auth.nextRegisterError = const ApiException(
           message: 'E-Mail bereits vergeben',
         );
-
-        await tester.tap(find.text('Ja. Legen wir los.'));
-        await tester.pumpAndSettle();
+        await goToNameStep(tester);
         await tester.enterText(find.byType(TextField), 'Ada Lovelace');
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Weiter'));
+        await tester.tap(find.widgetWithText(FilledButton, 'Konto erstellen'));
         await tester.pumpAndSettle();
 
-        final fields = find.byType(TextFormField);
-        await tester.enterText(fields.at(0), 'ada@example.com');
-        await tester.enterText(fields.at(1), 'super-secret');
-        await tester.tap(find.text('Konto erstellen'));
-        await tester.pumpAndSettle();
-
-        // Still on the Account step — never bounced back to Cold Open, never
-        // pretends success — and the inline error is visible.
-        expect(find.text('Konto erstellen'), findsWidgets);
+        expect(find.text('Wie dürfen wir dich nennen?'), findsOneWidget);
         expect(find.text('E-Mail bereits vergeben'), findsOneWidget);
-        // Entered fields are preserved, not cleared.
+        expect(find.text('Ada Lovelace'), findsOneWidget);
+
+        // The user can go back to fix the e-mail; the credentials are kept.
+        await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+        await tester.pumpAndSettle();
         expect(find.text('ada@example.com'), findsOneWidget);
       },
     );
@@ -228,25 +271,14 @@ void main() {
       (tester) async {
         final auth = await pumpPreAuthScreen(tester);
         auth.registerGate = Completer<void>();
-
-        await tester.tap(find.text('Ja. Legen wir los.'));
-        await tester.pumpAndSettle();
+        await goToNameStep(tester);
         await tester.enterText(find.byType(TextField), 'Ada Lovelace');
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Weiter'));
-        await tester.pumpAndSettle();
-
-        final fields = find.byType(TextFormField);
-        await tester.enterText(fields.at(0), 'ada@example.com');
-        await tester.enterText(fields.at(1), 'super-secret');
 
         await tester.tap(find.widgetWithText(FilledButton, 'Konto erstellen'));
         await tester.pump(); // starts the (still-gated) register call.
         expect(auth.registerCallCount, 1);
 
-        // The CTA now shows its loading state (its label swaps for a
-        // spinner) and is disabled — a second tap on the same button must
-        // not fire a second call.
         expect(find.text('Konto erstellen'), findsNothing);
         await tester.tap(find.byType(FilledButton), warnIfMissed: false);
         await tester.pump();
@@ -271,26 +303,25 @@ void main() {
 
       await tester.tap(find.text('Ja. Legen wir los.'));
       await tester.pumpAndSettle();
+      expect(find.text('Wie erreichen wir dich?'), findsOneWidget);
+
+      await enterAccountAndContinue(tester);
       expect(find.text('Wie dürfen wir dich nennen?'), findsOneWidget);
-
-      await tester.enterText(find.byType(TextField), 'Ada Lovelace');
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Weiter'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Konto erstellen'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });
 
-  group('responsive layout', () {
+  group('responsive layout and keyboard', () {
+    void phone(WidgetTester tester, [Size size = const Size(750, 1334)]) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(tester.view.reset);
+    }
+
     testWidgets('a compact phone viewport produces no overflow on Cold Open', (
       tester,
     ) async {
-      tester.view.physicalSize = const Size(750, 1334); // iPhone SE @2x
-      tester.view.devicePixelRatio = 2.0;
-      addTearDown(tester.view.reset);
-
+      phone(tester);
       await pumpPreAuthScreen(tester);
 
       expect(tester.takeException(), isNull);
@@ -300,67 +331,83 @@ void main() {
       );
     });
 
-    testWidgets(
-      'a keyboard-constrained viewport does not overflow the Account form',
-      (tester) async {
-        tester.view.physicalSize = const Size(750, 1334);
-        tester.view.devicePixelRatio = 2.0;
-        addTearDown(tester.view.reset);
+    testWidgets('compact viewport: no overflow on Account and Name steps', (
+      tester,
+    ) async {
+      phone(tester);
+      await pumpPreAuthScreen(tester);
+      await tester.tap(find.text('Ja. Legen wir los.'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(TextFormField), findsNWidgets(2));
 
-        await pumpPreAuthScreen(tester);
-        await tester.tap(find.text('Ja. Legen wir los.'));
-        await tester.pumpAndSettle();
-        await tester.enterText(find.byType(TextField), 'Ada Lovelace');
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Weiter'));
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
+      await enterAccountAndContinue(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.text('Wie dürfen wir dich nennen?'), findsOneWidget);
+    });
 
-        // Simulate a keyboard covering roughly half the screen.
-        tester.view.viewInsets = const FakeViewPadding(bottom: 700);
-        await tester.pumpAndSettle();
+    for (final step in ['account', 'name']) {
+      testWidgets(
+        'a keyboard covering half the screen does not overflow the $step '
+        'step; the CTA stays reachable and the world background is not '
+        'resized',
+        (tester) async {
+          phone(tester);
+          await pumpPreAuthScreen(tester);
+          await tester.tap(find.text('Ja. Legen wir los.'));
+          await tester.pumpAndSettle();
+          if (step == 'name') await enterAccountAndContinue(tester);
 
-        expect(tester.takeException(), isNull);
-        expect(find.text('Konto erstellen'), findsOneWidget);
-      },
-    );
+          final backgroundBefore = tester.getSize(find.byType(PolarBackground));
 
-    testWidgets(
-      'a compact phone viewport produces no overflow on the Name step',
-      (tester) async {
-        tester.view.physicalSize = const Size(750, 1334); // iPhone SE @2x
-        tester.view.devicePixelRatio = 2.0;
-        addTearDown(tester.view.reset);
+          tester.view.viewInsets = const FakeViewPadding(bottom: 700);
+          await tester.pumpAndSettle();
 
-        await pumpPreAuthScreen(tester);
-        await tester.tap(find.text('Ja. Legen wir los.'));
-        await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          // The Polar world must keep its full size — a resized body is
+          // exactly what exposes the page background ("black void").
+          expect(
+            tester.getSize(find.byType(PolarBackground)),
+            backgroundBefore,
+          );
 
-        expect(tester.takeException(), isNull);
-        expect(find.text('Wie dürfen wir dich nennen?'), findsOneWidget);
-      },
-    );
+          final ctaLabel = step == 'account' ? 'Weiter' : 'Konto erstellen';
+          final cta = find.widgetWithText(FilledButton, ctaLabel);
+          await tester.ensureVisible(cta);
+          await tester.pumpAndSettle();
+          final visibleBottom =
+              (tester.view.physicalSize.height - 700) /
+              tester.view.devicePixelRatio;
+          expect(
+            tester.getBottomLeft(cta).dy,
+            lessThanOrEqualTo(visibleBottom),
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
 
-    testWidgets(
-      'a compact phone viewport produces no overflow on the Account step',
-      (tester) async {
-        tester.view.physicalSize = const Size(750, 1334);
-        tester.view.devicePixelRatio = 2.0;
-        addTearDown(tester.view.reset);
+    testWidgets('an extreme keyboard inset never produces a negative-height '
+        'layout', (tester) async {
+      phone(tester, const Size(750, 1000));
+      await pumpPreAuthScreen(tester);
+      await tester.tap(find.text('Ja. Legen wir los.'));
+      await tester.pumpAndSettle();
 
-        await pumpPreAuthScreen(tester);
-        await tester.tap(find.text('Ja. Legen wir los.'));
-        await tester.pumpAndSettle();
-        await tester.enterText(find.byType(TextField), 'Ada Lovelace');
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Weiter'));
-        await tester.pumpAndSettle();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 960);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
 
-        expect(tester.takeException(), isNull);
-        expect(find.text('Konto erstellen'), findsOneWidget);
-        expect(find.byType(TextFormField), findsNWidgets(2));
-      },
-    );
+    testWidgets('the Name step does not summon the keyboard on Web', (
+      tester,
+    ) async {
+      await pumpPreAuthScreen(tester);
+      await goToNameStep(tester);
+      final field = tester.widget<TextField>(find.byType(TextField));
+      // Native may autofocus; Web must not.
+      if (kIsWeb) expect(field.focusNode!.hasFocus, isFalse);
+    });
   });
 
   group('CTA visibility and accessibility', () {
@@ -395,7 +442,7 @@ void main() {
 
   group('POL-57 Phase 4: shared visual world wiring', () {
     testWidgets(
-      'Cold Open runs the rich PolarBackground intensity; Name/Account/login-only '
+      'Cold Open runs the rich PolarBackground intensity; Account/Name/login-only '
       'run the quiet intensity — the same world, calmer focus levels',
       (tester) async {
         await pumpPreAuthScreen(tester);
@@ -415,10 +462,7 @@ void main() {
           PolarWorldIntensity.quiet,
         );
 
-        await tester.enterText(find.byType(TextField), 'Ada Lovelace');
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Weiter'));
-        await tester.pumpAndSettle();
+        await enterAccountAndContinue(tester);
         expect(
           tester
               .widget<PolarBackground>(find.byType(PolarBackground))
@@ -451,10 +495,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(CalibrationLine), findsOneWidget);
 
-      await tester.enterText(find.byType(TextField), 'Ada Lovelace');
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Weiter'));
-      await tester.pumpAndSettle();
+      await enterAccountAndContinue(tester);
       expect(find.byType(CalibrationLine), findsOneWidget);
     });
   });

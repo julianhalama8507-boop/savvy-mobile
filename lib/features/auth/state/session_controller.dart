@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/network/api_exception.dart';
 import '../../../core/observability/analytics.dart';
 import '../../../core/observability/analytics_events.dart';
 import '../data/auth_repository.dart';
@@ -22,11 +23,21 @@ export '../models/auth_models.dart' show SessionData, WorkspaceSummary;
 /// app process, and every workspace-scoped provider needs it kept alive.
 class SessionController extends AsyncNotifier<SessionData?> {
   /// App start: tries to resume a session from the stored refresh token.
-  /// No stored token, or a refresh/workspace-discovery failure, both
-  /// resolve to `null` (unauthenticated) rather than throwing — a stale or
-  /// revoked token is an expected, ordinary case (not an [AsyncError]),
-  /// and must land the user cleanly on the login screen, not an error
-  /// screen with a retry button that will only fail again.
+  ///
+  /// No stored token resolves to `null` (unauthenticated). A stored token
+  /// the server DEFINITIVELY rejects (401/403/400/422 from `/auth/refresh`)
+  /// is expected and ordinary: it is cleared and the user lands cleanly on
+  /// login. Every OTHER failure — no connectivity, a timeout, a 5xx/cold
+  /// backend — is NOT evidence the account is gone: the stored token is
+  /// kept and the error surfaces as an [AsyncError] so [AppGate]'s
+  /// error/retry card can retry against the still-valid token. (Before this,
+  /// any failure at all cleared the token, so a bad connection at launch
+  /// looked like "my account disappeared".)
+  ///
+  /// `/auth/refresh` ROTATES the token — the server revokes the one used and
+  /// issues a new pair — so the new refresh token is persisted immediately,
+  /// before anything else (`/auth/me`, `/workspaces/mine`) can fail or the
+  /// app can be killed; otherwise the only valid token would be lost.
   @override
   Future<SessionData?> build() async {
     final storage = ref.watch(tokenStorageProvider);
@@ -34,17 +45,23 @@ class SessionController extends AsyncNotifier<SessionData?> {
     if (storedRefreshToken == null) return null;
 
     try {
-      final authRepo = ref.read(authRepositoryProvider);
-      final tokens = await authRepo.refresh(storedRefreshToken);
-      return _resolveSession(tokens);
-    } catch (_) {
-      // Refresh token expired/revoked, or the workspace it resolves to
-      // could no longer be confirmed. Either way this is not a live
-      // session — clear it so a future launch doesn't keep retrying a
-      // dead token, and drop the user cleanly at login.
-      await storage.clear();
-      return null;
+      final tokens = await ref.read(authRepositoryProvider).refresh(storedRefreshToken);
+      await storage.save(refreshToken: tokens.refreshToken, userId: tokens.userId);
+      return await _resolveSession(tokens);
+    } on ApiException catch (error) {
+      if (_isDefinitiveRejection(error)) {
+        await storage.clear();
+        return null;
+      }
+      rethrow;
     }
+  }
+
+  /// The server answered and said this credential is not valid — as opposed
+  /// to "could not reach the server" or "the server failed".
+  static bool _isDefinitiveRejection(ApiException error) {
+    final code = error.statusCode;
+    return code == 400 || code == 401 || code == 403 || code == 422;
   }
 
   Future<void> login({required String email, required String password}) async {
@@ -144,14 +161,20 @@ class SessionController extends AsyncNotifier<SessionData?> {
   Future<void> handleUnauthorized() async {
     final current = state.valueOrNull;
     if (current == null) return; // Already signed out; nothing to do.
+    final storage = ref.read(tokenStorageProvider);
     try {
       final tokens = await ref.read(authRepositoryProvider).refresh(current.refreshToken);
+      await storage.save(refreshToken: tokens.refreshToken, userId: tokens.userId);
       state = AsyncData(
         await _resolveSession(tokens, preferredWorkspaceId: current.workspaceId),
       );
-    } catch (_) {
-      await ref.read(tokenStorageProvider).clear();
-      state = const AsyncData<SessionData?>(null);
+    } on ApiException catch (error) {
+      // Only a definitive rejection ends the session. A transient failure
+      // keeps the current session (and stored token) so a retry can work.
+      if (_isDefinitiveRejection(error)) {
+        await storage.clear();
+        state = const AsyncData<SessionData?>(null);
+      }
     }
   }
 

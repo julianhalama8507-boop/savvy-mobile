@@ -6,11 +6,11 @@ import 'account_step_view.dart';
 import 'name_step_view.dart';
 import 'polar_auth_card.dart';
 
-/// POL-57 Phase 3/4 — the stable outer card that hosts the Name and
-/// Account steps as one visual surface (see [PolarAuthCard] for the
+/// POL-57 Phase 3/4 — the stable outer card that hosts the Account and
+/// Name steps as one visual surface (see [PolarAuthCard] for the
 /// shared card shell/frosted-input styling).
 ///
-/// The Name -> Account transition reads as a morph/evolution of the same
+/// The Account -> Name transition reads as a morph/evolution of the same
 /// card, not a screen swap: [AuthCardShell] itself stays mounted (its
 /// position in `PreAuthScreen`'s widget tree never changes) while an inner
 /// [AnimatedSize] + [AnimatedSwitcher] cross-fades between [NameStepView]
@@ -19,31 +19,40 @@ class AuthCardShell extends StatelessWidget {
   const AuthCardShell({
     super.key,
     required this.stage,
+    required this.initialEmail,
+    required this.initialPassword,
     required this.initialName,
-    required this.onNameSubmitted,
+    required this.onAccountSubmitted,
     required this.onBackToColdOpen,
-    required this.onBackToName,
+    required this.onBackToAccount,
   });
 
-  /// Must be [PreAuthStage.name] or [PreAuthStage.account].
+  /// Must be [PreAuthStage.account] or [PreAuthStage.name].
   final PreAuthStage stage;
+  final String initialEmail;
+  final String initialPassword;
   final String initialName;
-  final ValueChanged<String> onNameSubmitted;
+  final void Function(String email, String password) onAccountSubmitted;
   final VoidCallback onBackToColdOpen;
-  final VoidCallback onBackToName;
+
+  /// Called with the name typed so far so it survives the round trip.
+  final ValueChanged<String> onBackToAccount;
 
   Widget _stepContent() =>
-      stage == PreAuthStage.name
-          ? NameStepView(
-            key: const ValueKey('name'),
-            initialValue: initialName,
-            onBack: onBackToColdOpen,
-            onSubmit: onNameSubmitted,
-          )
-          : AccountStepView(
+      stage == PreAuthStage.account
+          ? AccountStepView(
             key: const ValueKey('account'),
-            displayName: initialName,
-            onBack: onBackToName,
+            initialEmail: initialEmail,
+            initialPassword: initialPassword,
+            onBack: onBackToColdOpen,
+            onSubmit: onAccountSubmitted,
+          )
+          : NameStepView(
+            key: const ValueKey('name'),
+            initialName: initialName,
+            email: initialEmail,
+            password: initialPassword,
+            onBack: onBackToAccount,
           );
 
   @override

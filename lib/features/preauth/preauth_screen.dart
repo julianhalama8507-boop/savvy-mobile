@@ -35,43 +35,58 @@ class PreAuthScreen extends StatefulWidget {
 
 class _PreAuthScreenState extends State<PreAuthScreen> {
   PreAuthStage _stage = PreAuthStage.coldOpen;
+
+  // Transient, in-memory only (never persisted): account credentials are
+  // collected first and held here until the Name step can submit ONE
+  // canonical register call with every required field.
+  String _email = '';
+  String _password = '';
   String _displayName = '';
 
-  void _goToName() => setState(() => _stage = PreAuthStage.name);
+  void _goToAccount() => setState(() => _stage = PreAuthStage.account);
   void _goToColdOpen() => setState(() => _stage = PreAuthStage.coldOpen);
   void _goToExistingLogin() =>
       setState(() => _stage = PreAuthStage.existingLogin);
-  void _goBackToName() => setState(() => _stage = PreAuthStage.name);
 
-  void _onNameSubmitted(String name) {
+  void _onAccountSubmitted(String email, String password) {
     setState(() {
-      _displayName = name;
+      _email = email;
+      _password = password;
+      _stage = PreAuthStage.name;
+    });
+  }
+
+  void _onBackToAccount(String nameSoFar) {
+    setState(() {
+      _displayName = nameSoFar;
       _stage = PreAuthStage.account;
     });
   }
 
-  /// Groups [PreAuthStage.name] and [PreAuthStage.account] under one key so
+  /// Groups [PreAuthStage.account] and [PreAuthStage.name] under one key so
   /// the top-level [AnimatedSwitcher] treats that transition as a no-op
   /// (same widget identity) — [AuthCardShell] handles that morph itself via
   /// its own inner [AnimatedSize]/[AnimatedSwitcher], per the "same
   /// card/surface" requirement.
   String get _stageGroupKey => switch (_stage) {
     PreAuthStage.coldOpen => 'coldOpen',
-    PreAuthStage.name || PreAuthStage.account => 'authCard',
+    PreAuthStage.account || PreAuthStage.name => 'authCard',
     PreAuthStage.existingLogin => 'login',
   };
 
   Widget get _stageContent => switch (_stage) {
     PreAuthStage.coldOpen => ColdOpenView(
-      onPrimary: _goToName,
+      onPrimary: _goToAccount,
       onSecondary: _goToExistingLogin,
     ),
-    PreAuthStage.name || PreAuthStage.account => AuthCardShell(
+    PreAuthStage.account || PreAuthStage.name => AuthCardShell(
       stage: _stage,
+      initialEmail: _email,
+      initialPassword: _password,
       initialName: _displayName,
-      onNameSubmitted: _onNameSubmitted,
+      onAccountSubmitted: _onAccountSubmitted,
       onBackToColdOpen: _goToColdOpen,
-      onBackToName: _goBackToName,
+      onBackToAccount: _onBackToAccount,
     ),
     PreAuthStage.existingLogin => LoginScreen(onBack: _goToColdOpen),
   };
@@ -86,6 +101,9 @@ class _PreAuthScreenState extends State<PreAuthScreen> {
     final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
     return Scaffold(
+      // The keyboard must never resize the Polar world (see
+      // PolarAuthCard); the card scrolls itself above the keyboard.
+      resizeToAvoidBottomInset: false,
       backgroundColor: AppColors.polarSkyDeep,
       body: Stack(
         fit: StackFit.expand,
