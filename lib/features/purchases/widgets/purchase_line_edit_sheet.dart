@@ -12,6 +12,10 @@ import '../state/purchase_draft_controller.dart';
 
 const List<String> _kCommonUnits = ['Stk', 'g', 'kg', 'ml', 'l', 'Pkg'];
 
+/// Physical units a package SIZE can be stated in (mirrors the backend's
+/// `package_size_unit`); a count/"Pkg" is never a package size.
+const List<String> _kPackageUnits = ['g', 'kg', 'ml', 'l'];
+
 /// Opens a fresh manual line. Converges into the exact same Draft as
 /// receipt/barcode input (SPEC-024's "one coherent experience" rule) — this
 /// sheet never talks to the backend directly, it only calls
@@ -57,6 +61,13 @@ class _PurchaseLineFormState extends ConsumerState<_PurchaseLineForm> {
   late final TextEditingController _amount;
   late final TextEditingController _price;
   late String _unit;
+
+  // Package mode: "N packages of SIZE". amount/unit become the derived
+  // total (count × size). Off for plain lines.
+  late bool _packageMode;
+  late final TextEditingController _packCount;
+  late final TextEditingController _packSize;
+  late String _packUnit;
   bool? _isFood;
   int? _fulfillsShoppingListItemId;
   late ItemOwnership _ownership;
@@ -70,6 +81,16 @@ class _PurchaseLineFormState extends ConsumerState<_PurchaseLineForm> {
     _amount = TextEditingController(text: line?.amount?.toString() ?? '');
     _price = TextEditingController(text: line?.lineTotal?.toString() ?? '');
     _unit = line?.unit ?? _kCommonUnits.first;
+    _packageMode = line?.hasPackageSize ?? false;
+    _packCount = TextEditingController(text: line?.packageCount?.toString() ?? '');
+    _packSize = TextEditingController(
+      text: line?.packageSizeAmount == null
+          ? ''
+          : _trimNumber(line!.packageSizeAmount!),
+    );
+    _packUnit = _kPackageUnits.contains(line?.packageSizeUnit)
+        ? line!.packageSizeUnit!
+        : _kPackageUnits.first;
     _isFood = line?.isFood;
     _fulfillsShoppingListItemId = line?.fulfillsShoppingListItemId;
     _ownership = line?.ownership ?? const ItemOwnership();
@@ -80,6 +101,8 @@ class _PurchaseLineFormState extends ConsumerState<_PurchaseLineForm> {
     _name.dispose();
     _amount.dispose();
     _price.dispose();
+    _packCount.dispose();
+    _packSize.dispose();
     super.dispose();
   }
 
@@ -89,16 +112,48 @@ class _PurchaseLineFormState extends ConsumerState<_PurchaseLineForm> {
     return double.tryParse(trimmed);
   }
 
+  static String _trimNumber(double v) =>
+      v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
+
+  int? get _parsedCount {
+    final v = int.tryParse(_packCount.text.trim());
+    return (v != null && v >= 1) ? v : null;
+  }
+
+  double? get _parsedSize {
+    final v = _parse(_packSize.text);
+    return (v != null && v > 0) ? v : null;
+  }
+
+  /// count × size for the live "Gesamt" preview; null while either is unknown.
+  double? get _packageTotal =>
+      PurchaseDraftLine.totalFromPackages(_parsedCount, _parsedSize);
+
   void _save() {
     final itemName = _name.text.trim();
-    final amount = _parse(_amount.text);
     final lineTotal = _parse(_price.text);
 
     if (itemName.isEmpty) {
       setState(() => _error = 'Bitte einen Namen eingeben.');
       return;
     }
-    if (amount == null || amount <= 0) {
+
+    // Package mode: the canonical amount/unit is the derived TOTAL, never
+    // typed or guessed; count and size must both be real numbers.
+    final int? packCount = _packageMode ? _parsedCount : null;
+    final double? packSize = _packageMode ? _parsedSize : null;
+    final double? amount = _packageMode ? _packageTotal : _parse(_amount.text);
+    final String unit = _packageMode ? _packUnit : _unit;
+    if (_packageMode) {
+      if (packCount == null) {
+        setState(() => _error = 'Bitte die Anzahl der Packungen eingeben.');
+        return;
+      }
+      if (packSize == null) {
+        setState(() => _error = 'Bitte die Packungsgröße eingeben.');
+        return;
+      }
+    } else if (amount == null || amount <= 0) {
       setState(() => _error = 'Bitte eine gültige Menge eingeben.');
       return;
     }
@@ -108,8 +163,11 @@ class _PurchaseLineFormState extends ConsumerState<_PurchaseLineForm> {
     if (existing == null) {
       controller.addManualLine(
         itemName: itemName,
-        amount: amount,
-        unit: _unit,
+        amount: amount!,
+        unit: unit,
+        packageCount: packCount,
+        packageSizeAmount: packSize,
+        packageSizeUnit: _packageMode ? _packUnit : null,
         lineTotal: lineTotal,
         isFood: _isFood,
         ownership: _ownership,
@@ -121,7 +179,13 @@ class _PurchaseLineFormState extends ConsumerState<_PurchaseLineForm> {
         (l) => l.copyWith(
           itemName: itemName,
           amount: amount,
-          unit: _unit,
+          unit: unit,
+          // Leaving package mode clears the whole triple; in package mode
+          // the validated triple replaces the old one.
+          clearPackage: !_packageMode,
+          packageCount: packCount,
+          packageSizeAmount: packSize,
+          packageSizeUnit: _packageMode ? _packUnit : null,
           lineTotal: lineTotal,
           clearLineTotal: lineTotal == null,
           isFood: _isFood,
@@ -193,37 +257,123 @@ class _PurchaseLineFormState extends ConsumerState<_PurchaseLineForm> {
                 decoration: const InputDecoration(hintText: 'z. B. Vollmilch 1L'),
               ),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _amount,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(hintText: 'Menge'),
+              if (_packageMode) ...[
+                Text('PACKUNGEN', style: theme.textTheme.labelMedium),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _packCount,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        onChanged: (_) => setState(() {}),
+                        decoration: InputDecoration(
+                          labelText: 'Anzahl',
+                          // Never assumed to be 1: the receipt printed the
+                          // size, the user confirms how many were bought.
+                          hintText: 'Anzahl fehlt',
+                          hintStyle: _parsedCount == null
+                              ? const TextStyle(color: AppColors.warning)
+                              : null,
+                        ),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  SizedBox(
-                    width: 110,
-                    child: DropdownButtonFormField<String>(
-                      // `value:` (not the newer `initialValue:`) keeps this
-                      // compatible with the project's Flutter SDK floor.
-                      // ignore: deprecated_member_use
-                      value: _kCommonUnits.contains(_unit) ? _unit : _kCommonUnits.first,
-                      dropdownColor: AppColors.surfaceElevated,
-                      items: [
-                        for (final unit in _kCommonUnits)
-                          DropdownMenuItem(value: unit, child: Text(unit)),
-                        if (!_kCommonUnits.contains(_unit))
-                          DropdownMenuItem(value: _unit, child: Text(_unit)),
-                      ],
-                      onChanged: (unit) {
-                        if (unit != null) setState(() => _unit = unit);
-                      },
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: _packSize,
+                        keyboardType:
+                            const TextInputType.numberWithOptions(decimal: true),
+                        onChanged: (_) => setState(() {}),
+                        decoration: const InputDecoration(
+                          labelText: 'Größe je Packung',
+                          hintText: 'z. B. 500',
+                        ),
+                      ),
                     ),
+                    const SizedBox(width: 10),
+                    SizedBox(
+                      width: 90,
+                      child: DropdownButtonFormField<String>(
+                        // ignore: deprecated_member_use
+                        value: _packUnit,
+                        dropdownColor: AppColors.surfaceElevated,
+                        items: [
+                          for (final unit in _kPackageUnits)
+                            DropdownMenuItem(value: unit, child: Text(unit)),
+                        ],
+                        onChanged: (unit) {
+                          if (unit != null) setState(() => _packUnit = unit);
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  _packageTotal == null
+                      ? 'Gesamtmenge unbekannt, bis Anzahl und Größe feststehen.'
+                      : 'Gesamt: ${_trimNumber(_packageTotal!)} $_packUnit',
+                  key: const ValueKey('package-total'),
+                  style: theme.textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: () => setState(() {
+                      // Back to a plain quantity; carry the known total over
+                      // so nothing the user confirmed is lost.
+                      final total = _packageTotal;
+                      if (total != null) {
+                        _amount.text = _trimNumber(total);
+                        _unit = _packUnit;
+                      }
+                      _packageMode = false;
+                    }),
+                    child: const Text('Ohne Packungsgröße erfassen'),
                   ),
-                ],
-              ),
+                ),
+              ] else ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _amount,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: const InputDecoration(hintText: 'Menge'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    SizedBox(
+                      width: 110,
+                      child: DropdownButtonFormField<String>(
+                        // `value:` (not the newer `initialValue:`) keeps this
+                        // compatible with the project's Flutter SDK floor.
+                        // ignore: deprecated_member_use
+                        value: _kCommonUnits.contains(_unit) ? _unit : _kCommonUnits.first,
+                        dropdownColor: AppColors.surfaceElevated,
+                        items: [
+                          for (final unit in _kCommonUnits)
+                            DropdownMenuItem(value: unit, child: Text(unit)),
+                          if (!_kCommonUnits.contains(_unit))
+                            DropdownMenuItem(value: _unit, child: Text(_unit)),
+                        ],
+                        onChanged: (unit) {
+                          if (unit != null) setState(() => _unit = unit);
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: () => setState(() => _packageMode = true),
+                    child: const Text('Packungsgröße angeben'),
+                  ),
+                ),
+              ],
               const SizedBox(height: 12),
               TextField(
                 controller: _price,

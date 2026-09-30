@@ -380,7 +380,17 @@ class _DraftLineTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final subtitleParts = <String>[];
-    if (line.amount != null && line.unit != null) {
+    if (line.hasPackageSize) {
+      // "2 × 500 g" (→ 1000 g) - or an honest "Anzahl fehlt" while the
+      // number of packages is still unconfirmed.
+      final size = '${_formatAmount(line.packageSizeAmount!)} ${line.packageSizeUnit}';
+      subtitleParts.add(
+        line.packageCount == null
+            ? 'Packung $size · Anzahl fehlt'
+            : '${line.packageCount} × $size'
+                '${line.amount != null ? ' (= ${_formatAmount(line.amount!)} ${line.unit})' : ''}',
+      );
+    } else if (line.amount != null && line.unit != null) {
       subtitleParts.add('${_formatAmount(line.amount!)} ${line.unit}');
     }
     if (line.lineTotal != null) {

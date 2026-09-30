@@ -244,6 +244,9 @@ class PurchaseDraftController extends AutoDisposeNotifier<PurchaseDraftState> {
     bool? isMealPrep,
     ItemOwnership ownership = const ItemOwnership(),
     int? fulfillsShoppingListItemId,
+    int? packageCount,
+    double? packageSizeAmount,
+    String? packageSizeUnit,
   }) {
     final line = PurchaseDraftLine(
       id: generateIdempotencyKey(),
@@ -251,6 +254,9 @@ class PurchaseDraftController extends AutoDisposeNotifier<PurchaseDraftState> {
       itemName: itemName,
       amount: amount,
       unit: unit,
+      packageCount: packageCount,
+      packageSizeAmount: packageSizeAmount,
+      packageSizeUnit: packageSizeUnit,
       lineTotal: lineTotal,
       barcode: barcode,
       isFood: isFood,

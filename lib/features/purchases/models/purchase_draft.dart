@@ -49,6 +49,9 @@ class PurchaseDraftLine {
     this.itemName,
     this.amount,
     this.unit,
+    this.packageCount,
+    this.packageSizeAmount,
+    this.packageSizeUnit,
     this.lineTotal,
     this.barcode,
     this.isFood,
@@ -61,6 +64,25 @@ class PurchaseDraftLine {
     this.exclusionReason,
     this.userInclusionOverride,
   });
+
+  /// Optional packaging snapshot ("2 × 500 g"): number of packages and the
+  /// physical size of ONE package (`g`/`kg`/`ml`/`l`). A package SIZE is
+  /// known or it is not — never guessed. When [packageSizeAmount] is set,
+  /// [amount]/[unit] are the TOTAL physical quantity (count × size) and stay
+  /// unknown until the user has confirmed [packageCount] (see
+  /// [totalFromPackages]). Mirrors `PurchaseLineCreate`'s all-or-none rule.
+  final int? packageCount;
+  final double? packageSizeAmount;
+  final String? packageSizeUnit;
+
+  bool get hasPackageSize => packageSizeAmount != null && packageSizeUnit != null;
+
+  /// `count × size` rounded to kill binary noise (`3 × 0.1`), or `null` while
+  /// the count (or size) is unknown.
+  static double? totalFromPackages(int? count, double? size) {
+    if (count == null || size == null || count < 1 || size <= 0) return null;
+    return double.parse((count * size).toStringAsFixed(6));
+  }
 
   /// Client-local identity for list management (add/edit/remove) — never
   /// sent to the backend and never confused with a server-assigned id.
@@ -108,6 +130,9 @@ class PurchaseDraftLine {
   bool get needsReview =>
       !isExcluded &&
       (kind == PurchaseLineKind.needsReview ||
+          // A known package size with no confirmed count is an unknown
+          // total: the user must say how many packages were bought.
+          (hasPackageSize && packageCount == null) ||
           itemName == null ||
           itemName!.trim().isEmpty ||
           amount == null ||
@@ -124,6 +149,10 @@ class PurchaseDraftLine {
     bool clearAmount = false,
     String? unit,
     bool clearUnit = false,
+    int? packageCount,
+    double? packageSizeAmount,
+    String? packageSizeUnit,
+    bool clearPackage = false,
     double? lineTotal,
     bool clearLineTotal = false,
     String? barcode,
@@ -146,6 +175,12 @@ class PurchaseDraftLine {
       itemName: clearItemName ? null : (itemName ?? this.itemName),
       amount: clearAmount ? null : (amount ?? this.amount),
       unit: clearUnit ? null : (unit ?? this.unit),
+      // The package triple moves as a unit: cleared together, never partly.
+      packageCount: clearPackage ? null : (packageCount ?? this.packageCount),
+      packageSizeAmount:
+          clearPackage ? null : (packageSizeAmount ?? this.packageSizeAmount),
+      packageSizeUnit:
+          clearPackage ? null : (packageSizeUnit ?? this.packageSizeUnit),
       lineTotal: clearLineTotal ? null : (lineTotal ?? this.lineTotal),
       barcode: barcode ?? this.barcode,
       isFood: clearIsFood ? null : (isFood ?? this.isFood),
@@ -173,6 +208,13 @@ class PurchaseDraftLine {
         'item_name': itemName!.trim(),
         'amount': amount,
         'unit': unit!.trim(),
+        // Packaging only ever travels as a COMPLETE, user-confirmed triple
+        // whose total matches amount/unit (the backend re-verifies it).
+        if (hasPackageSize && packageCount != null) ...{
+          'package_count': packageCount,
+          'package_size_amount': packageSizeAmount,
+          'package_size_unit': packageSizeUnit,
+        },
         if (lineTotal != null) 'line_total': lineTotal,
         if (barcode != null && barcode!.isNotEmpty) 'barcode': barcode,
         if (isFood != null) 'is_food': isFood,
@@ -198,12 +240,22 @@ class ReceiptDraftLineCandidate {
     required this.kind,
     this.exclusionReason,
     required this.confidence,
+    this.packageCount,
+    this.packageSizeAmount,
+    this.packageSizeUnit,
   });
 
   final String rawText;
   final String? itemName;
   final double? quantity;
   final String? unit;
+
+  /// Explicit packaging the receipt printed (complete triple or all null).
+  /// When a size is present, [quantity]/[unit] are null and the count may
+  /// be null too ("size printed, count not") — never assumed to be 1.
+  final int? packageCount;
+  final double? packageSizeAmount;
+  final String? packageSizeUnit;
   final double? lineTotal;
   final String? barcode;
   final bool? isFood;
@@ -223,15 +275,27 @@ class ReceiptDraftLineCandidate {
         kind: json['kind'] as String? ?? 'needs_review',
         exclusionReason: json['exclusion_reason'] as String?,
         confidence: json['confidence'] as String? ?? 'low',
+        packageCount: (json['package_count'] as num?)?.toInt(),
+        packageSizeAmount: _asDoubleOrNull(json['package_size_amount']),
+        packageSizeUnit: json['package_size_unit'] as String?,
       );
+
+  bool get _hasPackageSize => packageSizeAmount != null && packageSizeUnit != null;
 
   PurchaseDraftLine toDraftLine(String localId) => PurchaseDraftLine(
         id: localId,
         source: PurchaseLineSource.receipt,
         rawText: rawText,
         itemName: itemName,
-        amount: quantity,
-        unit: unit,
+        // With a package size the canonical amount/unit is the TOTAL
+        // physical quantity: known only once the count is (never assumed).
+        amount: _hasPackageSize
+            ? PurchaseDraftLine.totalFromPackages(packageCount, packageSizeAmount)
+            : quantity,
+        unit: _hasPackageSize ? packageSizeUnit : unit,
+        packageCount: _hasPackageSize ? packageCount : null,
+        packageSizeAmount: _hasPackageSize ? packageSizeAmount : null,
+        packageSizeUnit: _hasPackageSize ? packageSizeUnit : null,
         lineTotal: lineTotal,
         barcode: barcode,
         isFood: isFood,
