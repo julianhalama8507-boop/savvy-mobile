@@ -89,6 +89,24 @@ class FinanceRepository {
     );
   }
 
+  /// The workspace's food expenses for one month (`GET
+  /// /finance/{ws}/expenses`, current month by default), newest first,
+  /// each with its resolved split. Every active member sees the shared list.
+  Future<List<Expense>> fetchExpenses(String workspaceId) async {
+    final json = await _client.getList('/finance/$workspaceId/expenses');
+    return json
+        .map((e) => Expense.fromJson(e as Map<String, dynamic>))
+        .toList(growable: false);
+  }
+
+  /// Deletes one expense and lets the backend reverse exactly its own
+  /// ledger effect (`DELETE /finance/{ws}/expenses/{id}`, creator only —
+  /// 403 for anyone else, 404 if it is already gone). This is the only
+  /// correction mechanism: settlements, consumption obligations, purchases
+  /// and price observations are immutable history and are never deleted.
+  Future<void> deleteExpense(String workspaceId, String expenseId) =>
+      _client.delete('/finance/$workspaceId/expenses/$expenseId');
+
   /// Records a food expense (SPEC-014B). `payerMemberId` omitted defaults
   /// server-side to the caller's own membership; `split` omitted keeps this
   /// a personal expense (counts toward spending, creates no ledger debt) —

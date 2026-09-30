@@ -45,6 +45,25 @@ class FinanceController extends AutoDisposeAsyncNotifier<FinanceOverview> {
   Future<void> refresh() async {
     state = const AsyncLoading<FinanceOverview>().copyWithPrevious(state);
     state = await AsyncValue.guard(build);
+    // The expense history is part of the same Finance state: whatever
+    // refreshed the overview (a new expense, a settlement, a consumption)
+    // must not leave a stale history list behind.
+    ref.invalidate(expenseHistoryProvider);
+  }
+
+  /// "Ausgabe löschen" — removes one expense and reverses exactly its own
+  /// ledger effect (backend-canonical). Afterwards EVERYTHING it touched is
+  /// refreshed: history, spent/remaining budget, balances and open
+  /// settlements (via [syncAllDomains]). Even on failure the refresh runs,
+  /// so a 404 (already deleted) or 403 never leaves a ghost row behind.
+  Future<void> deleteExpense(Expense expense) async {
+    try {
+      await ref
+          .read(financeRepositoryProvider)
+          .deleteExpense(ref.read(activeWorkspaceIdProvider), expense.id);
+    } finally {
+      await syncAllDomains(ref);
+    }
   }
 
   /// "✓ Als bezahlt markieren" — books a real settlement transaction.
@@ -125,3 +144,12 @@ class FinanceController extends AutoDisposeAsyncNotifier<FinanceOverview> {
 final financeControllerProvider =
     AsyncNotifierProvider.autoDispose<FinanceController, FinanceOverview>(
         FinanceController.new);
+
+/// The current month's food expenses (newest first). Invalidated by
+/// [FinanceController.refresh], so every cross-domain sync refreshes it too.
+final expenseHistoryProvider =
+    FutureProvider.autoDispose<List<Expense>>((ref) async {
+  return ref
+      .watch(financeRepositoryProvider)
+      .fetchExpenses(ref.watch(activeWorkspaceIdProvider));
+});

@@ -342,6 +342,19 @@ void main() {
       await openSheet(tester, repo, onItemsSaved: saved.add);
       await speak(tester);
 
+      // Reis and Milch were named without an amount: the review shows
+      // "Menge fehlt" and refuses to persist until the user supplies one.
+      await tester.ensureVisible(find.text('Alles übernehmen'));
+      await tester.tap(find.text('Alles übernehmen'));
+      await tester.pumpAndSettle();
+      expect(repo.addItemCalls, isEmpty);
+      expect(saved, isEmpty);
+
+      // TextField 0 is the transcript; then name/amount/unit per row.
+      await tester.enterText(find.byType(TextField).at(2), '500'); // Reis
+      await tester.enterText(find.byType(TextField).at(3), 'g');
+      await tester.enterText(find.byType(TextField).at(8), '1'); // Milch
+      await tester.enterText(find.byType(TextField).at(9), 'l');
       await tester.ensureVisible(find.text('Alles übernehmen'));
       await tester.tap(find.text('Alles übernehmen'));
       await tester.pumpAndSettle();
@@ -421,6 +434,13 @@ void main() {
         isEmpty,
         reason: 'nothing persisted before the explicit confirm',
       );
+      // Reis has no stated amount: the user supplies a real one first.
+      final sheetFields = find.descendant(
+        of: find.byType(KitchenAuditSheet),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(sheetFields.at(2), '500');
+      await tester.enterText(sheetFields.at(3), 'g');
       await tester.ensureVisible(find.text('Alles übernehmen'));
       await tester.tap(find.text('Alles übernehmen'));
       await tester.pumpAndSettle();

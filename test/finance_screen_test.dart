@@ -40,6 +40,7 @@ void main() {
       ProviderScope(
         overrides: [
           financeControllerProvider.overrideWith(_FakeFinanceController.new),
+          expenseHistoryProvider.overrideWith((ref) async => <Expense>[]),
         ],
         child: const MaterialApp(home: FinanceScreen()),
       ),

@@ -3314,6 +3314,44 @@
         "tolerant": true,
         "required": {}
       }
+    },
+    {
+      "id": "finance_list_expenses",
+      "source_file": "lib/features/finance/data/finance_repository.dart",
+      "source_method": "fetchExpenses",
+      "method": "GET",
+      "path": "/finance/{workspace_id}/expenses",
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {
+        "status": 200,
+        "shape": "list",
+        "tolerant": true,
+        "required": {}
+      }
+    },
+    {
+      "id": "finance_delete_expense",
+      "source_file": "lib/features/finance/data/finance_repository.dart",
+      "source_method": "deleteExpense",
+      "method": "DELETE",
+      "path": "/finance/{workspace_id}/expenses/{expense_id}",
+      "path_params": [
+        "workspace_id",
+        "expense_id"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {
+        "status": 204,
+        "shape": "empty",
+        "required": {}
+      }
     }
   ],
   "inactive_callsite_allowlist": []

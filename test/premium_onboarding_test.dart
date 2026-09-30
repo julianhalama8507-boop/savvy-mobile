@@ -145,6 +145,14 @@ class _FakeFinanceRepository implements FinanceRepository {
   Future<LedgerStatus> settle(String workspaceId, LedgerEntry entry) =>
       throw UnimplementedError();
   @override
+  Future<List<Expense>> fetchExpenses(String workspaceId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> deleteExpense(String workspaceId, String expenseId) =>
+      throw UnimplementedError();
+
+  @override
   Future<Expense> createExpense(
     String workspaceId, {
     required double amount,

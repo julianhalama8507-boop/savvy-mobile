@@ -410,10 +410,16 @@ class Expense {
     required this.description,
     required this.category,
     required this.split,
+    this.ownerId,
   });
 
   final String id;
   final String workspaceId;
+
+  /// `User.id` of whoever recorded the expense. The backend only lets this
+  /// user delete it (403 otherwise) — the UI uses it to hide the action for
+  /// everyone else, but the backend stays authoritative.
+  final int? ownerId;
 
   /// `WorkspaceMember.id` of whoever actually paid. Null only for rows
   /// created before SPEC-014B that the backend never fabricated a payer
@@ -429,6 +435,7 @@ class Expense {
   factory Expense.fromJson(Map<String, dynamic> json) => Expense(
     id: json['id'] as String? ?? '',
     workspaceId: json['workspace_id'] as String? ?? '',
+    ownerId: (json['owner_id'] as num?)?.toInt(),
     payerMemberId: json['payer_member_id'] as String?,
     amount: _asDouble(json['amount']),
     occurredAt: DateTime.parse(json['occurred_at'] as String),

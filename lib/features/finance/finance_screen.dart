@@ -17,6 +17,7 @@ import '../profile/profile_screen.dart';
 import 'models/finance_models.dart';
 import 'state/finance_controller.dart';
 import 'widgets/add_expense_sheet.dart';
+import 'widgets/expense_history_card.dart';
 import 'widgets/waste_efficiency_meter.dart';
 import 'widgets/wg_ledger_card.dart';
 
@@ -172,6 +173,8 @@ class FinanceScreen extends ConsumerWidget {
                         ),
                       ],
                     ),
+                    const SizedBox(height: Spacing.md),
+                    const ExpenseHistoryCard(),
                   ],
                 ),
               ),
