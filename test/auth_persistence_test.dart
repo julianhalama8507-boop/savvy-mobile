@@ -52,7 +52,10 @@ class _Server implements AuthRepository, WorkspaceRepository {
   }) async {
     registerCalls++;
     if (_userIdByEmail.containsKey(email)) {
-      throw const ApiException(message: 'E-Mail bereits vergeben', statusCode: 409);
+      throw const ApiException(
+        message: 'E-Mail bereits vergeben',
+        statusCode: 409,
+      );
     }
     final id = _nextUserId++;
     _userIdByEmail[email] = id;
@@ -61,11 +64,17 @@ class _Server implements AuthRepository, WorkspaceRepository {
   }
 
   @override
-  Future<AuthTokens> login({required String email, required String password}) async {
+  Future<AuthTokens> login({
+    required String email,
+    required String password,
+  }) async {
     loginCalls++;
     final id = _userIdByEmail[email];
     if (id == null) {
-      throw const ApiException(message: 'Ungültige Zugangsdaten', statusCode: 401);
+      throw const ApiException(
+        message: 'Ungültige Zugangsdaten',
+        statusCode: 401,
+      );
     }
     return _issue(id);
   }
@@ -94,7 +103,11 @@ class _Server implements AuthRepository, WorkspaceRepository {
   @override
   Future<AuthUser> me(String accessToken) async {
     final id = int.parse(accessToken.split('-')[1]);
-    return AuthUser(id: id, email: 'x@example.com', displayName: _nameByUserId[id]!);
+    return AuthUser(
+      id: id,
+      email: 'x@example.com',
+      displayName: _nameByUserId[id]!,
+    );
   }
 
   @override
@@ -147,7 +160,11 @@ void main() {
     await first.read(sessionControllerProvider.future);
     await first
         .read(sessionControllerProvider.notifier)
-        .register(email: 'ada@example.com', password: 'super-secret', displayName: 'Ada');
+        .register(
+          email: 'ada@example.com',
+          password: 'super-secret',
+          displayName: 'Ada',
+        );
     final original = first.read(sessionControllerProvider).value!;
     expect(original.displayName, 'Ada');
     expect(storage.storedRefreshToken, isNotNull);
@@ -174,7 +191,11 @@ void main() {
     await first.read(sessionControllerProvider.future);
     await first
         .read(sessionControllerProvider.notifier)
-        .register(email: 'ada@example.com', password: 'super-secret', displayName: 'Ada');
+        .register(
+          email: 'ada@example.com',
+          password: 'super-secret',
+          displayName: 'Ada',
+        );
     final userId = first.read(sessionControllerProvider).value!.userId;
     first.dispose();
 
@@ -194,7 +215,11 @@ void main() {
     final c = _launch(server, storage);
     await c.read(sessionControllerProvider.future);
     final notifier = c.read(sessionControllerProvider.notifier);
-    await notifier.register(email: 'ada@example.com', password: 'super-secret', displayName: 'Ada');
+    await notifier.register(
+      email: 'ada@example.com',
+      password: 'super-secret',
+      displayName: 'Ada',
+    );
     final original = c.read(sessionControllerProvider).value!;
 
     await notifier.logout();
@@ -217,14 +242,25 @@ void main() {
     await first.read(sessionControllerProvider.future);
     await first
         .read(sessionControllerProvider.notifier)
-        .register(email: 'ada@example.com', password: 'super-secret', displayName: 'Ada');
+        .register(
+          email: 'ada@example.com',
+          password: 'super-secret',
+          displayName: 'Ada',
+        );
     final userId = first.read(sessionControllerProvider).value!.userId;
     first.dispose();
     final tokenBefore = storage.storedRefreshToken;
 
     for (final failure in const [
-      ApiException(message: 'Backend nicht erreichbar', isConnectionError: true),
-      ApiException(message: 'Timeout', isConnectionError: true, isTimeout: true),
+      ApiException(
+        message: 'Backend nicht erreichbar',
+        isConnectionError: true,
+      ),
+      ApiException(
+        message: 'Timeout',
+        isConnectionError: true,
+        isTimeout: true,
+      ),
       ApiException(message: 'Serverfehler', statusCode: 503),
     ]) {
       server.failNextRefresh = failure;
@@ -234,8 +270,11 @@ void main() {
         throwsA(isA<ApiException>()),
       );
       expect(offline.read(sessionControllerProvider).hasError, isTrue);
-      expect(storage.storedRefreshToken, tokenBefore,
-          reason: '${failure.message}: token must survive a transient failure');
+      expect(
+        storage.storedRefreshToken,
+        tokenBefore,
+        reason: '${failure.message}: token must survive a transient failure',
+      );
       expect(server.registerCalls, 1);
       expect(server.loginCalls, 0);
       offline.dispose();
@@ -256,7 +295,11 @@ void main() {
     await first.read(sessionControllerProvider.future);
     await first
         .read(sessionControllerProvider.notifier)
-        .register(email: 'ada@example.com', password: 'super-secret', displayName: 'Ada');
+        .register(
+          email: 'ada@example.com',
+          password: 'super-secret',
+          displayName: 'Ada',
+        );
     final userId = first.read(sessionControllerProvider).value!.userId;
     first.dispose();
     final oldToken = storage.storedRefreshToken;
@@ -275,7 +318,10 @@ void main() {
 
     server.workspacesDown = false;
     final recovered = _launch(server, storage);
-    expect((await recovered.read(sessionControllerProvider.future))?.userId, userId);
+    expect(
+      (await recovered.read(sessionControllerProvider.future))?.userId,
+      userId,
+    );
   });
 
   test('Scenario 4: an expired/revoked token lands on clean Login, and the '
@@ -286,7 +332,11 @@ void main() {
     await first.read(sessionControllerProvider.future);
     await first
         .read(sessionControllerProvider.notifier)
-        .register(email: 'ada@example.com', password: 'super-secret', displayName: 'Ada');
+        .register(
+          email: 'ada@example.com',
+          password: 'super-secret',
+          displayName: 'Ada',
+        );
     final original = first.read(sessionControllerProvider).value!;
     first.dispose();
 
@@ -315,7 +365,11 @@ void main() {
     final c = _launch(server, storage);
     await c.read(sessionControllerProvider.future);
     final notifier = c.read(sessionControllerProvider.notifier);
-    await notifier.register(email: 'ada@example.com', password: 'super-secret', displayName: 'Ada');
+    await notifier.register(
+      email: 'ada@example.com',
+      password: 'super-secret',
+      displayName: 'Ada',
+    );
 
     server.failNextRefresh = const ApiException(
       message: 'Backend nicht erreichbar',
@@ -326,7 +380,10 @@ void main() {
     expect(storage.storedRefreshToken, isNotNull);
 
     // A definitive rejection DOES sign out.
-    server.failNextRefresh = const ApiException(message: 'abgelaufen', statusCode: 401);
+    server.failNextRefresh = const ApiException(
+      message: 'abgelaufen',
+      statusCode: 401,
+    );
     await notifier.handleUnauthorized();
     expect(c.read(sessionControllerProvider).value, isNull);
     expect(storage.storedRefreshToken, isNull);

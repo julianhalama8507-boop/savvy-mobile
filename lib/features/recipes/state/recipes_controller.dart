@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/state/session_controller.dart';
+import '../../shopping/state/shopping_controller.dart';
+import '../../today/state/today_controller.dart';
 import '../data/recipes_repository.dart';
 import '../models/recipe_draft_models.dart';
 import '../models/recipe_models.dart';
@@ -105,6 +107,10 @@ class RecipesController extends AutoDisposeAsyncNotifier<List<Recipe>> {
   /// [fatG] are the display-consistent preview computed by the caller
   /// (`recipe.defaultX * servings`) — the backend recomputes and is
   /// canonical regardless (see repository docstring).
+  ///
+  /// A planned meal changes what Today shows and what Shopping has to buy,
+  /// so — like the Weekly Planner — a successful plan refreshes both instead
+  /// of leaving them stale until the next manual pull-to-refresh.
   Future<void> planMealForRecipe(
     Recipe recipe, {
     required DateTime date,
@@ -114,8 +120,8 @@ class RecipesController extends AutoDisposeAsyncNotifier<List<Recipe>> {
     required double proteinG,
     required double carbsG,
     required double fatG,
-  }) {
-    return ref.read(recipesRepositoryProvider).planMealForRecipe(
+  }) async {
+    await ref.read(recipesRepositoryProvider).planMealForRecipe(
           ref.read(activeWorkspaceIdProvider),
           recipeId: recipe.id,
           date: date,
@@ -127,6 +133,10 @@ class RecipesController extends AutoDisposeAsyncNotifier<List<Recipe>> {
           carbsG: carbsG,
           fatG: fatG,
         );
+    await Future.wait<void>([
+      ref.read(todayControllerProvider.notifier).refresh(),
+      ref.read(shoppingControllerProvider.notifier).refresh(),
+    ]);
   }
 }
 
