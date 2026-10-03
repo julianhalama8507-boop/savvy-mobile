@@ -12,6 +12,8 @@ import 'package:savvy/features/today/state/today_controller.dart';
 import 'package:savvy/features/today/widgets/next_best_action_card.dart';
 
 import 'support/fake_recipes.dart';
+import 'support/nested_overrides.dart';
+import 'support/route_log.dart';
 
 /// Today's `nutrition_gap` card: the CTA is "Passendes Meal finden" and it
 /// opens Recipes in protein-resolution mode with the backend's own
@@ -142,6 +144,8 @@ void main() {
     );
   });
 
+  final routeLog = RouteLog();
+
   Future<void> pumpCard(WidgetTester tester, NextBestAction action) async {
     container = ProviderContainer(
       overrides: [
@@ -149,6 +153,7 @@ void main() {
         recipesRepositoryProvider.overrideWithValue(recipes),
         activeWorkspaceIdProvider.overrideWithValue('ws-gap'),
         profileControllerProvider.overrideWith(_NoDietProfile.new),
+        ...nestedScreenOverrides(kitchen: false),
       ],
     );
     addTearDown(container.dispose);
@@ -160,6 +165,7 @@ void main() {
       UncontrolledProviderScope(
         container: container,
         child: MaterialApp(
+          navigatorObservers: [routeLog],
           home: Scaffold(
             body: NextBestActionCard(action: action, dayState: 'AFTERNOON'),
           ),
@@ -188,9 +194,9 @@ void main() {
       expect(find.text('Passendes Meal finden'), findsNothing);
 
       await tester.tap(find.text('Öffnen'));
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 400));
 
-      expect(container.read(selectedTabProvider), SavvyTab.nutrition);
+      expect(routeLog.openedNutrition, isTrue);
       expect(byKey('protein-gap-panel'), findsNothing);
     });
 
@@ -226,7 +232,7 @@ void main() {
       expect(find.text('Noch etwa 58 g Protein offen'), findsOneWidget);
       expect(byKey('protein-gap-panel'), findsOneWidget);
       // Not a generic tab switch to Nutrition.
-      expect(container.read(selectedTabProvider), SavvyTab.today);
+      expect(container.read(selectedTabProvider), SavvyTab.dashboard);
     });
 
     testWidgets('the whole-card tap is navigation-only: it opens the same '

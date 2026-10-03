@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/nested_navigation.dart';
 import '../../app/world_shell.dart';
 import '../../core/design/animation_system.dart';
 import '../../core/design/spacing.dart';
@@ -111,6 +112,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                   child: MacroDonutCard(
                     macros: data.macros,
                     plan: data.plan,
+                    onOpenNutrition: () => openNutritionScreen<void>(context),
                     // SPEC-012A: MealPlanItem.recipeId is now the real
                     // (UUID string) savvy.domain.recipes.Recipe id; the
                     // recommendation's own `Recipe.id` is a separate,

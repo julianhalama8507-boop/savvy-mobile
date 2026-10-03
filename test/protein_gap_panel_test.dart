@@ -13,6 +13,8 @@ import 'package:savvy/features/today/models/today_models.dart'
     show MealPlanItem;
 
 import 'support/fake_recipes.dart';
+import 'support/nested_overrides.dart';
+import 'support/route_log.dart';
 
 class _FakeProfileController extends ProfileController {
   _FakeProfileController({this.preference, this.fail = false});
@@ -76,6 +78,8 @@ void main() {
     ),
   ];
 
+  final routeLog = RouteLog();
+
   Future<void> pumpGap(
     WidgetTester tester, {
     double gap = 36,
@@ -87,6 +91,7 @@ void main() {
   }) async {
     container = ProviderContainer(
       overrides: [
+        ...nestedScreenOverrides(kitchen: false, includeToday: true),
         recipesRepositoryProvider.overrideWithValue(repo),
         activeWorkspaceIdProvider.overrideWithValue('ws-recipes-test'),
         profileControllerProvider.overrideWith(
@@ -102,6 +107,7 @@ void main() {
       UncontrolledProviderScope(
         container: container,
         child: MaterialApp(
+          navigatorObservers: [routeLog],
           home: Builder(
             builder:
                 (context) => Scaffold(
@@ -408,17 +414,19 @@ void main() {
       expect(byKey('protein-gap-plan-week'), findsOneWidget);
     });
 
-    testWidgets('"Mahlzeit loggen" returns to Today and opens Nutrition', (
+    testWidgets('"Mahlzeit loggen" replaces the screen with nested Nutrition', (
       tester,
     ) async {
       await pumpGap(tester, cookingBlocked: true);
-      expect(container.read(selectedTabProvider), SavvyTab.today);
+      expect(container.read(selectedTabProvider), SavvyTab.dashboard);
 
       await tester.tap(byKey('protein-gap-log-meal'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
 
       expect(byKey('protein-gap-panel'), findsNothing, reason: 'screen closed');
-      expect(container.read(selectedTabProvider), SavvyTab.nutrition);
+      expect(routeLog.openedNutrition, isTrue);
+      expect(container.read(selectedTabProvider), SavvyTab.dashboard);
     });
   });
 

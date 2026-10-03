@@ -22,7 +22,7 @@ import '../theme/app_colors.dart';
 enum SavvyWorld {
   dashboard(
     label: 'Dashboard',
-    accent: Color(0xFF8B5CF6), // Purple
+    accent: AppColors.green, // Dashboard / Meals
   ),
   nutrition(
     label: 'Ernährung',
@@ -34,11 +34,11 @@ enum SavvyWorld {
   ),
   shopping(
     label: 'Einkauf',
-    accent: Color(0xFFFBBF24), // Yellow
+    accent: AppColors.yellow,
   ),
   finance(
     label: 'Finanzen',
-    accent: Color(0xFFF25555), // Red
+    accent: AppColors.red,
   );
 
   const SavvyWorld({required this.label, required this.accent});
@@ -56,17 +56,13 @@ enum SavvyWorld {
   /// its own accent (green) reserved here in anticipation of this move.
   static const List<SavvyWorld> pager = [
     SavvyWorld.dashboard,
-    SavvyWorld.nutrition,
-    SavvyWorld.kitchen,
     SavvyWorld.shopping,
     SavvyWorld.finance,
   ];
 
   /// Maps a navigation tab to its world.
   static SavvyWorld forTab(SavvyTab tab) => switch (tab) {
-        SavvyTab.today => SavvyWorld.dashboard,
-        SavvyTab.nutrition => SavvyWorld.nutrition,
-        SavvyTab.kitchen => SavvyWorld.kitchen,
+        SavvyTab.dashboard => SavvyWorld.dashboard,
         SavvyTab.shopping => SavvyWorld.shopping,
         SavvyTab.finance => SavvyWorld.finance,
       };

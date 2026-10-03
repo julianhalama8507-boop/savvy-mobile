@@ -154,8 +154,10 @@ class KitchenScreen extends ConsumerWidget {
   /// expiring items, so we jump straight to the Today decision.
   void _useInTodaysRecipe(
       BuildContext context, WidgetRef ref, ExpiryRadarItem entry) {
-    ref.read(selectedTabProvider.notifier).select(SavvyTab.today);
-    ScaffoldMessenger.of(context).showSnackBar(
+    ref.read(selectedTabProvider.notifier).select(SavvyTab.dashboard);
+    final messenger = ScaffoldMessenger.of(context);
+    Navigator.of(context).maybePop();
+    messenger.showSnackBar(
       SnackBar(
         content:
             Text('„${entry.name}“ fließt in die heutige Empfehlung ein.'),

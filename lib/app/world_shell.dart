@@ -107,7 +107,12 @@ class WorldShell extends StatelessWidget {
     required this.onSelect,
     required this.pages,
     required this.destinations,
+    this.bottomDock,
   });
+
+  /// Optional presentational slot rendered directly above the nav bar
+  /// (the universal command launcher). The shell knows nothing about it.
+  final Widget? bottomDock;
 
   final PageController controller;
   final int currentIndex;
@@ -135,11 +140,17 @@ class WorldShell extends StatelessWidget {
               for (final page in pages) _KeepAlivePage(child: page),
             ],
           ),
-          bottomNavigationBar: WorldNavBar(
-            controller: controller,
-            currentIndex: currentIndex,
-            destinations: destinations,
-            onSelect: onSelect,
+          bottomNavigationBar: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (bottomDock != null) bottomDock!,
+              WorldNavBar(
+                controller: controller,
+                currentIndex: currentIndex,
+                destinations: destinations,
+                onSelect: onSelect,
+              ),
+            ],
           ),
         ),
       ],
@@ -259,6 +270,12 @@ class _NavItem extends StatelessWidget {
             const SizedBox(height: Spacing.xxs),
             Text(
               destination.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              // The nav bar has a fixed height: cap the user's text scale so
+              // large accessibility sizes cannot overflow it.
+              textScaler:
+                  MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3),
               style: TextStyle(
                 fontSize: 11,
                 fontWeight:
@@ -300,8 +317,15 @@ class WorldRefresh extends StatelessWidget {
 }
 
 /// Shared world transition timing for programmatic page moves.
-void animateToWorld(PageController controller, int index) {
+///
+/// With [reduceMotion] the pager jumps instead of gliding.
+void animateToWorld(PageController controller, int index,
+    {bool reduceMotion = false}) {
   if (!controller.hasClients) return;
+  if (reduceMotion) {
+    controller.jumpToPage(index);
+    return;
+  }
   controller.animateToPage(
     index,
     duration: Motion.world,

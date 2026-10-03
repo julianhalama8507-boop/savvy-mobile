@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../app/navigation.dart';
+import '../../app/nested_navigation.dart';
 import '../../core/design/spacing.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/theme/app_colors.dart';
@@ -168,10 +168,10 @@ class _RecipesScreenState extends ConsumerState<RecipesScreen> {
     }
   }
 
-  /// Back to Today and over to the Nutrition tab to log what was eaten.
+  /// Swap this route for the nested Nutrition screen to log what was eaten;
+  /// Back from there returns to the Dashboard.
   void _logMeal() {
-    Navigator.of(context).maybePop();
-    ref.read(selectedTabProvider.notifier).select(SavvyTab.nutrition);
+    replaceWithNutritionScreen<void, void>(context);
   }
 
   List<Widget> _listChildren(

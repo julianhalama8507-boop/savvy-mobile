@@ -25,7 +25,11 @@ import '../state/calories_controller.dart';
 /// [_AiLogSheetState._submit] → `nutrition-log-draft/extract` → editable
 /// estimate → explicit "Loggen" confirmation as typed text. Nothing is
 /// persisted before that confirmation.
-Future<void> showAiLogSheet(BuildContext context) {
+///
+/// [initialTranscript] (the universal command's nutrition preview) prefills
+/// the field and runs the same extraction once; the draft is still only an
+/// editable estimate until the user confirms "Loggen".
+Future<void> showAiLogSheet(BuildContext context, {String? initialTranscript}) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -35,13 +39,15 @@ Future<void> showAiLogSheet(BuildContext context) {
     ),
     builder: (context) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: const AiLogSheet(),
+      child: AiLogSheet(initialTranscript: initialTranscript),
     ),
   );
 }
 
 class AiLogSheet extends ConsumerStatefulWidget {
-  const AiLogSheet({super.key});
+  const AiLogSheet({super.key, this.initialTranscript});
+
+  final String? initialTranscript;
 
   @override
   ConsumerState<AiLogSheet> createState() => _AiLogSheetState();
@@ -58,6 +64,18 @@ class _AiLogSheetState extends ConsumerState<AiLogSheet> {
   bool _sending = false;
   NutritionLogDraftResult? _draft;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initialTranscript?.trim();
+    if (initial != null && initial.isNotEmpty) {
+      _input.text = initial;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _submit();
+      });
+    }
+  }
 
   @override
   void dispose() {

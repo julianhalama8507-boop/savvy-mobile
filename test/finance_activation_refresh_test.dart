@@ -138,7 +138,7 @@ void main() {
       expect(h.overview!.status.spent, 0);
       expect(h.history, isEmpty);
 
-      h.goTo(SavvyTab.kitchen);
+      h.goTo(SavvyTab.shopping);
       await _settle();
       // Another device records a 12.50 expense.
       repo
@@ -175,7 +175,7 @@ void main() {
       await _settle();
       expect(repo.statusFetches, 1);
 
-      h.goTo(SavvyTab.today);
+      h.goTo(SavvyTab.dashboard);
       h.goTo(SavvyTab.finance);
       await _settle();
       expect(repo.statusFetches, 2);
@@ -198,7 +198,7 @@ void main() {
     h.mountFinanceScreen();
     await _settle();
 
-    h.goTo(SavvyTab.today);
+    h.goTo(SavvyTab.dashboard);
     repo.failStatus = Exception('offline');
     h.goTo(SavvyTab.finance);
     await _settle();
@@ -211,7 +211,7 @@ void main() {
     repo
       ..failStatus = null
       ..spent = 9;
-    h.goTo(SavvyTab.today);
+    h.goTo(SavvyTab.dashboard);
     h.goTo(SavvyTab.finance);
     await _settle();
     expect(h.overview!.status.spent, 9);
@@ -241,7 +241,7 @@ void main() {
     h.mountFinanceScreen();
     await _settle();
 
-    for (final tab in [SavvyTab.kitchen, SavvyTab.nutrition, SavvyTab.today]) {
+    for (final tab in [SavvyTab.shopping, SavvyTab.dashboard]) {
       h.goTo(tab);
     }
     await _settle();

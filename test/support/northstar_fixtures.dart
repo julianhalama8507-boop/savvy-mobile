@@ -1,0 +1,159 @@
+import 'package:savvy/core/network/api_exception.dart';
+import 'package:savvy/features/commands/data/command_repository.dart';
+import 'package:savvy/features/commands/models/command_models.dart';
+import 'package:savvy/features/shopping/data/northstar_shopping_repository.dart';
+import 'package:savvy/features/shopping/models/northstar_shopping_models.dart';
+
+Map<String, dynamic> projectionItemJson({
+  String key = 'reis:g',
+  String name = 'Reis',
+  double buy = 500,
+  String unit = 'g',
+  double? packageSize = 500,
+  int? packages = 1,
+  double? pricePerUnit,
+  double? totalPrice,
+  String urgency = 'today',
+  bool household = false,
+  List<Map<String, dynamic>>? allocations,
+}) => {
+  'projection_key': key,
+  'product_key': key.split(':').first,
+  'display_name': name,
+  'dimension': 'mass',
+  'unit': unit,
+  'required_amount': buy,
+  'inventory_covered_amount': 0.0,
+  'remaining_amount': buy,
+  'buy_amount': buy,
+  'package_size': packageSize,
+  'package_unit': packageSize == null ? null : unit,
+  'packages_to_buy': packages,
+  'estimated_price_per_unit': pricePerUnit,
+  'estimated_total_price': totalPrice,
+  'earliest_needed_by': null,
+  'urgency': urgency,
+  'household_tag': household,
+  'allocations':
+      allocations ??
+      [
+        {'need_id': 'need-$key', 'owner_id': 7, 'amount': buy, 'unit': unit},
+      ],
+};
+
+Map<String, dynamic> projectionJson({
+  String scope = 'personal',
+  List<Map<String, dynamic>> items = const [],
+  double? total,
+  bool complete = true,
+}) => {
+  'workspace_id': 'ws-1',
+  'scope': scope,
+  'generated_at': '2026-10-03T10:00:00Z',
+  'items': items,
+  'total_estimated_cost': total,
+  'estimated_cost_complete': complete,
+  'open_need_count': items.length,
+  'household_member_count': 1,
+};
+
+class FakeNorthstarRepository implements NorthstarShoppingRepository {
+  final List<NorthstarShoppingScope> fetchedScopes = [];
+  final List<NorthstarFinishRequest> finishRequests = [];
+
+  Future<Map<String, dynamic>> Function(NorthstarShoppingScope scope) onFetch =
+      (scope) async => projectionJson(scope: scope.wire);
+  Future<Map<String, dynamic>> Function(NorthstarFinishRequest request)
+  onFinish =
+      (request) async => {
+        'inventory_item_ids': [1],
+        'fulfilments': <dynamic>[],
+        'replayed': false,
+      };
+
+  @override
+  Future<NorthstarShoppingProjection> fetchProjection(
+    String workspaceId,
+    NorthstarShoppingScope scope,
+  ) async {
+    fetchedScopes.add(scope);
+    return NorthstarShoppingProjection.fromJson(await onFetch(scope));
+  }
+
+  @override
+  Future<NorthstarFinishResult> finishShopping(
+    String workspaceId,
+    NorthstarFinishRequest request,
+  ) async {
+    finishRequests.add(request);
+    return NorthstarFinishResult.fromJson(await onFinish(request));
+  }
+}
+
+Map<String, dynamic> preparationJson({
+  String status = 'ready',
+  String nextAction = 'execute',
+}) => {
+  'status': status,
+  'next_action': nextAction,
+  'resolution_reason': null,
+  'target': <String, dynamic>{},
+};
+
+Map<String, dynamic> extractionJson({
+  String intentType = 'add_shopping_item',
+  String status = 'ready',
+  String nextAction = 'execute',
+}) => {
+  'status': 'ok',
+  'intent': {
+    'intent_type': intentType,
+    'confidence': 'high',
+    'item_name': 'Milch',
+    'amount': null,
+    'unit': null,
+  },
+  'preparation': preparationJson(status: status, nextAction: nextAction),
+  'provider': 'openai',
+  'degraded': false,
+  'error_code': null,
+  'model': 'm',
+  'request_id': 'r',
+};
+
+class FakeCommandRepository implements CommandRepository {
+  final List<({String transcript, CommandContext context})> extracted = [];
+  final List<CommandExecuteRequest> executed = [];
+
+  Future<Map<String, dynamic>> Function(String transcript) onExtract =
+      (_) async => extractionJson();
+  Future<Map<String, dynamic>> Function(CommandExecuteRequest request)
+  onExecute =
+      (_) async => {
+        'executed': true,
+        'replayed': false,
+        'preparation': preparationJson(),
+      };
+
+  @override
+  Future<CommandIntentExtractionResult> extractIntent(
+    String workspaceId, {
+    required String transcript,
+    required CommandContext context,
+  }) async {
+    extracted.add((transcript: transcript, context: context));
+    return CommandIntentExtractionResult.fromJson(await onExtract(transcript));
+  }
+
+  @override
+  Future<CommandExecutionResult> execute(
+    String workspaceId,
+    CommandExecuteRequest request,
+  ) async {
+    executed.add(request);
+    return CommandExecutionResult.fromJson(await onExecute(request));
+  }
+}
+
+ApiException serverError([String message = 'Server nicht erreichbar']) =>
+    ApiException(message: message, statusCode: 500);

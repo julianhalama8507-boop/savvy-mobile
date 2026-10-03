@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/navigation.dart';
+import '../../../app/nested_navigation.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../kitchen/models/inventory_models.dart';
 import '../../kitchen/state/inventory_controller.dart';
-import '../../shopping/models/shopping_models.dart';
-import '../../shopping/state/shopping_controller.dart';
+import '../../shopping/models/northstar_shopping_models.dart';
+import '../../shopping/northstar_shopping_screen.dart' show formatShoppingAmount;
+import '../../shopping/state/northstar_shopping_controller.dart';
 
 /// SPEC-003.1 — Live Embedded Lists vs. Static Counters.
 ///
@@ -93,8 +95,7 @@ class LiveExpiryTile extends ConsumerWidget {
       icon: Icons.radar_rounded,
       accent: AppColors.warning,
       title: 'EXPIRY RADAR',
-      onTap: () =>
-          ref.read(selectedTabProvider.notifier).select(SavvyTab.kitchen),
+      onTap: () => openKitchenScreen<void>(context),
       child: kitchen.when(
         skipLoadingOnRefresh: true,
         loading: () => const _TileLoading(),
@@ -175,7 +176,9 @@ class LiveShoppingTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final shopping = ref.watch(shoppingControllerProvider);
+    final shopping = ref.watch(
+      northstarShoppingControllerProvider.select((s) => s.projection),
+    );
 
     return _LiveTileShell(
       icon: Icons.shopping_cart_rounded,
@@ -188,60 +191,15 @@ class LiveShoppingTile extends ConsumerWidget {
         loading: () => const _TileLoading(),
         error: (_, _) => const _TileMessage('Einkauf offline — Tab prüfen.'),
         data: (data) {
-          final open =
-              data.items.where((i) => !i.checked).toList(growable: false);
-          if (open.isEmpty) {
-            return const _TileMessage('Liste leer — alles im Haus. ✓');
-          }
-          final groups = _groupByCategory(open);
-          final rows = <Widget>[];
-          for (final group in groups) {
-            rows.add(_CategoryHeader(label: group.$1));
-            for (final item in group.$2) {
-              rows.add(_ShoppingRow(item: item));
-            }
+          if (data.items.isEmpty) {
+            return const _TileMessage('Alles da. ✓');
           }
           return _FadeInList(
-            itemCount: rows.length,
-            itemBuilder: (context, index) => rows[index],
+            itemCount: data.items.length,
+            itemBuilder: (context, index) =>
+                _ShoppingRow(item: data.items[index]),
           );
         },
-      ),
-    );
-  }
-
-  /// Groups open items by their supermarket category, keeping the category
-  /// order stable (order of first occurrence in the backend-sorted list).
-  static List<(String, List<ShoppingItem>)> _groupByCategory(
-      List<ShoppingItem> items) {
-    final map = <String, List<ShoppingItem>>{};
-    for (final item in items) {
-      final key = item.category.isEmpty ? 'Sonstiges' : item.category;
-      map.putIfAbsent(key, () => <ShoppingItem>[]).add(item);
-    }
-    return [for (final e in map.entries) (e.key, e.value)];
-  }
-}
-
-class _CategoryHeader extends StatelessWidget {
-  const _CategoryHeader({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 5, top: 2),
-      child: Text(
-        label.toUpperCase(),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
-          fontSize: 9.5,
-          letterSpacing: 0.6,
-          fontWeight: FontWeight.w800,
-          color: AppColors.textMuted,
-        ),
       ),
     );
   }
@@ -250,11 +208,7 @@ class _CategoryHeader extends StatelessWidget {
 class _ShoppingRow extends StatelessWidget {
   const _ShoppingRow({required this.item});
 
-  final ShoppingItem item;
-
-  static String _trim(double value) => value == value.roundToDouble()
-      ? value.toStringAsFixed(0)
-      : value.toStringAsFixed(1);
+  final NorthstarProjectionItem item;
 
   @override
   Widget build(BuildContext context) {
@@ -274,7 +228,7 @@ class _ShoppingRow extends StatelessWidget {
           const SizedBox(width: 7),
           Expanded(
             child: Text(
-              item.itemName,
+              item.displayName,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.bodySmall?.copyWith(
@@ -285,7 +239,7 @@ class _ShoppingRow extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           Text(
-            '${_trim(item.amount)} ${item.unit}',
+            '${formatShoppingAmount(item.buyAmount)} ${item.unit}',
             style: theme.textTheme.bodySmall
                 ?.copyWith(color: AppColors.textMuted, fontSize: 10.5),
           ),
