@@ -130,18 +130,29 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                   ),
                 ),
                 const SizedBox(height: Spacing.md),
-                const WeeklyPlannerEntryCard(),
-                const SizedBox(height: Spacing.md),
-                const Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: LiveExpiryTile()),
-                    SizedBox(width: Spacing.md),
-                    Expanded(child: LiveShoppingTile()),
-                  ],
+                // Supporting intelligence: a short, one-shot entrance (max
+                // 140 ms total stagger; none under reduced motion).
+                const AppearFadeSlide(
+                  delay: Duration(milliseconds: 100),
+                  child: WeeklyPlannerEntryCard(),
                 ),
                 const SizedBox(height: Spacing.md),
-                const BudgetInventoryChartCard(),
+                const AppearFadeSlide(
+                  delay: Duration(milliseconds: 120),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: LiveExpiryTile()),
+                      SizedBox(width: Spacing.md),
+                      Expanded(child: LiveShoppingTile()),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: Spacing.md),
+                const AppearFadeSlide(
+                  delay: Duration(milliseconds: 140),
+                  child: BudgetInventoryChartCard(),
+                ),
               ],
             ),
           ),
@@ -304,12 +315,16 @@ class _ContextPill extends StatelessWidget {
                     size: 14, color: AppColors.primaryAccent),
                 const SizedBox(width: 4),
               ],
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: selected ? AppColors.primaryAccent : AppColors.textPrimary,
+              // Flexible: at large text sizes on narrow screens the label wraps
+              // inside the pill instead of overflowing the Row (nothing hidden).
+              Flexible(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: selected ? AppColors.primaryAccent : AppColors.textPrimary,
+                  ),
                 ),
               ),
             ],

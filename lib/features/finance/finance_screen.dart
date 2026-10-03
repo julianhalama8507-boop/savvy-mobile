@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/world_shell.dart';
@@ -10,6 +11,7 @@ import '../../core/network/api_exception.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/async_view.dart';
 import '../../core/widgets/world_hero.dart';
+import '../../core/widgets/world_surface_card.dart';
 import '../auth/state/session_controller.dart';
 import '../dev/dev_settings_screen.dart';
 import '../household/household_screen.dart';
@@ -158,7 +160,7 @@ class FinanceScreen extends ConsumerWidget {
                             label: 'Pro Tag übrig',
                             value:
                                 '${overview.status.dailyAllowance.toStringAsFixed(2)} €',
-                            accent: AppColors.primaryAccent,
+                            accent: SavvyWorld.finance.accent,
                           ),
                         ),
                         const SizedBox(width: Spacing.md),
@@ -294,15 +296,23 @@ class _AddExpenseFab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Phase 6: framed in the Finance (red) world accent, not brand purple.
+    final accent = SavvyWorld.finance.accent;
     return Container(
+      key: const Key('finance-add-expense-fab'),
       decoration: BoxDecoration(
-        gradient: AppColors.accentGradient,
+        gradient: LinearGradient(
+          colors: [accent, Color.lerp(accent, Colors.black, 0.25)!],
+        ),
         borderRadius: Corners.cardRadius,
-        boxShadow: Elevations.soft(AppColors.primaryAccent),
+        boxShadow: Elevations.soft(accent),
       ),
       child: FloatingActionButton.extended(
         heroTag: 'quick-add-finance',
-        onPressed: () => showAddExpenseSheet(context),
+        onPressed: () {
+          HapticFeedback.selectionClick();
+          showAddExpenseSheet(context);
+        },
         backgroundColor: Colors.transparent,
         elevation: 0,
         icon: const Icon(Icons.add_rounded, color: Colors.white),
@@ -328,29 +338,28 @@ class _FinanceStatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(Spacing.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, size: 22, color: accent),
-            const SizedBox(height: Spacing.sm),
-            Text(
-              value,
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w800,
-              ),
+    return WorldSurfaceCard(
+      accent: SavvyWorld.finance.accent,
+      padding: const EdgeInsets.all(Spacing.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 22, color: accent),
+          const SizedBox(height: Spacing.sm),
+          Text(
+            value,
+            style: theme.textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.w800,
             ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: AppColors.textMuted,
-              ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: AppColors.textMuted,
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

@@ -3,22 +3,26 @@ import 'package:flutter/material.dart';
 import '../core/design/animation_system.dart';
 import '../core/design/motion.dart';
 import '../core/design/spacing.dart';
+import '../core/design/world_motion.dart';
 import '../core/design/world_palette.dart';
 import '../core/theme/app_colors.dart';
 
 /// SPEC-010 · Swipe Experience 2.0 + Navigation Polish (Objectives 3 & 7).
 ///
-/// The shell that turns four independent world screens into one physical,
-/// swipeable surface. As the pager moves, three things interpolate together —
-/// never a hard switch:
+/// The shell that turns the three root world screens (Dashboard, Shopping,
+/// Finance) into one physical, swipeable surface. As the pager moves, these
+/// things interpolate together — never a hard switch:
 ///
-/// * the **background** accent wash,
-/// * the **navigation** accent and selection highlight,
-/// * (implicitly) the **hero** accents of each world as it scrolls into view.
+/// * the **background** atmosphere (a soft accent glow that drifts with the
+///   finger),
+/// * a very subtle **depth** treatment of the pages (scale + counter-parallax),
+/// * the **navigation** accent, selection highlight and moving indicator.
 ///
 /// Everything is driven off a single [PageController] listenable, so the
-/// per-frame rebuild surface during a swipe is tiny (one background layer plus
-/// a four-item nav bar) and the heavy page content is never rebuilt.
+/// per-frame rebuild surface during a swipe is tiny (the background layer, a
+/// transform per page that reuses its cached child, and the three-item nav
+/// bar). Heavy page content is never rebuilt, and nothing here mutates a
+/// provider.
 
 /// Reads a safe fractional page position from the controller.
 double _pageValue(PageController controller, int fallback) {
@@ -42,32 +46,105 @@ class WorldDestination {
 }
 
 /// The interpolating background layer behind the pager.
+///
+/// Phase 6 atmosphere: the dark base, one soft radial accent glow near the top
+/// and a much weaker secondary glow low on the opposite side — plain gradients
+/// (no blur filters, no loops). Colour and glow position are functions of the
+/// live fractional page; under reduced motion the glow stays put and only the
+/// colour follows the user's own drag.
 class _WorldBackground extends StatelessWidget {
-  const _WorldBackground({required this.controller, required this.currentIndex});
+  const _WorldBackground({
+    required this.controller,
+    required this.currentIndex,
+    required this.pageCount,
+    required this.reduceMotion,
+  });
 
   final PageController controller;
   final int currentIndex;
+  final int pageCount;
+  final bool reduceMotion;
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: controller,
+        builder: (context, _) {
+          final page = _pageValue(controller, currentIndex);
+          final accent = SavvyWorldPalette.accentForPage(page);
+          final gx =
+              reduceMotion ? 0.0 : WorldMotion.glowAlignmentX(page, pageCount);
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              const ColoredBox(color: AppColors.background),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: Alignment(gx, -1.15),
+                    radius: 1.05,
+                    colors: [
+                      accent.withValues(alpha: 0.24),
+                      accent.withValues(alpha: 0.08),
+                      accent.withValues(alpha: 0.0),
+                    ],
+                    stops: const [0.0, 0.45, 1.0],
+                  ),
+                ),
+              ),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: Alignment(-gx, 1.2),
+                    radius: 1.2,
+                    colors: [
+                      accent.withValues(alpha: 0.06),
+                      accent.withValues(alpha: 0.0),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Phase 6 depth: a barely perceptible scale + counter-parallax of each page
+/// derived from the live fractional page. The page's [child] is built once and
+/// reused by the [AnimatedBuilder], so a swipe never rebuilds page content.
+/// Always wrapped (identity when settled or when [enabled] is false) so the
+/// child's element — and its keep-alive state — never changes parent type.
+class _WorldDepth extends StatelessWidget {
+  const _WorldDepth({
+    required this.controller,
+    required this.index,
+    required this.currentIndex,
+    required this.enabled,
+    required this.child,
+  });
+
+  final PageController controller;
+  final int index;
+  final int currentIndex;
+  final bool enabled;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: controller,
-      builder: (context, _) {
-        final page = _pageValue(controller, currentIndex);
-        final wash = SavvyWorldPalette.washForPage(page);
-        return DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Color.alphaBlend(wash, AppColors.background),
-                AppColors.background,
-                AppColors.background,
-              ],
-              stops: const [0.0, 0.42, 1.0],
-            ),
-          ),
+      child: child,
+      builder: (context, child) {
+        final page =
+            enabled ? _pageValue(controller, currentIndex) : index.toDouble();
+        return Transform(
+          alignment: Alignment.center,
+          transform: WorldMotion.depthTransform(page, index),
+          child: child,
         );
       },
     );
@@ -123,12 +200,15 @@ class WorldShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return Stack(
       children: [
         Positioned.fill(
           child: _WorldBackground(
             controller: controller,
             currentIndex: currentIndex,
+            pageCount: pages.length,
+            reduceMotion: reduceMotion,
           ),
         ),
         Scaffold(
@@ -137,7 +217,14 @@ class WorldShell extends StatelessWidget {
             controller: controller,
             onPageChanged: onPageChanged,
             children: [
-              for (final page in pages) _KeepAlivePage(child: page),
+              for (var i = 0; i < pages.length; i++)
+                _WorldDepth(
+                  controller: controller,
+                  index: i,
+                  currentIndex: currentIndex,
+                  enabled: !reduceMotion,
+                  child: _KeepAlivePage(child: pages[i]),
+                ),
             ],
           ),
           bottomNavigationBar: Column(
@@ -157,6 +244,8 @@ class WorldShell extends StatelessWidget {
     );
   }
 }
+
+const double _navIndicatorWidth = 28;
 
 /// SPEC-010 · The world-aware bottom navigation.
 ///
@@ -194,20 +283,62 @@ class WorldNavBar extends StatelessWidget {
             builder: (context, _) {
               final page = _pageValue(controller, currentIndex);
               final accent = SavvyWorldPalette.accentForPage(page);
-              return Row(
-                children: [
-                  for (var i = 0; i < destinations.length; i++)
-                    Expanded(
-                      child: _NavItem(
-                        destination: destinations[i],
-                        // Highlight strength peaks on the active item and
-                        // crossfades smoothly to its neighbour mid-swipe.
-                        strength: (1 - (page - i).abs()).clamp(0.0, 1.0),
-                        accent: accent,
-                        onTap: () => onSelect(i),
+              return LayoutBuilder(
+                builder: (context, box) {
+                  // The moving selection anchor tracks the FRACTIONAL page, so
+                  // it glides with the finger and never snaps on settlement.
+                  final cx = WorldMotion.navIndicatorCenter(
+                    page,
+                    destinations.length,
+                    box.maxWidth,
+                  );
+                  return Stack(
+                    children: [
+                      Positioned.fill(
+                        child: Row(
+                          children: [
+                            for (var i = 0; i < destinations.length; i++)
+                              Expanded(
+                                child: _NavItem(
+                                  destination: destinations[i],
+                                  // Highlight strength peaks on the active
+                                  // item and crossfades smoothly to its
+                                  // neighbour mid-swipe.
+                                  strength:
+                                      (1 - (page - i).abs()).clamp(0.0, 1.0),
+                                  accent: accent,
+                                  onTap: () => onSelect(i),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                ],
+                      Positioned(
+                        left: cx - _navIndicatorWidth / 2,
+                        top: 0,
+                        width: _navIndicatorWidth,
+                        height: 3,
+                        child: IgnorePointer(
+                          child: ExcludeSemantics(
+                            child: DecoratedBox(
+                              key: const Key('world-nav-indicator'),
+                              decoration: BoxDecoration(
+                                color: accent,
+                                borderRadius: BorderRadius.circular(3),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: accent.withValues(alpha: 0.5),
+                                    blurRadius: 10,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
               );
             },
           ),

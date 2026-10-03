@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/world_shell.dart';
+import '../../core/design/animation_system.dart';
+import '../../core/design/motion.dart';
 import '../../core/design/world_palette.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/async_view.dart';
+import '../../core/widgets/world_surface_card.dart';
 import 'models/northstar_shopping_models.dart';
 import 'state/northstar_shopping_controller.dart';
 
@@ -103,6 +107,9 @@ class NorthstarShoppingScreen extends ConsumerWidget {
   }
 }
 
+/// Compact premium switch: a sliding accent thumb behind two labelled
+/// segments. Selected state is also carried by weight and semantics, not by
+/// colour alone.
 class _ScopeControl extends StatelessWidget {
   const _ScopeControl({required this.scope, required this.onChanged});
 
@@ -111,36 +118,87 @@ class _ScopeControl extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SegmentedButton<NorthstarShoppingScope>(
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final accent = SavvyWorld.shopping.accent;
+    final household = scope == NorthstarShoppingScope.household;
+
+    Widget segment(NorthstarShoppingScope value, String label) {
+      final selected = scope == value;
+      return Expanded(
+        child: Semantics(
+          button: true,
+          selected: selected,
+          label: label,
+          excludeSemantics: true,
+          onTap: () => _select(value),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _select(value),
+            child: Center(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  color: selected
+                      ? AppColors.background
+                      : AppColors.textPrimary,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
       key: const Key('northstar-scope-control'),
-      showSelectedIcon: false,
-      segments: const [
-        ButtonSegment(
-          value: NorthstarShoppingScope.personal,
-          label: Text('Ich', maxLines: 1, overflow: TextOverflow.ellipsis),
-        ),
-        ButtonSegment(
-          value: NorthstarShoppingScope.household,
-          label: Text('Haushalt', maxLines: 1, overflow: TextOverflow.ellipsis),
-        ),
-      ],
-      selected: {scope},
-      onSelectionChanged: (s) => onChanged(s.first),
-      style: ButtonStyle(
-        foregroundColor: WidgetStateProperty.resolveWith(
-          (states) =>
-              states.contains(WidgetState.selected)
-                  ? AppColors.background
-                  : AppColors.textPrimary,
-        ),
-        backgroundColor: WidgetStateProperty.resolveWith(
-          (states) =>
-              states.contains(WidgetState.selected)
-                  ? SavvyWorld.shopping.accent
-                  : Colors.transparent,
-        ),
+      height: 44,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Stack(
+        children: [
+          AnimatedAlign(
+            duration: reduceMotion ? Duration.zero : Motion.standard,
+            curve: Motion.emphasizedCurve,
+            alignment: household ? Alignment.centerRight : Alignment.centerLeft,
+            child: FractionallySizedBox(
+              widthFactor: 0.5,
+              heightFactor: 1,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: accent,
+                  borderRadius: BorderRadius.circular(999),
+                  boxShadow: [
+                    BoxShadow(
+                      color: accent.withValues(alpha: 0.3),
+                      blurRadius: 10,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Row(
+            children: [
+              segment(NorthstarShoppingScope.personal, 'Ich'),
+              segment(NorthstarShoppingScope.household, 'Haushalt'),
+            ],
+          ),
+        ],
       ),
     );
+  }
+
+  void _select(NorthstarShoppingScope value) {
+    if (value == scope) return;
+    HapticFeedback.selectionClick();
+    onChanged(value);
   }
 }
 
@@ -195,29 +253,24 @@ class _ProjectionList extends StatelessWidget {
   Widget build(BuildContext context) {
     final children = <Widget>[];
     for (final (urgency, label) in NorthstarShoppingScreen._groups) {
-      final rows = projection.items.where((i) => i.urgency == urgency).toList();
+      final rows = projection.items
+          .where((i) => i.urgency == urgency)
+          .toList();
       if (rows.isEmpty) continue;
-      children.add(
-        Padding(
-          padding: const EdgeInsets.only(top: 12, bottom: 6),
-          child: Text(
-            label.toUpperCase(),
-            style: const TextStyle(
-              fontSize: 11,
-              letterSpacing: 0.8,
-              fontWeight: FontWeight.w800,
-              color: AppColors.textMuted,
-            ),
-          ),
-        ),
-      );
+      children.add(_GroupHeader(
+        label: label,
+        emphasized: urgency == NorthstarShoppingUrgency.today,
+      ));
       for (final item in rows) {
         children.add(
           _ProjectionRow(
             item: item,
             selected: state.selectedKeys.contains(item.projectionKey),
             enabled: !state.finishing,
-            onToggle: () => onToggle(item.projectionKey),
+            onToggle: () {
+              HapticFeedback.selectionClick();
+              onToggle(item.projectionKey);
+            },
           ),
         );
       }
@@ -226,6 +279,45 @@ class _ProjectionList extends StatelessWidget {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       children: children,
+    );
+  }
+}
+
+/// Quiet urgency hierarchy: "Heute" carries the shopping accent, the rest
+/// stay muted; a hairline closes each header.
+class _GroupHeader extends StatelessWidget {
+  const _GroupHeader({required this.label, required this.emphasized});
+
+  final String label;
+  final bool emphasized;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 16, bottom: 8),
+      child: Row(
+        children: [
+          Flexible(
+            child: Text(
+              label.toUpperCase(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                letterSpacing: 0.9,
+                fontWeight: FontWeight.w800,
+                color: emphasized
+                    ? SavvyWorld.shopping.accent
+                    : AppColors.textMuted,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Divider(height: 1, thickness: 1, color: AppColors.border),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -259,78 +351,89 @@ class _ProjectionRow extends StatelessWidget {
     final package = _packageInfo;
     return Semantics(
       container: true,
-      child: Card(
-        key: Key('northstar-row-${item.projectionKey}'),
-        margin: const EdgeInsets.only(bottom: 8),
-        color: AppColors.surface,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: enabled ? onToggle : null,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Checkbox(
-                  value: selected,
-                  activeColor: accent,
-                  checkColor: AppColors.background,
-                  onChanged: enabled ? (_) => onToggle() : null,
-                ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(top: 10),
-                        child: Text(
-                          item.displayName,
-                          style: theme.textTheme.bodyLarge?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: WorldSurfaceCard(
+          key: Key('northstar-row-${item.projectionKey}'),
+          accent: accent,
+          selected: selected,
+          padding: EdgeInsets.zero,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: enabled ? onToggle : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  PopOnChange(
+                    trigger: selected,
+                    maxScale: 1.08,
+                    child: Checkbox(
+                      value: selected,
+                      activeColor: accent,
+                      checkColor: AppColors.background,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(6),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${formatShoppingAmount(item.buyAmount)} ${item.unit}'
-                        '${package.isEmpty ? '' : ' · $package'}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-                      if (item.householdTag)
+                      onChanged: enabled ? (_) => onToggle() : null,
+                    ),
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         Padding(
-                          padding: const EdgeInsets.only(top: 4),
+                          padding: const EdgeInsets.only(top: 10),
                           child: Text(
-                            'Haushalt',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: accent,
+                            item.displayName,
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
-                    ],
+                        const SizedBox(height: 2),
+                        Text(
+                          '${formatShoppingAmount(item.buyAmount)} ${item.unit}'
+                          '${package.isEmpty ? '' : ' · $package'}',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                        if (item.householdTag)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: _HouseholdBadge(accent: accent),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 96),
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 12, right: 4),
-                    child: Text(
-                      price == null
-                          ? 'Preis unbekannt'
-                          : formatShoppingPrice(price),
-                      textAlign: TextAlign.end,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color:
-                            price == null
-                                ? AppColors.textMuted
-                                : AppColors.textPrimary,
+                  const SizedBox(width: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 96),
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 12, right: 4),
+                      child: Text(
+                        price == null
+                            ? 'Preis unbekannt'
+                            : formatShoppingPrice(price),
+                        textAlign: TextAlign.end,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontWeight: price == null
+                              ? FontWeight.w500
+                              : FontWeight.w700,
+                          color: price == null
+                              ? AppColors.textMuted
+                              : AppColors.textPrimary,
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -339,6 +442,42 @@ class _ProjectionRow extends StatelessWidget {
   }
 }
 
+class _HouseholdBadge extends StatelessWidget {
+  const _HouseholdBadge({required this.accent});
+
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: accent.withValues(alpha: 0.5)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.home_rounded, size: 12, color: accent),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              'Haushalt',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(
+                context,
+              ).textTheme.labelSmall?.copyWith(color: accent),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Anchored checkout footer: always below the list (never over content), with
+/// the finish action sliding in once rows are selected.
 class _Footer extends StatelessWidget {
   const _Footer({
     required this.projection,
@@ -350,69 +489,119 @@ class _Footer extends StatelessWidget {
   final NorthstarShoppingState state;
   final Future<bool> Function() onFinish;
 
+  Future<void> _finish(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await onFinish();
+    if (!ok) return;
+    // One-shot confirmation of the backend-accepted Finish — no receipt state.
+    HapticFeedback.lightImpact();
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Einkauf abgeschlossen.')),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final accent = SavvyWorld.shopping.accent;
     final total = projection.totalEstimatedCost;
     final selected = state.selectedItems.length;
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppColors.surface,
-        border: Border(top: BorderSide(color: AppColors.border)),
+        border: Border(
+          top: BorderSide(
+            color: selected > 0
+                ? accent.withValues(alpha: 0.45)
+                : AppColors.border,
+          ),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.3),
+            blurRadius: 14,
+            offset: const Offset(0, -4),
+          ),
+        ],
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (total != null)
-            Text(
-              'Geschätzt: ${formatShoppingPrice(total)}',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            )
-          else if (!projection.estimatedCostComplete)
-            Text(
-              'Preis für einige Artikel unbekannt',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: AppColors.textMuted,
-              ),
-            ),
-          if (state.finishError != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                state.finishError!,
-                key: const Key('northstar-finish-error'),
+      child: _MaybeAnimatedSize(
+        enabled: !reduceMotion,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (total != null)
+              Text(
+                'Geschätzt: ${formatShoppingPrice(total)}',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              )
+            else if (!projection.estimatedCostComplete)
+              Text(
+                'Preis für einige Artikel unbekannt',
                 style: theme.textTheme.bodySmall?.copyWith(
-                  color: AppColors.error,
+                  color: AppColors.textMuted,
                 ),
               ),
-            ),
-          if (selected > 0)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: FilledButton(
-                key: const Key('northstar-finish-button'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: SavvyWorld.shopping.accent,
-                  foregroundColor: AppColors.background,
-                  minimumSize: const Size.fromHeight(48),
+            if (state.finishError != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  state.finishError!,
+                  key: const Key('northstar-finish-error'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AppColors.error,
+                  ),
                 ),
-                onPressed: state.finishing ? null : () => onFinish(),
-                child:
-                    state.finishing
-                        ? const SizedBox(
+              ),
+            if (selected > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: FilledButton(
+                  key: const Key('northstar-finish-button'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: accent,
+                    foregroundColor: AppColors.background,
+                    minimumSize: const Size.fromHeight(48),
+                    shape: const StadiumBorder(),
+                    textStyle: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  onPressed: state.finishing ? null : () => _finish(context),
+                  child: state.finishing
+                      ? const SizedBox(
                           width: 20,
                           height: 20,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                        : Text('Einkauf abschließen ($selected)'),
+                      : Text('Einkauf abschließen ($selected)'),
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
+    );
+  }
+}
+
+/// Grows the footer upward (the action at the bottom stays on screen) with the
+/// shared motion timing; under reduced motion it is a plain, instant child.
+class _MaybeAnimatedSize extends StatelessWidget {
+  const _MaybeAnimatedSize({required this.enabled, required this.child});
+
+  final bool enabled;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!enabled) return child;
+    return AnimatedSize(
+      duration: Motion.standard,
+      curve: Motion.emphasizedCurve,
+      alignment: Alignment.bottomCenter,
+      child: child,
     );
   }
 }

@@ -198,8 +198,16 @@ class PopOnChange extends StatefulWidget {
 
 class _PopOnChangeState extends State<PopOnChange>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller =
-      AnimationController(vsync: this, duration: Motion.emphasized);
+  // Created in initState (not lazily): under reduced motion the controller is
+  // never read while mounted, and a lazy field would first be created inside
+  // dispose() — the same lifecycle bug fixed in PressableScale.
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(vsync: this, duration: Motion.emphasized);
+  }
 
   @override
   void didUpdateWidget(covariant PopOnChange oldWidget) {

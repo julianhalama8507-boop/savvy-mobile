@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/navigation.dart';
+import '../../../core/design/world_palette.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../recipes/recipes_screen.dart';
@@ -109,10 +110,21 @@ class _PlannedFocusCardState extends ConsumerState<PlannedFocusCard> {
     return Container(
       key: const ValueKey('planned-focus-card'),
       padding: const EdgeInsets.all(20),
+      // Phase 6: the planned meal reads first — the Dashboard (green) world
+      // accent as a restrained wash + border, like the Next Best Action card.
       decoration: BoxDecoration(
-        color: AppColors.surface,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(
+          color: SavvyWorld.dashboard.accent.withValues(alpha: 0.35),
+        ),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            SavvyWorld.dashboard.accent.withValues(alpha: 0.14),
+            AppColors.surface,
+          ],
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

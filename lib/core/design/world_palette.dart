@@ -5,16 +5,18 @@ import '../theme/app_colors.dart';
 
 /// SPEC-010 · World Identity System (Objective 2 + 9).
 ///
-/// Savvy is one dark application made of five clearly distinguishable worlds.
+/// Savvy is one dark application made of three root worlds (Dashboard,
+/// Shopping, Finance) plus the nested Nutrition and Kitchen identities.
 /// The neutral foundation is shared by every world (a Very-Dark-Black →
 /// Dark-Gray → Gray ramp, owned by [AppColors]); each world then layers on
 /// exactly **one** signature accent:
 ///
-/// * Dashboard — Purple
-/// * Nutrition — Green
-/// * Kitchen — Blue
-/// * Shopping — Yellow
-/// * Finance — Red
+/// * Dashboard / Meals — Green (root)
+/// * Shopping — Yellow (root)
+/// * Finance — Red (root)
+/// * Nutrition — Green, Kitchen — Blue (nested screens, not pager pages)
+///
+/// Brand purple is a token ([AppColors.purple]), not a root-world identity.
 ///
 /// Nothing in the app should hard-code an accent hex value: worlds pull their
 /// colour from here, and cross-world transitions interpolate between these

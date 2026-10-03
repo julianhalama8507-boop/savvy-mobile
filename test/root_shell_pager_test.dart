@@ -133,7 +133,7 @@ void main() {
     final delegate = pageView.childrenDelegate as SliverChildListDelegate;
     expect(delegate.children, hasLength(3));
     final types = [
-      for (final c in delegate.children) (c as dynamic).child.runtimeType,
+      for (final c in delegate.children) (c as dynamic).child.child.runtimeType,
     ];
     expect(types, [TodayScreen, NorthstarShoppingScreen, FinanceScreen]);
     // Nutrition and Kitchen are nested routes, never root pages.
