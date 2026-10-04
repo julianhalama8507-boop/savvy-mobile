@@ -4,6 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/nested_navigation.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../calories/widgets/ai_log_sheet.dart';
+import '../../meals/northstar/state/northstar_meal_controller.dart';
+import '../../meals/northstar/widgets/meal_edit_sheet.dart';
+import '../../purchases/widgets/barcode_capture_flow.dart';
+import '../../purchases/widgets/purchase_capture_screen.dart';
+import '../../shopping/state/northstar_shopping_controller.dart';
+import '../../today/state/today_controller.dart';
 import '../../voice/widgets/voice_capture_panel.dart';
 import '../models/command_models.dart';
 import '../state/command_controller.dart';
@@ -21,6 +27,22 @@ class _OpenNutritionPreview extends _SheetExit {
 
 class _OpenKitchen extends _SheetExit {
   const _OpenKitchen();
+}
+
+class _OpenMealEdit extends _SheetExit {
+  const _OpenMealEdit();
+}
+
+class _RefreshMeal extends _SheetExit {
+  const _RefreshMeal();
+}
+
+class _CaptureReceipt extends _SheetExit {
+  const _CaptureReceipt();
+}
+
+class _CaptureBarcode extends _SheetExit {
+  const _CaptureBarcode();
 }
 
 /// Opens the universal command sheet and performs any follow-up navigation
@@ -42,6 +64,37 @@ Future<void> showUniversalCommandSheet(BuildContext context) async {
       await showAiLogSheet(context, initialTranscript: transcript);
     case _OpenKitchen():
       await openKitchenScreen<void>(context);
+    case _OpenMealEdit():
+      await showMealEditSheet(context);
+    case _CaptureReceipt():
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(builder: (_) => const PurchaseCaptureScreen()),
+      );
+      if (context.mounted) await _refreshAfterCapture(context);
+    case _CaptureBarcode():
+      await startBarcodeCaptureFlow(context);
+      if (context.mounted) await _refreshAfterCapture(context);
+    case _RefreshMeal():
+      // The same validated Refresh the meal card offers; the backend decides.
+      await ProviderScope.containerOf(context)
+          .read(northstarMealControllerProvider.notifier)
+          .refreshMeal();
+  }
+}
+
+/// Captured purchases are confirmed by the backend; afterwards only the
+/// resident projections are re-read (never spun up).
+Future<void> _refreshAfterCapture(BuildContext context) async {
+  final container = ProviderScope.containerOf(context);
+  try {
+    if (container.exists(northstarShoppingControllerProvider)) {
+      await container.read(northstarShoppingControllerProvider.notifier).refresh();
+    }
+    if (container.exists(todayControllerProvider)) {
+      await container.read(todayControllerProvider.notifier).refresh();
+    }
+  } catch (_) {
+    // Secondary refresh only: each controller surfaces its own error state.
   }
 }
 
@@ -115,6 +168,32 @@ class _UniversalCommandSheetState extends ConsumerState<UniversalCommandSheet> {
                 ),
               ),
             ),
+            const SizedBox(height: 8),
+            // Camera / barcode capture: reviewable drafts only. Both flows end
+            // in the existing purchase draft, which the user confirms line by
+            // line; nothing is written from here.
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  key: const Key('command-capture-receipt'),
+                  onPressed: state.busy
+                      ? null
+                      : () => Navigator.of(context).pop(const _CaptureReceipt()),
+                  icon: const Icon(Icons.receipt_long_rounded),
+                  label: const Text('Beleg fotografieren'),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('command-capture-barcode'),
+                  onPressed: state.busy
+                      ? null
+                      : () => Navigator.of(context).pop(const _CaptureBarcode()),
+                  icon: const Icon(Icons.qr_code_scanner_rounded),
+                  label: const Text('Barcode scannen'),
+                ),
+              ],
+            ),
             const SizedBox(height: 12),
             _Outcome(
               state: state,
@@ -128,6 +207,10 @@ class _UniversalCommandSheetState extends ConsumerState<UniversalCommandSheet> {
               },
               onOpenKitchen:
                   () => Navigator.of(context).pop(const _OpenKitchen()),
+              onOpenMealEdit:
+                  () => Navigator.of(context).pop(const _OpenMealEdit()),
+              onRefreshMeal:
+                  () => Navigator.of(context).pop(const _RefreshMeal()),
             ),
           ],
         ),
@@ -144,6 +227,8 @@ class _Outcome extends StatelessWidget {
     required this.onCancel,
     required this.onNutritionPreview,
     required this.onOpenKitchen,
+    required this.onOpenMealEdit,
+    required this.onRefreshMeal,
   });
 
   final CommandState state;
@@ -152,6 +237,32 @@ class _Outcome extends StatelessWidget {
   final VoidCallback onCancel;
   final VoidCallback onNutritionPreview;
   final VoidCallback onOpenKitchen;
+  final VoidCallback onOpenMealEdit;
+  final VoidCallback onRefreshMeal;
+
+  /// Plain-language reason a command could not be applied. The backend owns
+  /// the decision; this only explains it. Unknown reasons stay generic.
+  static String explain(String? reason) => switch (reason) {
+        'missing_focused_meal' || 'focus_not_found' =>
+          'Für diesen Befehl brauche ich ein geplantes Essen. Öffne es im Dashboard.',
+        'ingredient_not_in_meal' => 'Diese Zutat ist in deinem Essen nicht enthalten.',
+        'replacement_requires_validated_swap' =>
+          'Den Tausch muss ich erst prüfen. Wähle ihn im Essen unter Bearbeiten.',
+        'replacement_not_a_safe_candidate' =>
+          'Dieser Ersatz passt nicht sicher zu deinem Essen und deinen Regeln.',
+        'meal_change_requires_candidate' =>
+          'Sag, welches Essen du stattdessen möchtest – oder lass dir etwas Neues vorschlagen.',
+        'meal_change_no_matching_recipe' =>
+          'Dazu habe ich kein passendes Rezept gefunden.',
+        'inventory_repair_requires_review' =>
+          'Vorratsänderungen prüfst du in der Küche, bevor etwas gespeichert wird.',
+        'no_recipe_truth' => 'Für dieses Essen gibt es kein Rezept, das ich ablehnen könnte.',
+        'derived_need_requires_meal_change' =>
+          'Dieser Einkauf ergibt sich aus deinem Essen. Ändere das Essen statt der Liste.',
+        'need_not_cancellable' => 'Dieser Einkauf lässt sich nicht entfernen.',
+        'need_already_fulfilled' => 'Dieser Einkauf ist schon erledigt.',
+        _ => 'Weitere Auswahl nötig',
+      };
 
   static String describe(CommandIntent intent) {
     final name = intent.itemName;
@@ -308,11 +419,37 @@ class _Outcome extends StatelessWidget {
       case CommandPreparationStatus.needsResolution:
         children.add(
           Text(
-            'Weitere Auswahl nötig',
+            explain(prep.resolutionReason),
             key: const Key('command-needs-resolution'),
             style: muted,
           ),
         );
+        if (prep.nextAction == CommandNextAction.openMealEdit) {
+          children.add(const SizedBox(height: 8));
+          children.add(
+            OutlinedButton(
+              key: const Key('command-open-meal-edit'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+              ),
+              onPressed: onOpenMealEdit,
+              child: const Text('Essen bearbeiten'),
+            ),
+          );
+        }
+        if (prep.nextAction == CommandNextAction.refreshMeal) {
+          children.add(const SizedBox(height: 8));
+          children.add(
+            OutlinedButton(
+              key: const Key('command-refresh-meal'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+              ),
+              onPressed: onRefreshMeal,
+              child: const Text('Neu vorschlagen'),
+            ),
+          );
+        }
         if (prep.nextAction == CommandNextAction.openInventoryRepair) {
           children.add(const SizedBox(height: 8));
           children.add(

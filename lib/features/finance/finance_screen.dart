@@ -15,6 +15,7 @@ import '../../core/widgets/world_surface_card.dart';
 import '../auth/state/session_controller.dart';
 import '../dev/dev_settings_screen.dart';
 import '../household/household_screen.dart';
+import '../settings/settings_screen.dart';
 import '../profile/profile_screen.dart';
 import 'models/finance_models.dart';
 import 'state/finance_controller.dart';
@@ -68,6 +69,19 @@ class FinanceScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Finanzen'),
         actions: [
+          // Northstar Settings hub: Account, Household, Nutrition, Budget,
+          // Meal Prep, Preferences, Repair. Same administrative home as the
+          // controls below - never a fourth world.
+          IconButton(
+            tooltip: 'Einstellungen',
+            icon: const Icon(Icons.settings_rounded),
+            onPressed:
+                () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const SettingsScreen(),
+                  ),
+                ),
+          ),
           // SPEC-015A: the entry point to personal account configuration
           // (display name, body/dietary profile, nutrition target). Profile
           // is not a sixth bottom-nav world — it lives here, next to the

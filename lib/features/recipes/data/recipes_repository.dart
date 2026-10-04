@@ -123,6 +123,27 @@ class RecipesRepository {
         .toList();
   }
 
+  /// The whole (unfiltered) catalog as raw backend JSON, for the cache.
+  Future<List<Map<String, dynamic>>> fetchStarterCatalogJson(
+    String workspaceId,
+  ) async {
+    final json = await _client.getList('/recipes/$workspaceId/starter-catalog');
+    return [for (final r in json) Map<String, dynamic>.from(r as Map)];
+  }
+
+  /// Cheap freshness probe: the revision changes exactly when the backend
+  /// added, replaced or deactivated a catalog entry.
+  Future<String> fetchStarterCatalogRevision(String workspaceId) async {
+    final json = await _client.getObject(
+      '/recipes/$workspaceId/starter-catalog/revision',
+    );
+    final revision = json['revision'];
+    if (revision is! String || revision.isEmpty) {
+      throw const FormatException('Missing "revision"');
+    }
+    return revision;
+  }
+
   /// Turns one starter-catalog entry into a real, household-owned Recipe.
   /// Idempotent server-side: importing the same [catalogKey] twice returns
   /// the same Recipe rather than creating a duplicate.

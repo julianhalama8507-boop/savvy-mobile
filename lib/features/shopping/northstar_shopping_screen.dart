@@ -9,6 +9,8 @@ import '../../core/design/world_palette.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/async_view.dart';
 import '../../core/widgets/world_surface_card.dart';
+import '../purchases/widgets/purchase_capture_screen.dart';
+import '../today/state/today_controller.dart';
 import 'models/northstar_shopping_models.dart';
 import 'state/northstar_shopping_controller.dart';
 
@@ -39,6 +41,18 @@ class NorthstarShoppingScreen extends ConsumerWidget {
     (NorthstarShoppingUrgency.unscheduled, 'Ohne Termin'),
   ];
 
+  Future<void> _capture(BuildContext context, WidgetRef ref) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => const PurchaseCaptureScreen()),
+    );
+    // A confirmed purchase changed stock and Needs; an abandoned draft did
+    // not, and the refresh is then a harmless re-read.
+    await ref.read(northstarShoppingControllerProvider.notifier).refresh();
+    if (ref.exists(todayControllerProvider)) {
+      await ref.read(todayControllerProvider.notifier).refresh();
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(northstarShoppingControllerProvider);
@@ -64,6 +78,15 @@ class NorthstarShoppingScreen extends ConsumerWidget {
                           ?.copyWith(fontWeight: FontWeight.w800),
                     ),
                   ),
+                  // Receipt / barcode capture: the one way purchases enter
+                  // the system. The backend confirms stock, price truth and
+                  // the Needs projection; this only refreshes afterwards.
+                  IconButton(
+                    key: const Key('shopping-capture'),
+                    tooltip: 'Einkauf erfassen',
+                    icon: const Icon(Icons.document_scanner_outlined),
+                    onPressed: () => _capture(context, ref),
+                  ),
                 ],
               ),
             ),
@@ -74,6 +97,10 @@ class NorthstarShoppingScreen extends ConsumerWidget {
                 onChanged: controller.setScope,
               ),
             ),
+            if (state.projection.valueOrNull case final projection?)
+              if (projection.timing case final timing?)
+                if (timing.hasRecommendation && projection.items.isNotEmpty)
+                  _TimingLine(timing: timing),
             Expanded(
               child: AsyncView<NorthstarShoppingProjection>(
                 value: state.projection,
@@ -102,6 +129,64 @@ class NorthstarShoppingScreen extends ConsumerWidget {
                 ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// The recommended shopping day. Opening hours are stated only when the
+/// backend knows them; `unknown` is shown as "nicht geprüft", never guessed.
+class _TimingLine extends StatelessWidget {
+  const _TimingLine({required this.timing});
+
+  final NorthstarShoppingTiming timing;
+
+  static const _weekdays = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+
+  static String _day(String iso) {
+    final d = DateTime.tryParse(iso);
+    if (d == null) return iso;
+    return '${_weekdays[d.weekday - 1]}, ${d.day}.${d.month}.';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final date = _day(timing.recommendedDate!);
+    final headline = timing.basis == 'overdue_today'
+        ? 'Heute einkaufen – Bedarf ist fällig'
+        : 'Empfohlen: $date';
+    final availability = switch (timing.storeAvailability) {
+      'open' => 'Geschäfte haben geöffnet.',
+      'closed' => 'Geschäfte haben geschlossen.',
+      _ => 'Öffnungszeiten nicht geprüft.',
+    };
+    return Padding(
+      key: const Key('shopping-timing'),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.event_available_rounded, size: 18, color: SavvyWorld.shopping.accent),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: headline,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  TextSpan(
+                    text: '  $availability',
+                    style: const TextStyle(color: AppColors.textMuted),
+                  ),
+                ],
+              ),
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+        ],
       ),
     );
   }

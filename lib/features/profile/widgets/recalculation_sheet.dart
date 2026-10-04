@@ -143,6 +143,35 @@ class _RecalculationSheetState extends ConsumerState<_RecalculationSheet> {
       await notifier.calculate();
       return;
     }
+    if (state.calorieAdjustmentKcal != 0) {
+      // A manual override is explicit: warn, never present it as medical
+      // approval, and require a deliberate confirmation.
+      final proceed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Ziel manuell angepasst'),
+          content: Text(
+            'Du weichst um ${state.calorieAdjustmentKcal > 0 ? '+' : ''}'
+            '${state.calorieAdjustmentKcal} kcal von der berechneten Empfehlung ab. '
+            'Das ist keine medizinische Empfehlung oder Freigabe. Bei Fragen zu '
+            'deiner Ernährung sprich mit einer Fachperson. Die berechnete '
+            'Empfehlung kannst du jederzeit wieder übernehmen.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Abbrechen'),
+            ),
+            FilledButton(
+              key: const Key('manual-override-confirm'),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Trotzdem übernehmen'),
+            ),
+          ],
+        ),
+      );
+      if (proceed != true || !context.mounted) return;
+    }
     final confirmed = await notifier.confirm();
     if (confirmed && context.mounted) {
       Navigator.of(context).pop();
@@ -271,8 +300,13 @@ class _PreviewComparison extends StatelessWidget {
           _ComparisonRow(label: 'AKTUELL', value: '$currentCalories kcal/Tag'),
           const SizedBox(height: 6),
         ],
+        if (adjusted) ...[
+          // The original calculation stays visible next to the override.
+          _ComparisonRow(label: 'BERECHNET', value: '${preview.dailyCalories} kcal/Tag'),
+          const SizedBox(height: 6),
+        ],
         _ComparisonRow(
-          label: 'NEUE EMPFEHLUNG',
+          label: adjusted ? 'DEIN ZIEL (MANUELL)' : 'NEUE EMPFEHLUNG',
           value: '$newCalories kcal/Tag',
           emphasize: true,
         ),
@@ -302,13 +336,27 @@ class _PreviewComparison extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 16),
-        if (adjusted)
+        if (adjusted) ...[
+          Container(
+            key: const Key('manual-override-warning'),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.warning.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              'Manuelle Anpassung: Das ist keine medizinische Empfehlung. '
+              'Die berechnete Empfehlung bleibt oben sichtbar.',
+              style: theme.textTheme.bodySmall?.copyWith(color: AppColors.warning),
+            ),
+          ),
+          const SizedBox(height: 8),
           Text(
             'Makros werden für dein angepasstes Ziel neu berechnet, sobald du '
             'bestätigst.',
             style: theme.textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
-          )
-        else
+          ),
+        ] else
           Row(
             children: [
               Expanded(

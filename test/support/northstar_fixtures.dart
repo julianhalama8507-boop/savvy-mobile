@@ -46,6 +46,7 @@ Map<String, dynamic> projectionJson({
   List<Map<String, dynamic>> items = const [],
   double? total,
   bool complete = true,
+  Map<String, dynamic>? timing,
 }) => {
   'workspace_id': 'ws-1',
   'scope': scope,
@@ -55,6 +56,7 @@ Map<String, dynamic> projectionJson({
   'estimated_cost_complete': complete,
   'open_need_count': items.length,
   'household_member_count': 1,
+  if (timing != null) 'shopping_timing': timing,
 };
 
 class FakeNorthstarRepository implements NorthstarShoppingRepository {

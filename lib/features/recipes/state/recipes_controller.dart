@@ -4,6 +4,7 @@ import '../../auth/state/session_controller.dart';
 import '../../shopping/state/shopping_controller.dart';
 import '../../today/state/today_controller.dart';
 import '../data/recipes_repository.dart';
+import '../data/starter_catalog_cache.dart';
 import '../models/recipe_draft_models.dart';
 import '../models/recipe_models.dart';
 
@@ -148,7 +149,9 @@ final recipesControllerProvider =
 /// resolution). Read-only — nothing is imported by loading it.
 final starterCatalogProvider =
     FutureProvider.autoDispose<List<StarterRecipe>>((ref) {
+  // Cached on device, but only while the backend's catalog revision says the
+  // cache is current: newly imported recipes appear without an app update.
   return ref
-      .watch(recipesRepositoryProvider)
-      .fetchStarterCatalog(ref.watch(activeWorkspaceIdProvider));
+      .watch(starterCatalogLoaderProvider)
+      .load(ref.watch(activeWorkspaceIdProvider));
 });

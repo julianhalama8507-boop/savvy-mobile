@@ -7,6 +7,7 @@ import 'package:savvy/features/auth/state/session_controller.dart';
 import 'package:savvy/features/profile/models/profile_models.dart';
 import 'package:savvy/features/profile/state/profile_controller.dart';
 import 'package:savvy/features/recipes/data/recipes_repository.dart';
+import 'package:savvy/features/recipes/data/starter_catalog_cache.dart';
 import 'package:savvy/features/recipes/models/protein_resolution.dart';
 import 'package:savvy/features/recipes/recipes_screen.dart';
 import 'package:savvy/features/today/models/today_models.dart'
@@ -93,6 +94,7 @@ void main() {
       overrides: [
         ...nestedScreenOverrides(kitchen: false, includeToday: true),
         recipesRepositoryProvider.overrideWithValue(repo),
+        starterCatalogCacheProvider.overrideWithValue(InMemoryStarterCatalogCache()),
         activeWorkspaceIdProvider.overrideWithValue('ws-recipes-test'),
         profileControllerProvider.overrideWith(
           () => _FakeProfileController(
@@ -436,6 +438,7 @@ void main() {
     container = ProviderContainer(
       overrides: [
         recipesRepositoryProvider.overrideWithValue(repo),
+        starterCatalogCacheProvider.overrideWithValue(InMemoryStarterCatalogCache()),
         activeWorkspaceIdProvider.overrideWithValue('ws-recipes-test'),
       ],
     );

@@ -8,6 +8,7 @@ import 'package:savvy/features/auth/state/session_controller.dart';
 import 'package:savvy/features/commands/data/command_repository.dart';
 import 'package:savvy/features/commands/widgets/universal_command_launcher.dart';
 import 'package:savvy/features/commands/widgets/universal_command_sheet.dart';
+import 'package:savvy/features/purchases/widgets/purchase_capture_screen.dart';
 
 import 'support/fake_voice.dart';
 import 'support/northstar_fixtures.dart';
@@ -158,6 +159,75 @@ void main() {
     expect(find.byKey(const Key('command-open-kitchen')), findsOneWidget);
     expect(find.byKey(const Key('command-execute')), findsNothing);
     expect(repo.executed, isEmpty);
+  });
+
+  uiTest('needs_resolution explains the backend reason and offers meal edit', (
+    tester,
+  ) async {
+    final repo =
+        FakeCommandRepository()
+          ..onExtract = (_) async {
+            final json = extractionJson(
+              intentType: 'replace_ingredient',
+              status: 'needs_resolution',
+              nextAction: 'open_meal_edit',
+            );
+            (json['preparation'] as Map<String, dynamic>)['resolution_reason'] =
+                'replacement_requires_validated_swap';
+            return json;
+          };
+    await _pump(tester, repo);
+    await _openAndSubmit(tester, 'Statt Reis Quinoa');
+
+    expect(find.textContaining('Den Tausch muss ich erst prüfen'), findsOneWidget);
+    expect(find.byKey(const Key('command-open-meal-edit')), findsOneWidget);
+    expect(find.byKey(const Key('command-execute')), findsNothing);
+    expect(repo.executed, isEmpty, reason: 'resolution never writes');
+  });
+
+  uiTest('needs_resolution with refresh_meal offers Neu vorschlagen, no write', (
+    tester,
+  ) async {
+    final repo =
+        FakeCommandRepository()
+          ..onExtract = (_) async {
+            final json = extractionJson(
+              intentType: 'change_meal',
+              status: 'needs_resolution',
+              nextAction: 'refresh_meal',
+            );
+            (json['preparation'] as Map<String, dynamic>)['resolution_reason'] =
+                'meal_change_requires_candidate';
+            return json;
+          };
+    await _pump(tester, repo);
+    await _openAndSubmit(tester, 'Etwas anderes');
+
+    expect(find.byKey(const Key('command-refresh-meal')), findsOneWidget);
+    expect(repo.executed, isEmpty);
+  });
+
+  uiTest('capture buttons sit beside voice and open the receipt flow without a write', (
+    tester,
+  ) async {
+    final repo = FakeCommandRepository();
+    await _pump(tester, repo);
+    await tester.tap(find.byKey(const Key('universal-command-launcher')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('command-capture-barcode')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('command-capture-receipt')));
+    await tester.pumpAndSettle();
+    expect(find.byType(PurchaseCaptureScreen), findsOneWidget);
+    expect(repo.executed, isEmpty);
+    expect(repo.extracted, isEmpty);
+  });
+
+  uiTest('capture buttons lay out at 320x568 with large text', (tester) async {
+    await _pump(tester, FakeCommandRepository(), size: const Size(320, 568), textScale: 2);
+    await tester.tap(find.byKey(const Key('universal-command-launcher')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('command-capture-receipt')), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   uiTest('unsupported is an honest message with no action', (tester) async {

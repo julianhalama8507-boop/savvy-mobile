@@ -186,6 +186,45 @@ class NorthstarProjectionItem {
   }
 }
 
+/// Recommended shopping day as the backend derived it. Store opening hours
+/// are only ever `open`/`closed` when a trusted provider is configured;
+/// otherwise [storeAvailability] is `unknown` and nothing is assumed.
+class NorthstarShoppingTiming {
+  const NorthstarShoppingTiming({
+    required this.recommendedDate,
+    required this.basis,
+    required this.storeAvailability,
+  });
+
+  /// ISO `yyyy-MM-dd`, `null` when there is nothing to recommend.
+  final String? recommendedDate;
+
+  /// `due_window` | `overdue_today` | `none`
+  final String basis;
+
+  /// `open` | `closed` | `unknown`
+  final String storeAvailability;
+
+  bool get hasRecommendation => basis != 'none' && recommendedDate != null;
+
+  factory NorthstarShoppingTiming.fromJson(Object? raw) {
+    final j = _map(raw, 'shopping_timing');
+    final basis = _string(j, 'basis');
+    if (!const {'due_window', 'overdue_today', 'none'}.contains(basis)) {
+      throw FormatException('Unknown timing basis: $basis');
+    }
+    final availability = _string(j, 'store_availability');
+    if (!const {'open', 'closed', 'unknown'}.contains(availability)) {
+      throw FormatException('Unknown store availability: $availability');
+    }
+    return NorthstarShoppingTiming(
+      recommendedDate: _optString(j, 'recommended_date'),
+      basis: basis,
+      storeAvailability: availability,
+    );
+  }
+}
+
 class NorthstarShoppingProjection {
   const NorthstarShoppingProjection({
     required this.workspaceId,
@@ -196,6 +235,7 @@ class NorthstarShoppingProjection {
     required this.estimatedCostComplete,
     required this.openNeedCount,
     required this.householdMemberCount,
+    this.timing,
   });
 
   final String workspaceId;
@@ -208,6 +248,9 @@ class NorthstarShoppingProjection {
   final bool estimatedCostComplete;
   final int openNeedCount;
   final int householdMemberCount;
+
+  /// `null` when the backend sent no timing (older server).
+  final NorthstarShoppingTiming? timing;
 
   factory NorthstarShoppingProjection.fromJson(Object? raw) {
     final j = _map(raw, 'projection');
@@ -222,6 +265,9 @@ class NorthstarShoppingProjection {
       estimatedCostComplete: _bool(j, 'estimated_cost_complete'),
       openNeedCount: _int(j, 'open_need_count'),
       householdMemberCount: _int(j, 'household_member_count'),
+      timing: j['shopping_timing'] == null
+          ? null
+          : NorthstarShoppingTiming.fromJson(j['shopping_timing']),
     );
   }
 }

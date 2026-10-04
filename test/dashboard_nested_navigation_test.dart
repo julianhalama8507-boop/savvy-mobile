@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:savvy/app/navigation.dart';
 import 'package:savvy/features/auth/state/session_controller.dart';
+import 'package:savvy/features/meals/northstar/data/northstar_meal_repository.dart';
+import 'package:savvy/features/meals/northstar/state/northstar_meal_controller.dart';
 import 'package:savvy/features/shopping/data/northstar_shopping_repository.dart';
 import 'package:savvy/features/today/models/today_models.dart';
 import 'package:savvy/features/today/state/today_controller.dart';
@@ -12,6 +14,7 @@ import 'package:savvy/features/today/widgets/macro_donut_card.dart';
 
 import 'support/nested_overrides.dart';
 import 'support/northstar_fixtures.dart';
+import 'support/northstar_meal_fixtures.dart';
 import 'support/route_log.dart';
 
 const _macros = MacroSummary(
@@ -225,6 +228,8 @@ void main() {
             FakeNorthstarRepository(),
           ),
           todayControllerProvider.overrideWith(_FakeToday.new),
+          northstarMealRepositoryProvider.overrideWithValue(FakeMealRepository()),
+          mealSurfaceClockProvider.overrideWithValue(() => DateTime(2026, 10, 6, 18)),
         ],
         child: MaterialApp(
           builder: (context, child) => MediaQuery(
@@ -238,6 +243,8 @@ void main() {
       ),
     );
     await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
   }
 
   testWidgets(
@@ -277,7 +284,7 @@ void main() {
   testWidgets('real Dashboard on a normal phone: no overflow', (tester) async {
     await pumpDashboard(tester, size: const Size(390, 844), textScale: 1);
     expect(tester.takeException(), isNull);
-    expect(find.text('Protein-Pasta'), findsOneWidget);
+    expect(find.text('Essen dinner'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(milliseconds: 400));
   });

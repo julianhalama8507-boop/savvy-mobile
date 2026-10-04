@@ -6,6 +6,7 @@ import 'package:savvy/features/auth/models/auth_models.dart';
 import 'package:savvy/features/auth/state/session_controller.dart';
 import 'package:savvy/features/profile/state/profile_controller.dart';
 import 'package:savvy/features/recipes/data/recipes_repository.dart';
+import 'package:savvy/features/recipes/data/starter_catalog_cache.dart';
 import 'package:savvy/features/today/data/today_repository.dart';
 import 'package:savvy/features/today/models/today_models.dart';
 import 'package:savvy/features/today/state/today_controller.dart';
@@ -151,6 +152,7 @@ void main() {
       overrides: [
         todayRepositoryProvider.overrideWithValue(today),
         recipesRepositoryProvider.overrideWithValue(recipes),
+        starterCatalogCacheProvider.overrideWithValue(InMemoryStarterCatalogCache()),
         activeWorkspaceIdProvider.overrideWithValue('ws-gap'),
         profileControllerProvider.overrideWith(_NoDietProfile.new),
         ...nestedScreenOverrides(kitchen: false),

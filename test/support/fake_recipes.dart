@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:savvy/features/recipes/data/recipes_repository.dart';
+import 'package:savvy/features/recipes/data/starter_catalog_cache.dart';
 import 'package:savvy/features/recipes/models/recipe_draft_models.dart';
 import 'package:savvy/features/recipes/models/recipe_models.dart';
 
@@ -156,6 +157,53 @@ class FakeRecipesRepository implements RecipesRepository {
     ];
   }
 
+  // starter catalog freshness (revision probe + raw JSON for the cache)
+  String catalogRevision = 'rev-1';
+  List<Map<String, dynamic>>? catalogJson;
+  Object? failRevisionWith;
+  Object? failCatalogJsonWith;
+  int revisionRequests = 0;
+  int catalogJsonRequests = 0;
+
+  @override
+  Future<String> fetchStarterCatalogRevision(String workspaceId) async {
+    revisionRequests++;
+    final failure = failRevisionWith;
+    if (failure != null) throw failure;
+    return catalogRevision;
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchStarterCatalogJson(
+    String workspaceId,
+  ) async {
+    catalogJsonRequests++;
+    final failure = failCatalogJsonWith;
+    if (failure != null) throw failure;
+    final explicit = catalogJson;
+    if (explicit != null) {
+      return [for (final e in explicit) Map<String, dynamic>.from(e)];
+    }
+    // Default: the same entries `fetchStarterCatalog` serves, as backend JSON.
+    return [
+      for (final e in catalog)
+        {
+          'key': e.key,
+          'name': e.name,
+          'servings': e.servings,
+          'dietary_tag': e.dietaryTag,
+          'default_kcal': e.defaultKcal,
+          'default_protein_g': e.defaultProteinG,
+          'default_carbs_g': e.defaultCarbsG,
+          'default_fat_g': e.defaultFatG,
+          'ingredients': [
+            for (final i in e.ingredients)
+              {'display_name': i.displayName, 'quantity': i.quantity, 'unit': i.unit},
+          ],
+        },
+    ];
+  }
+
   @override
   Future<Recipe> importStarterRecipe(
     String workspaceId,
@@ -210,4 +258,16 @@ class FakeRecipesRepository implements RecipesRepository {
       'servings': servings,
     });
   }
+}
+
+/// Test double for the on-device catalog cache (the real one needs platform
+/// channels that widget tests do not provide).
+class InMemoryStarterCatalogCache implements StarterCatalogCache {
+  CachedStarterCatalog? stored;
+
+  @override
+  Future<CachedStarterCatalog?> read() async => stored;
+
+  @override
+  Future<void> write(CachedStarterCatalog catalog) async => stored = catalog;
 }
