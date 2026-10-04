@@ -1,4 +1,4 @@
-package com.example.savvy
+package app.polaware.mobile
 
 import android.Manifest
 import android.content.Intent
