@@ -136,7 +136,15 @@ class NorthstarShoppingController
       );
     } catch (error, stack) {
       if (_disposed || generation != _generation) return;
-      state = state.copyWith(projection: AsyncValue.error(error, stack));
+      final previous = state.projection.valueOrNull;
+      // A failed background refresh keeps the list the user is looking at;
+      // only a load with nothing to show becomes an error (with a retry).
+      state = state.copyWith(
+        projection:
+            silent && previous != null
+                ? AsyncValue.data(previous)
+                : AsyncValue.error(error, stack),
+      );
     }
   }
 

@@ -371,11 +371,20 @@ void main() {
       expect(find.text('Ausgabe'), findsOneWidget);
     });
 
-    uiTest('administrative actions are untouched', (tester) async {
+    uiTest('Finance exposes no root-level administrative icons', (
+      tester,
+    ) async {
       await _pumpFinance(tester, spent: 100);
-      for (final tip in ['Profil', 'Haushalt / WG verwalten', 'Abmelden']) {
-        expect(find.byTooltip(tip), findsOneWidget, reason: tip);
+      for (final tip in [
+        'Einstellungen',
+        'Profil',
+        'Haushalt / WG verwalten',
+        'Abmelden',
+        'Test-Reset (nur Debug)',
+      ]) {
+        expect(find.byTooltip(tip), findsNothing, reason: tip);
       }
+      expect(find.byType(AppBar), findsNothing);
     });
 
     uiTest('lays out at 320x568 with 2x text', (tester) async {

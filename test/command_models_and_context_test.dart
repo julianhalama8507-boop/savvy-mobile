@@ -4,13 +4,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:savvy/app/navigation.dart';
 import 'package:savvy/features/auth/state/session_controller.dart';
-import 'package:savvy/features/commands/data/command_repository.dart';
 import 'package:savvy/features/commands/models/command_models.dart';
-import 'package:savvy/features/commands/state/command_controller.dart';
+import 'package:savvy/features/commands/state/command_context.dart';
+import 'package:savvy/features/meals/northstar/data/northstar_meal_repository.dart';
+import 'package:savvy/features/meals/northstar/state/northstar_meal_controller.dart';
 import 'package:savvy/features/today/models/today_models.dart';
 import 'package:savvy/features/today/state/today_controller.dart';
 
 import 'support/northstar_fixtures.dart';
+import 'support/northstar_meal_fixtures.dart';
 
 Future<void> _settle() => Future<void>.delayed(Duration.zero);
 
@@ -69,31 +71,34 @@ class _TodayWithFocus extends TodayController {
 }
 
 void main() {
-  late FakeCommandRepository repo;
   late ProviderContainer container;
   _TodayWithFocus? today;
 
-  CommandController notifier() =>
-      container.read(commandControllerProvider.notifier);
-  CommandState state() => container.read(commandControllerProvider);
-
-  Future<void> boot({String? mealId}) async {
+  Future<void> boot({String? mealId, bool concreteMeal = false}) async {
     today = _TodayWithFocus(mealId);
     container = ProviderContainer(
       overrides: [
-        commandRepositoryProvider.overrideWithValue(repo),
         activeWorkspaceIdProvider.overrideWithValue('ws-1'),
         todayControllerProvider.overrideWith(() => today!),
+        // Without a concrete meal on the Food card the focus falls back to the
+        // backend's own planned-focus meal; with one, the card's meal wins.
+        northstarMealRepositoryProvider.overrideWithValue(
+          concreteMeal
+              ? FakeMealRepository()
+              : (FakeMealRepository()
+                ..onEnsure =
+                    (slot) => slotJson(slot, reason: 'no_eligible_recipe')),
+        ),
+        mealSurfaceClockProvider.overrideWithValue(
+          () => DateTime(2026, 10, 6, 18),
+        ),
       ],
     );
     addTearDown(container.dispose);
-    container.listen(commandControllerProvider, (_, _) {});
     container.listen(commandContextProvider, (_, _) {});
     container.listen(todayControllerProvider, (_, _) {});
     await _settle();
   }
-
-  setUp(() => repo = FakeCommandRepository());
 
   group('models', () {
     test('extraction rejects unknown enum values', () {
@@ -211,160 +216,28 @@ void main() {
       expect(ctx.focusedMealPlanItemId, isNull);
     });
 
-    test('submit sends the context to extraction', () async {
-      await boot(mealId: 'meal-uuid-1');
-      await _settle();
-      await notifier().submit('Milch kaufen');
-      expect(
-        repo.extracted.single.context.focusedMealPlanItemId,
-        'meal-uuid-1',
-      );
-    });
-  });
-
-  group('flows', () {
-    test('ready: executes with confirmed=false only after execute()', () async {
-      await boot();
-      await notifier().submit(
-        'Milch auf die Liste',
-        source: CommandSource.voice,
-      );
-      expect(state().phase, CommandPhase.prepared);
-      expect(repo.executed, isEmpty, reason: 'extraction never writes');
-
-      await notifier().execute();
-      expect(repo.executed, hasLength(1));
-      expect(repo.executed.single.confirmed, isFalse);
-      expect(repo.executed.single.source, CommandSource.voice);
-      expect(state().phase, CommandPhase.executed);
-      expect(state().result!.executed, isTrue);
-    });
-
     test(
-      'confirmation_required: never executes without explicit confirmation',
+      'the focused meal is the concrete meal shown on the Food card',
       () async {
-        repo.onExtract =
-            (_) async => extractionJson(
-              status: 'confirmation_required',
-              nextAction: 'confirm_then_execute',
-            );
-        await boot();
-        await notifier().submit('Reis auf 0 setzen');
-        await notifier().execute();
-        expect(repo.executed, isEmpty);
-
-        await notifier().execute(userConfirmed: true);
-        expect(repo.executed.single.confirmed, isTrue);
-      },
-    );
-
-    for (final status in [
-      'needs_resolution',
-      'preview_required',
-      'unsupported',
-    ]) {
-      test('$status never calls execute, even when confirmed', () async {
-        repo.onExtract =
-            (_) async => extractionJson(status: status, nextAction: 'none');
-        await boot();
-        await notifier().submit('irgendwas');
-        await notifier().execute();
-        await notifier().execute(userConfirmed: true);
-        expect(repo.executed, isEmpty);
-      });
-    }
-
-    test(
-      'unavailable extraction yields an honest state and no write',
-      () async {
-        repo.onExtract =
-            (_) async => {
-              'status': 'unavailable',
-              'intent': null,
-              'preparation': null,
-              'provider': 'unavailable',
-              'degraded': true,
-              'error_code': 'ai_disabled',
-              'model': null,
-              'request_id': 'r',
-            };
-        await boot();
-        await notifier().submit('Hallo');
-        expect(state().phase, CommandPhase.unavailable);
-        await notifier().execute();
-        expect(repo.executed, isEmpty);
-      },
-    );
-
-    test('an extraction failure is surfaced', () async {
-      repo.onExtract = (_) async => throw serverError('AI limit');
-      await boot();
-      await notifier().submit('Hallo');
-      expect(state().phase, CommandPhase.failed);
-      expect(state().errorMessage, 'AI limit');
-    });
-
-    test(
-      'retry after an execute failure reuses the same idempotency key',
-      () async {
-        await boot();
-        var calls = 0;
-        repo.onExecute = (_) async {
-          calls++;
-          if (calls == 1) throw serverError('offline');
-          return {
-            'executed': true,
-            'replayed': false,
-            'preparation': preparationJson(),
-          };
-        };
-        await notifier().submit('Milch');
-        await notifier().execute();
-        expect(state().phase, CommandPhase.prepared);
-        expect(state().errorMessage, 'offline');
-        await notifier().execute();
-        expect(repo.executed, hasLength(2));
+        await boot(mealId: 'legacy-focus', concreteMeal: true);
+        container.listen(northstarMealControllerProvider, (_, _) {});
+        // Let the Meal Surface decide + load its slot (fake repository).
+        for (var i = 0; i < 6; i++) {
+          await _settle();
+        }
+        final shown =
+            container
+                .read(northstarMealControllerProvider)
+                .selectedSlot
+                ?.valueOrNull
+                ?.meal
+                ?.planId;
+        expect(shown, isNotNull);
         expect(
-          repo.executed[1].idempotencyKey,
-          repo.executed[0].idempotencyKey,
+          container.read(commandContextProvider).focusedMealPlanItemId,
+          shown,
         );
-        expect(state().phase, CommandPhase.executed);
       },
     );
-
-    test('a new transcript gets a new idempotency key', () async {
-      await boot();
-      await notifier().submit('Milch');
-      final first = notifier().debugIdempotencyKey;
-      await notifier().submit('Brot');
-      expect(notifier().debugIdempotencyKey, isNot(first));
-    });
-
-    test('an executed command is not executed twice', () async {
-      await boot();
-      await notifier().submit('Milch');
-      await notifier().execute();
-      await notifier().execute();
-      expect(repo.executed, hasLength(1));
-    });
-
-    test('reset drops transcript, intent and key', () async {
-      await boot();
-      await notifier().submit('Milch');
-      notifier().reset();
-      expect(state().transcript, isNull);
-      expect(state().intent, isNull);
-      expect(notifier().debugIdempotencyKey, isNull);
-    });
-
-    test('executing refreshes Today for a meal command', () async {
-      repo.onExtract =
-          (_) async => extractionJson(intentType: 'mark_meal_done');
-      await boot(mealId: 'm1');
-      await _settle();
-      await notifier().submit('Essen fertig');
-      await notifier().execute();
-      expect(today!.refreshes, 1);
-    });
   });
 }

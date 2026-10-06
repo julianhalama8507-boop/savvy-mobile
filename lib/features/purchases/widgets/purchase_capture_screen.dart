@@ -8,6 +8,7 @@ import '../../../core/observability/analytics_events.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../household/state/household_controller.dart';
 import '../../finance/models/finance_models.dart';
+import '../data/receipt_image_policy.dart';
 import '../models/purchase_draft.dart';
 import '../state/purchase_draft_controller.dart';
 import 'barcode_capture_flow.dart';
@@ -21,28 +22,29 @@ import 'purchase_success_view.dart';
 /// Draft, one eventual call to the canonical `POST /purchases/{ws}` —
 /// never three separate purchase experiences.
 class PurchaseCaptureScreen extends ConsumerStatefulWidget {
-  const PurchaseCaptureScreen({super.key});
+  /// [initialPhoto] opens the camera/gallery immediately (the global capture
+  /// zone's "photo" entry); `null` shows the method chooser as before.
+  const PurchaseCaptureScreen({super.key, this.initialPhoto});
+
+  final ImageSource? initialPhoto;
 
   @override
-  ConsumerState<PurchaseCaptureScreen> createState() => _PurchaseCaptureScreenState();
+  ConsumerState<PurchaseCaptureScreen> createState() =>
+      _PurchaseCaptureScreenState();
 }
 
 class _PurchaseCaptureScreenState extends ConsumerState<PurchaseCaptureScreen> {
-  final _picker = ImagePicker();
-
   @override
   void initState() {
     super.initState();
     // SPEC-028: fires once per Capture Purchase screen entry.
     analytics.capture(const PurchaseCaptureStarted());
-  }
-
-  String _guessContentType(XFile file) {
-    if (file.mimeType != null && file.mimeType!.isNotEmpty) return file.mimeType!;
-    final lower = file.name.toLowerCase();
-    if (lower.endsWith('.png')) return 'image/png';
-    if (lower.endsWith('.webp')) return 'image/webp';
-    return 'image/jpeg';
+    final initial = widget.initialPhoto;
+    if (initial != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _pickReceipt(initial);
+      });
+    }
   }
 
   /// SPEC-028: the barcode/manual entry points have no repository call of
@@ -55,9 +57,16 @@ class _PurchaseCaptureScreenState extends ConsumerState<PurchaseCaptureScreen> {
 
   Future<void> _pickReceipt(ImageSource source) async {
     analytics.capture(const CaptureMethodSelected(CaptureMethod.receipt));
-    final XFile? file;
+    // One extraction at a time: a second tap while the first is running is a
+    // duplicate submission, not a new photo.
+    if (ref.read(purchaseDraftControllerProvider).receiptStatus ==
+        ReceiptExtractionStatus.loading) {
+      return;
+    }
+    final PickedReceiptImage? picked;
     try {
-      file = await _picker.pickImage(source: source, imageQuality: 85);
+      // Bounded to 2400 px, re-encoded upright at JPEG 90 by the plugin.
+      picked = await ref.read(receiptImagePickerProvider).pick(source);
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -65,13 +74,20 @@ class _PurchaseCaptureScreenState extends ConsumerState<PurchaseCaptureScreen> {
       );
       return;
     }
-    if (file == null) return;
-    final bytes = await file.readAsBytes();
-    if (!mounted) return;
-    await ref.read(purchaseDraftControllerProvider.notifier).startReceiptExtraction(
-          bytes: bytes,
-          filename: file.name.isEmpty ? 'receipt.jpg' : file.name,
-          contentType: _guessContentType(file),
+    if (picked == null || !mounted) return;
+    final info = inspectReceiptImage(picked.bytes);
+    if (info.issue != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(receiptIssueMessage(info.issue!))));
+      return;
+    }
+    await ref
+        .read(purchaseDraftControllerProvider.notifier)
+        .startReceiptExtraction(
+          bytes: picked.bytes,
+          filename: picked.filename,
+          contentType: info.mimeType ?? picked.mimeType,
         );
   }
 
@@ -83,7 +99,9 @@ class _PurchaseCaptureScreenState extends ConsumerState<PurchaseCaptureScreen> {
       return PurchaseSuccessView(
         result: state.confirmResult!,
         onDone: () {
-          ref.read(purchaseDraftControllerProvider.notifier).resetForNewCapture();
+          ref
+              .read(purchaseDraftControllerProvider.notifier)
+              .resetForNewCapture();
           Navigator.of(context).pop();
         },
       );
@@ -92,32 +110,37 @@ class _PurchaseCaptureScreenState extends ConsumerState<PurchaseCaptureScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Einkauf erfassen')),
       body: SafeArea(
-        child: state.draft.lines.isEmpty
-            ? _EmptyState(
-                receiptStatus: state.receiptStatus,
-                receiptMessage: state.receiptMessage,
-                onPhotoCamera: () => _pickReceipt(ImageSource.camera),
-                onPhotoGallery: () => _pickReceipt(ImageSource.gallery),
-                onBarcode: () => _selectMethodThen(
-                  CaptureMethod.barcode,
-                  () => startBarcodeCaptureFlow(context),
+        child:
+            state.draft.lines.isEmpty
+                ? _EmptyState(
+                  receiptStatus: state.receiptStatus,
+                  receiptMessage: state.receiptMessage,
+                  onPhotoCamera: () => _pickReceipt(ImageSource.camera),
+                  onPhotoGallery: () => _pickReceipt(ImageSource.gallery),
+                  onBarcode:
+                      () => _selectMethodThen(
+                        CaptureMethod.barcode,
+                        () => startBarcodeCaptureFlow(context),
+                      ),
+                  onManual:
+                      () => _selectMethodThen(
+                        CaptureMethod.manual,
+                        () => showManualLineSheet(context),
+                      ),
+                )
+                : _DraftReviewBody(
+                  onAddBarcode:
+                      () => _selectMethodThen(
+                        CaptureMethod.barcode,
+                        () => startBarcodeCaptureFlow(context),
+                      ),
+                  onAddManual:
+                      () => _selectMethodThen(
+                        CaptureMethod.manual,
+                        () => showManualLineSheet(context),
+                      ),
+                  onAddReceipt: () => _pickReceipt(ImageSource.camera),
                 ),
-                onManual: () => _selectMethodThen(
-                  CaptureMethod.manual,
-                  () => showManualLineSheet(context),
-                ),
-              )
-            : _DraftReviewBody(
-                onAddBarcode: () => _selectMethodThen(
-                  CaptureMethod.barcode,
-                  () => startBarcodeCaptureFlow(context),
-                ),
-                onAddManual: () => _selectMethodThen(
-                  CaptureMethod.manual,
-                  () => showManualLineSheet(context),
-                ),
-                onAddReceipt: () => _pickReceipt(ImageSource.camera),
-              ),
       ),
     );
   }
@@ -144,7 +167,8 @@ class _EmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final loading = receiptStatus == ReceiptExtractionStatus.loading;
-    final degraded = receiptStatus == ReceiptExtractionStatus.unavailable ||
+    final degraded =
+        receiptStatus == ReceiptExtractionStatus.unavailable ||
         receiptStatus == ReceiptExtractionStatus.error;
 
     return Center(
@@ -160,22 +184,35 @@ class _EmptyState extends StatelessWidget {
                 gradient: AppColors.accentGradient,
                 borderRadius: BorderRadius.circular(18),
               ),
-              child: const Icon(Icons.receipt_long_rounded, color: Colors.white, size: 32),
+              child: const Icon(
+                Icons.receipt_long_rounded,
+                color: Colors.white,
+                size: 32,
+              ),
             ),
             const SizedBox(height: 18),
-            Text('Einkauf erfassen', style: theme.textTheme.titleLarge, textAlign: TextAlign.center),
+            Text(
+              'Einkauf erfassen',
+              style: theme.textTheme.titleLarge,
+              textAlign: TextAlign.center,
+            ),
             const SizedBox(height: 6),
             Text(
               'Zeig POLAWARE deinen Einkauf einmal — Küche, Einkaufsliste und Finanzen '
               'stimmen danach automatisch.',
               textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.textMuted,
+              ),
             ),
             const SizedBox(height: 28),
             if (loading) ...[
               const CircularProgressIndicator(),
               const SizedBox(height: 12),
-              Text('Kassenbon wird erkannt …', style: theme.textTheme.bodyMedium),
+              Text(
+                'Kassenbon wird erkannt …',
+                style: theme.textTheme.bodyMedium,
+              ),
               const SizedBox(height: 20),
             ] else ...[
               if (degraded && receiptMessage != null) ...[
@@ -184,11 +221,17 @@ class _EmptyState extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: AppColors.warning.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.warning.withValues(alpha: 0.4)),
+                    border: Border.all(
+                      color: AppColors.warning.withValues(alpha: 0.4),
+                    ),
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.info_outline_rounded, color: AppColors.warning, size: 20),
+                      const Icon(
+                        Icons.info_outline_rounded,
+                        color: AppColors.warning,
+                        size: 20,
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
@@ -248,8 +291,10 @@ class _DraftReviewBody extends ConsumerWidget {
     final draft = state.draft;
     final theme = Theme.of(context);
 
-    final ready = draft.lines.where((l) => !l.isExcluded && !l.needsReview).toList();
-    final needsReview = draft.lines.where((l) => !l.isExcluded && l.needsReview).toList();
+    final ready =
+        draft.lines.where((l) => !l.isExcluded && !l.needsReview).toList();
+    final needsReview =
+        draft.lines.where((l) => !l.isExcluded && l.needsReview).toList();
     final excluded = draft.lines.where((l) => l.isExcluded).toList();
 
     return Column(
@@ -279,11 +324,21 @@ class _DraftReviewBody extends ConsumerWidget {
                       onAddManual();
                   }
                 },
-                itemBuilder: (context) => const [
-                  PopupMenuItem(value: 'receipt', child: Text('Weiteren Kassenbon fotografieren')),
-                  PopupMenuItem(value: 'barcode', child: Text('Barcode scannen')),
-                  PopupMenuItem(value: 'manual', child: Text('Manuell hinzufügen')),
-                ],
+                itemBuilder:
+                    (context) => const [
+                      PopupMenuItem(
+                        value: 'receipt',
+                        child: Text('Weiteren Kassenbon fotografieren'),
+                      ),
+                      PopupMenuItem(
+                        value: 'barcode',
+                        child: Text('Barcode scannen'),
+                      ),
+                      PopupMenuItem(
+                        value: 'manual',
+                        child: Text('Manuell hinzufügen'),
+                      ),
+                    ],
               ),
             ],
           ),
@@ -317,7 +372,9 @@ class _DraftReviewBody extends ConsumerWidget {
                 const SizedBox(height: 12),
                 Text(
                   state.submitError!,
-                  style: theme.textTheme.bodySmall?.copyWith(color: AppColors.error),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AppColors.error,
+                  ),
                 ),
               ],
             ],
@@ -328,22 +385,30 @@ class _DraftReviewBody extends ConsumerWidget {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
             child: FilledButton.icon(
-              onPressed: draft.canConfirm && !state.isSubmitting
-                  ? () => ref.read(purchaseDraftControllerProvider.notifier).confirm()
-                  : null,
-              icon: state.isSubmitting
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                    )
-                  : const Icon(Icons.check_circle_rounded),
+              onPressed:
+                  draft.canConfirm && !state.isSubmitting
+                      ? () =>
+                          ref
+                              .read(purchaseDraftControllerProvider.notifier)
+                              .confirm()
+                      : null,
+              icon:
+                  state.isSubmitting
+                      ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                      : const Icon(Icons.check_circle_rounded),
               label: Text(
                 state.isSubmitting
                     ? 'Wird bestätigt …'
                     : draft.includedLines.isEmpty
-                        ? 'Kauf bestätigen'
-                        : 'Kauf bestätigen (${draft.includedLines.length})',
+                    ? 'Kauf bestätigen'
+                    : 'Kauf bestätigen (${draft.includedLines.length})',
               ),
             ),
           ),
@@ -363,10 +428,10 @@ class _SectionHeader extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 8, top: 4),
       child: Text(
         label,
-        style: Theme.of(context)
-            .textTheme
-            .labelMedium
-            ?.copyWith(color: AppColors.textMuted, letterSpacing: 0.5),
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+          color: AppColors.textMuted,
+          letterSpacing: 0.5,
+        ),
       ),
     );
   }
@@ -383,7 +448,8 @@ class _DraftLineTile extends ConsumerWidget {
     if (line.hasPackageSize) {
       // "2 × 500 g" (→ 1000 g) - or an honest "Anzahl fehlt" while the
       // number of packages is still unconfirmed.
-      final size = '${_formatAmount(line.packageSizeAmount!)} ${line.packageSizeUnit}';
+      final size =
+          '${_formatAmount(line.packageSizeAmount!)} ${line.packageSizeUnit}';
       subtitleParts.add(
         line.packageCount == null
             ? 'Packung $size · Anzahl fehlt'
@@ -397,9 +463,11 @@ class _DraftLineTile extends ConsumerWidget {
       subtitleParts.add('${line.lineTotal!.toStringAsFixed(2)} €');
     }
     if (line.expirationDate != null && !line.isExcluded) {
-      subtitleParts.add(line.expirationIsEstimate
-          ? 'Haltbar ca. ${formatDayMonth(line.expirationDate!)} (geschätzt)'
-          : 'Haltbar bis ${formatDayMonth(line.expirationDate!)}');
+      subtitleParts.add(
+        line.expirationIsEstimate
+            ? 'Haltbar ca. ${formatDayMonth(line.expirationDate!)} (geschätzt)'
+            : 'Haltbar bis ${formatDayMonth(line.expirationDate!)}',
+      );
     }
     if (line.memorySource != null && !line.isExcluded) {
       subtitleParts.add('aus deiner Erinnerung');
@@ -416,20 +484,28 @@ class _DraftLineTile extends ConsumerWidget {
       child: ListTile(
         onTap: () => showEditLineSheet(context, line),
         title: Text(
-          (line.itemName?.trim().isNotEmpty ?? false) ? line.itemName! : (line.rawText ?? 'Unbekannter Artikel'),
+          (line.itemName?.trim().isNotEmpty ?? false)
+              ? line.itemName!
+              : (line.rawText ?? 'Unbekannter Artikel'),
           style: line.isExcluded ? TextStyle(color: AppColors.textMuted) : null,
         ),
-        subtitle: subtitleParts.isEmpty ? null : Text(subtitleParts.join(' · ')),
+        subtitle:
+            subtitleParts.isEmpty ? null : Text(subtitleParts.join(' · ')),
         leading: Icon(
           switch (line.source) {
             PurchaseLineSource.receipt => Icons.receipt_long_rounded,
             PurchaseLineSource.barcode => Icons.qr_code_rounded,
             PurchaseLineSource.manual => Icons.edit_note_rounded,
           },
-          color: line.needsReview && !line.isExcluded ? AppColors.warning : AppColors.textMuted,
+          color:
+              line.needsReview && !line.isExcluded
+                  ? AppColors.warning
+                  : AppColors.textMuted,
         ),
         trailing: IconButton(
-          icon: Icon(line.isExcluded ? Icons.undo_rounded : Icons.close_rounded),
+          icon: Icon(
+            line.isExcluded ? Icons.undo_rounded : Icons.close_rounded,
+          ),
           tooltip: line.isExcluded ? 'Wieder aufnehmen' : 'Ausschließen',
           onPressed: () {
             HapticFeedback.selectionClick();
@@ -443,7 +519,9 @@ class _DraftLineTile extends ConsumerWidget {
   }
 
   String _formatAmount(double amount) =>
-      amount == amount.roundToDouble() ? amount.toInt().toString() : amount.toString();
+      amount == amount.roundToDouble()
+          ? amount.toInt().toString()
+          : amount.toString();
 }
 
 class _FinanceSection extends ConsumerWidget {
@@ -469,18 +547,25 @@ class _FinanceSection extends ConsumerWidget {
             Row(
               children: [
                 Expanded(
-                  child: Text('Als Lebensmittelausgabe buchen', style: theme.textTheme.titleSmall),
+                  child: Text(
+                    'Als Lebensmittelausgabe buchen',
+                    style: theme.textTheme.titleSmall,
+                  ),
                 ),
                 Switch(
                   value: draft.financeOptIn,
-                  onChanged: (v) =>
-                      ref.read(purchaseDraftControllerProvider.notifier).setFinanceOptIn(v),
+                  onChanged:
+                      (v) => ref
+                          .read(purchaseDraftControllerProvider.notifier)
+                          .setFinanceOptIn(v),
                 ),
               ],
             ),
             Text(
               'Nur bestätigte Lebensmittel-Positionen mit bekanntem Preis zählen.',
-              style: theme.textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.textMuted,
+              ),
             ),
             if (draft.financeOptIn && household.isShared) ...[
               const SizedBox(height: 14),
@@ -493,22 +578,29 @@ class _FinanceSection extends ConsumerWidget {
                   for (final member in household.activeMembers)
                     _FinancePill(
                       label: member.isMe ? 'Ich' : member.name,
-                      selected: draft.financeSplit is EqualSplitInput &&
+                      selected:
+                          draft.financeSplit is EqualSplitInput &&
                           (draft.financeSplit as EqualSplitInput)
                               .participantMemberIds
                               .contains(member.id),
                       onTap: () {
                         final current = draft.financeSplit;
-                        final ids = current is EqualSplitInput
-                            ? {...current.participantMemberIds}
-                            : <String>{};
+                        final ids =
+                            current is EqualSplitInput
+                                ? {...current.participantMemberIds}
+                                : <String>{};
                         if (ids.contains(member.id)) {
                           ids.remove(member.id);
                         } else {
                           ids.add(member.id);
                         }
-                        ref.read(purchaseDraftControllerProvider.notifier).setFinanceSplit(
-                              split: ids.isEmpty ? null : EqualSplitInput(ids.toList()),
+                        ref
+                            .read(purchaseDraftControllerProvider.notifier)
+                            .setFinanceSplit(
+                              split:
+                                  ids.isEmpty
+                                      ? null
+                                      : EqualSplitInput(ids.toList()),
                             );
                       },
                     ),
@@ -519,7 +611,9 @@ class _FinanceSection extends ConsumerWidget {
                 draft.financeSplit == null
                     ? 'Nur für dich — keine Aufteilung, keine Schulden.'
                     : 'Gleichmäßig geteilt.',
-                style: theme.textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppColors.textMuted,
+                ),
               ),
             ],
           ],
@@ -530,7 +624,11 @@ class _FinanceSection extends ConsumerWidget {
 }
 
 class _FinancePill extends StatelessWidget {
-  const _FinancePill({required this.label, required this.selected, required this.onTap});
+  const _FinancePill({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
 
   final String label;
   final bool selected;
@@ -547,11 +645,14 @@ class _FinancePill extends StatelessWidget {
         duration: const Duration(milliseconds: 180),
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
         decoration: BoxDecoration(
-          color: selected
-              ? AppColors.primaryAccent.withValues(alpha: 0.18)
-              : AppColors.surfaceElevated,
+          color:
+              selected
+                  ? AppColors.primaryAccent.withValues(alpha: 0.18)
+                  : AppColors.surfaceElevated,
           borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: selected ? AppColors.primaryAccent : AppColors.border),
+          border: Border.all(
+            color: selected ? AppColors.primaryAccent : AppColors.border,
+          ),
         ),
         child: Text(
           label,

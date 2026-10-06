@@ -53,10 +53,11 @@ class KickstartStep extends ConsumerWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          selectedCount == 0
-              ? 'Du kannst diesen Schritt auch leer lassen und Artikel später manuell hinzufügen.'
-              : 'Diese Artikel landen direkt in deinem Kühlschrank-Bestand.',
-          style: theme.textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
+          'Der Start braucht mindestens einen echten Artikel in deinem Vorrat. '
+          'Eine Auswahl allein zählt erst, wenn der Artikel gespeichert ist.',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: AppColors.textMuted,
+          ),
         ),
         const SizedBox(height: 24),
         // SPEC-011B Phase 3 — honest "Savvy Intelligence" preview, in the
@@ -74,7 +75,11 @@ class KickstartStep extends ConsumerWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.auto_awesome_rounded, size: 20, color: AppColors.textMuted),
+              Icon(
+                Icons.auto_awesome_rounded,
+                size: 20,
+                color: AppColors.textMuted,
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
@@ -82,7 +87,9 @@ class KickstartStep extends ConsumerWidget {
                   'Küche steckt, und nutzt das im ganzen System — Rezepte, '
                   'Einkaufsliste, Budget. Noch nicht aktiv; kein Ton wird '
                   'aufgenommen.',
-                  style: theme.textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AppColors.textMuted,
+                  ),
                 ),
               ),
             ],

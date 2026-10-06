@@ -109,6 +109,7 @@ class _Harness {
 }
 
 void main() {
+  _directRefreshFailureTests();
   test('first entry loads once — activation adds no second fetch', () async {
     final h = _Harness(_Repo());
     addTearDown(h.dispose);
@@ -247,4 +248,37 @@ void main() {
     await _settle();
     expect(repo.statusFetches, 1);
   });
+}
+
+void _directRefreshFailureTests() {
+  test(
+    'a failed direct refresh() (pull / domain sync) keeps the last good overview',
+    () async {
+      final repo = _Repo()..spent = 5;
+      final h = _Harness(repo);
+      addTearDown(h.dispose);
+      h.mountFinanceScreen();
+      await _settle();
+      expect(h.overview!.status.spent, 5);
+
+      repo.failStatus = StateError('offline');
+      await h.container.read(financeControllerProvider.notifier).refresh();
+
+      expect(
+        h.overview,
+        isNotNull,
+        reason: 'the visible numbers are not erased',
+      );
+      expect(h.overview!.status.spent, 5);
+      expect(h.container.read(financeControllerProvider).hasError, isTrue);
+
+      // Recovery: the next refresh replaces it with fresh data.
+      repo
+        ..failStatus = null
+        ..spent = 9;
+      await h.container.read(financeControllerProvider.notifier).refresh();
+      expect(h.overview!.status.spent, 9);
+      expect(h.container.read(financeControllerProvider).hasError, isFalse);
+    },
+  );
 }

@@ -45,8 +45,18 @@ class FinanceController extends AutoDisposeAsyncNotifier<FinanceOverview> {
   }
 
   Future<void> refresh() async {
+    final previous = state.valueOrNull;
     state = const AsyncLoading<FinanceOverview>().copyWithPrevious(state);
-    state = await AsyncValue.guard(build);
+    final next = await AsyncValue.guard(build);
+    // A failed refresh never erases data the user can already see: the error
+    // is recorded but the last good overview stays the value.
+    state =
+        next.hasError && previous != null
+            ? AsyncError<FinanceOverview>(
+              next.error!,
+              next.stackTrace ?? StackTrace.empty,
+            ).copyWithPrevious(AsyncData(previous))
+            : next;
     // The expense history is part of the same Finance state: whatever
     // refreshed the overview (a new expense, a settlement, a consumption)
     // must not leave a stale history list behind.
@@ -144,7 +154,9 @@ class FinanceController extends AutoDisposeAsyncNotifier<FinanceOverview> {
     ExpenseSplitInput? split,
   }) async {
     try {
-      return await ref.read(financeRepositoryProvider).createExpense(
+      return await ref
+          .read(financeRepositoryProvider)
+          .createExpense(
             ref.read(activeWorkspaceIdProvider),
             amount: amount,
             description: description,
@@ -162,12 +174,14 @@ class FinanceController extends AutoDisposeAsyncNotifier<FinanceOverview> {
 
 final financeControllerProvider =
     AsyncNotifierProvider.autoDispose<FinanceController, FinanceOverview>(
-        FinanceController.new);
+      FinanceController.new,
+    );
 
 /// The current month's food expenses (newest first). Invalidated by
 /// [FinanceController.refresh], so every cross-domain sync refreshes it too.
-final expenseHistoryProvider =
-    FutureProvider.autoDispose<List<Expense>>((ref) async {
+final expenseHistoryProvider = FutureProvider.autoDispose<List<Expense>>((
+  ref,
+) async {
   return ref
       .watch(financeRepositoryProvider)
       .fetchExpenses(ref.watch(activeWorkspaceIdProvider));

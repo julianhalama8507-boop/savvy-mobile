@@ -51,6 +51,7 @@ class OnboardingFlowState {
     this.isSyncingExperienceProfile = false,
     this.stepError,
     this.submitError,
+    this.submitNeedsInventory = false,
     this.invitation = const HouseholdInvitationState(),
   });
 
@@ -89,6 +90,11 @@ class OnboardingFlowState {
   /// Error from a failed final `.../complete` submit. Also rendered only
   /// in the bottom bar.
   final String? submitError;
+
+  /// The backend refused the completion because the active workspace holds no
+  /// real inventory item yet (`missing_steps` contains `inventory_item`). The
+  /// onboarding UI routes the user back to the Inventory step.
+  final bool submitNeedsInventory;
 
   int get stepIndex => _stepOrder.indexOf(step);
   double get progress => (stepIndex + 1) / _stepOrder.length;
@@ -134,9 +140,15 @@ class OnboardingFlowState {
         return draft.dietaryPreferenceValid;
       case OnboardingStep.nutritionBaseline:
         return draft.baselineIsConfirmed;
+      case OnboardingStep.kickstart:
+        // Signed beta rule: onboarding cannot move past the Inventory step
+        // until a REAL inventory item has been persisted server-side. A local
+        // checkbox selection never satisfies it - only
+        // [InventoryGenesisStatus.completed], which is set exclusively after a
+        // confirmed write, does.
+        return draft.inventoryGenesisStatus == InventoryGenesisStatus.completed;
       case OnboardingStep.welcome:
       case OnboardingStep.sync:
-      case OnboardingStep.kickstart:
       case OnboardingStep.ready:
         return true;
     }
@@ -154,6 +166,7 @@ class OnboardingFlowState {
     bool clearStepError = false,
     String? submitError,
     bool clearSubmitError = false,
+    bool? submitNeedsInventory,
     HouseholdInvitationState? invitation,
   }) {
     return OnboardingFlowState(
@@ -168,6 +181,10 @@ class OnboardingFlowState {
           isSyncingExperienceProfile ?? this.isSyncingExperienceProfile,
       stepError: clearStepError ? null : (stepError ?? this.stepError),
       submitError: clearSubmitError ? null : (submitError ?? this.submitError),
+      submitNeedsInventory:
+          clearSubmitError
+              ? false
+              : (submitNeedsInventory ?? this.submitNeedsInventory),
       invitation: invitation ?? this.invitation,
     );
   }
@@ -1112,11 +1129,22 @@ class OnboardingFlowController
         e,
       );
       if (event != null) analytics.capture(event);
-      state = state.copyWith(isSubmitting: false, submitError: e.message);
-    } catch (e) {
+      final missing = e.detail?['missing_steps'];
+      final needsInventory =
+          missing is List && missing.contains('inventory_item');
       state = state.copyWith(
         isSubmitting: false,
-        submitError: 'Einrichtung fehlgeschlagen: $e',
+        submitError:
+            needsInventory
+                ? 'Für den Start fehlt noch mindestens ein Artikel in deinem Vorrat.'
+                : e.message,
+        submitNeedsInventory: needsInventory,
+      );
+    } catch (_) {
+      state = state.copyWith(
+        isSubmitting: false,
+        submitError:
+            'Die Einrichtung konnte nicht abgeschlossen werden. Bitte versuche es erneut.',
       );
     }
   }

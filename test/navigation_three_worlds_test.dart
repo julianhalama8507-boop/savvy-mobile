@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:savvy/app/navigation.dart';
+import 'package:savvy/app/world_card_pager.dart';
 import 'package:savvy/app/world_shell.dart';
 import 'package:savvy/core/design/world_palette.dart';
 import 'package:savvy/core/theme/app_colors.dart';
@@ -99,54 +100,31 @@ void main() {
     });
   });
 
-  group('WorldShell', () {
-    Widget host({Widget? dock, MediaQueryData? media}) {
+  group('WorldCardPager', () {
+    Widget host({MediaQueryData? media}) {
       final controller = PageController();
       Widget child = MaterialApp(
-        home: WorldShell(
-          controller: controller,
-          currentIndex: 0,
-          onPageChanged: (_) {},
-          onSelect: (_) {},
-          bottomDock: dock,
-          destinations: const [
-            WorldDestination(
-              icon: Icons.today_outlined,
-              selectedIcon: Icons.today_rounded,
-              label: 'Heute',
-            ),
-            WorldDestination(
-              icon: Icons.shopping_cart_outlined,
-              selectedIcon: Icons.shopping_cart_rounded,
-              label: 'Einkauf',
-            ),
-            WorldDestination(
-              icon: Icons.account_balance_wallet_outlined,
-              selectedIcon: Icons.account_balance_wallet_rounded,
-              label: 'Finanzen',
-            ),
-          ],
-          pages: const [Text('p0'), Text('p1'), Text('p2')],
+        home: Scaffold(
+          body: WorldCardPager(
+            controller: controller,
+            selectedIndex: 0,
+            onSelected: (_) {},
+            pages: const [Text('p0'), Text('p1'), Text('p2')],
+          ),
         ),
       );
       if (media != null) child = MediaQuery(data: media, child: child);
       return child;
     }
 
-    testWidgets('shows three destinations and the dock above the nav bar', (
+    testWidgets('holds three card bodies and no navigation labels', (
       tester,
     ) async {
-      await tester.pumpWidget(
-        host(dock: const SizedBox(key: Key('dock'), height: 48)),
-      );
-      expect(find.text('Heute'), findsOneWidget);
-      expect(find.text('Einkauf'), findsOneWidget);
-      expect(find.text('Finanzen'), findsOneWidget);
-      expect(find.text('Ernährung'), findsNothing);
-      expect(find.text('Küche'), findsNothing);
-      final dockY = tester.getTopLeft(find.byKey(const Key('dock'))).dy;
-      final navY = tester.getTopLeft(find.text('Heute')).dy;
-      expect(dockY, lessThan(navY));
+      await tester.pumpWidget(host());
+      expect(find.text('p0'), findsOneWidget);
+      for (final label in ['Heute', 'Finanzen', 'Ernährung', 'Küche']) {
+        expect(find.text(label), findsNothing, reason: label);
+      }
     });
 
     testWidgets('lays out at 320x568 with large text without overflow', (
@@ -157,7 +135,6 @@ void main() {
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
         host(
-          dock: const SizedBox(height: 48),
           media: const MediaQueryData(
             size: Size(320, 568),
             textScaler: TextScaler.linear(2),

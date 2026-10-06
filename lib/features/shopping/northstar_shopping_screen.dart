@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/world_card_chrome.dart';
 import '../../app/world_shell.dart';
 import '../../core/design/animation_system.dart';
 import '../../core/design/motion.dart';
@@ -9,8 +10,6 @@ import '../../core/design/world_palette.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/async_view.dart';
 import '../../core/widgets/world_surface_card.dart';
-import '../purchases/widgets/purchase_capture_screen.dart';
-import '../today/state/today_controller.dart';
 import 'models/northstar_shopping_models.dart';
 import 'state/northstar_shopping_controller.dart';
 
@@ -28,9 +27,19 @@ String formatShoppingAmount(double value) {
 String formatShoppingPrice(double value) =>
     '${value.toStringAsFixed(2).replaceAll('.', ',')} €';
 
-/// The Shopping world (yellow): the backend's Northstar projection of what
-/// is still needed, grouped by backend urgency, with exact buy amounts and
-/// package info. No legacy list, no client-side planning.
+/// Opens the fullscreen form of the Shopping World Card.
+Future<void> openShoppingFullscreen(BuildContext context) =>
+    openWorldCardFullscreen<void>(
+      context,
+      routeName: 'nested/shopping-fullscreen',
+      world: SavvyWorld.shopping,
+      builder: (_) => const NorthstarShoppingScreen(),
+    );
+
+/// The fullscreen form of the Shopping World Card (yellow): the backend's
+/// Northstar projection of what is still needed, grouped by backend urgency,
+/// with exact buy amounts and package info. No legacy list, no client-side
+/// planning. It reads the same controller as the compact card.
 class NorthstarShoppingScreen extends ConsumerWidget {
   const NorthstarShoppingScreen({super.key});
 
@@ -41,53 +50,30 @@ class NorthstarShoppingScreen extends ConsumerWidget {
     (NorthstarShoppingUrgency.unscheduled, 'Ohne Termin'),
   ];
 
-  Future<void> _capture(BuildContext context, WidgetRef ref) async {
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => const PurchaseCaptureScreen()),
-    );
-    // A confirmed purchase changed stock and Needs; an abandoned draft did
-    // not, and the refresh is then a harmless re-read.
-    await ref.read(northstarShoppingControllerProvider.notifier).refresh();
-    if (ref.exists(todayControllerProvider)) {
-      await ref.read(todayControllerProvider.notifier).refresh();
-    }
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(northstarShoppingControllerProvider);
     final controller = ref.read(northstarShoppingControllerProvider.notifier);
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: SafeArea(
-        bottom: false,
+    return WorldCardFullscreenPage(
+      accent: SavvyWorld.shopping.accent,
+      framePadding: EdgeInsets.zero,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(WorldCardFrame.radius),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Einkauf',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.headlineSmall
-                          ?.copyWith(fontWeight: FontWeight.w800),
-                    ),
-                  ),
-                  // Receipt / barcode capture: the one way purchases enter
-                  // the system. The backend confirms stock, price truth and
-                  // the Needs projection; this only refreshes afterwards.
-                  IconButton(
-                    key: const Key('shopping-capture'),
-                    tooltip: 'Einkauf erfassen',
-                    icon: const Icon(Icons.document_scanner_outlined),
-                    onPressed: () => _capture(context, ref),
-                  ),
-                ],
+              padding: const EdgeInsets.fromLTRB(18, 18, 18, 4),
+              child: WorldCardHeader(
+                title: 'Einkauf',
+                accent: SavvyWorld.shopping.accent,
+                expanded: true,
+                toggleKey: const Key('shopping-collapse-button'),
+                titleStyle: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+                onToggle: () => Navigator.of(context).maybePop(),
               ),
             ),
             Padding(
@@ -153,9 +139,10 @@ class _TimingLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final date = _day(timing.recommendedDate!);
-    final headline = timing.basis == 'overdue_today'
-        ? 'Heute einkaufen – Bedarf ist fällig'
-        : 'Empfohlen: $date';
+    final headline =
+        timing.basis == 'overdue_today'
+            ? 'Heute einkaufen – Bedarf ist fällig'
+            : 'Empfohlen: $date';
     final availability = switch (timing.storeAvailability) {
       'open' => 'Geschäfte haben geöffnet.',
       'closed' => 'Geschäfte haben geschlossen.',
@@ -167,7 +154,11 @@ class _TimingLine extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.event_available_rounded, size: 18, color: SavvyWorld.shopping.accent),
+          Icon(
+            Icons.event_available_rounded,
+            size: 18,
+            color: SavvyWorld.shopping.accent,
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Text.rich(
@@ -226,9 +217,8 @@ class _ScopeControl extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                  color: selected
-                      ? AppColors.background
-                      : AppColors.textPrimary,
+                  color:
+                      selected ? AppColors.background : AppColors.textPrimary,
                 ),
               ),
             ),
@@ -338,14 +328,14 @@ class _ProjectionList extends StatelessWidget {
   Widget build(BuildContext context) {
     final children = <Widget>[];
     for (final (urgency, label) in NorthstarShoppingScreen._groups) {
-      final rows = projection.items
-          .where((i) => i.urgency == urgency)
-          .toList();
+      final rows = projection.items.where((i) => i.urgency == urgency).toList();
       if (rows.isEmpty) continue;
-      children.add(_GroupHeader(
-        label: label,
-        emphasized: urgency == NorthstarShoppingUrgency.today,
-      ));
+      children.add(
+        _GroupHeader(
+          label: label,
+          emphasized: urgency == NorthstarShoppingUrgency.today,
+        ),
+      );
       for (final item in rows) {
         children.add(
           _ProjectionRow(
@@ -391,9 +381,10 @@ class _GroupHeader extends StatelessWidget {
                 fontSize: 11,
                 letterSpacing: 0.9,
                 fontWeight: FontWeight.w800,
-                color: emphasized
-                    ? SavvyWorld.shopping.accent
-                    : AppColors.textMuted,
+                color:
+                    emphasized
+                        ? SavvyWorld.shopping.accent
+                        : AppColors.textMuted,
               ),
             ),
           ),
@@ -507,12 +498,12 @@ class _ProjectionRow extends StatelessWidget {
                             : formatShoppingPrice(price),
                         textAlign: TextAlign.end,
                         style: theme.textTheme.bodySmall?.copyWith(
-                          fontWeight: price == null
-                              ? FontWeight.w500
-                              : FontWeight.w700,
-                          color: price == null
-                              ? AppColors.textMuted
-                              : AppColors.textPrimary,
+                          fontWeight:
+                              price == null ? FontWeight.w500 : FontWeight.w700,
+                          color:
+                              price == null
+                                  ? AppColors.textMuted
+                                  : AppColors.textPrimary,
                         ),
                       ),
                     ),
@@ -598,9 +589,10 @@ class _Footer extends StatelessWidget {
         color: AppColors.surface,
         border: Border(
           top: BorderSide(
-            color: selected > 0
-                ? accent.withValues(alpha: 0.45)
-                : AppColors.border,
+            color:
+                selected > 0
+                    ? accent.withValues(alpha: 0.45)
+                    : AppColors.border,
           ),
         ),
         boxShadow: [
@@ -655,13 +647,14 @@ class _Footer extends StatelessWidget {
                     textStyle: const TextStyle(fontWeight: FontWeight.w800),
                   ),
                   onPressed: state.finishing ? null : () => _finish(context),
-                  child: state.finishing
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Text('Einkauf abschließen ($selected)'),
+                  child:
+                      state.finishing
+                          ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                          : Text('Einkauf abschließen ($selected)'),
                 ),
               ),
           ],

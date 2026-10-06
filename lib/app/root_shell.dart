@@ -1,32 +1,35 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../features/finance/finance_screen.dart';
+import '../core/theme/app_colors.dart';
+import '../features/capture/capture_zone.dart';
+import '../features/finance/finance_world_card.dart';
 import '../features/finance/state/finance_controller.dart';
-import '../features/commands/widgets/universal_command_launcher.dart';
-import '../features/shopping/northstar_shopping_screen.dart';
-import '../features/today/today_screen.dart';
+import '../features/meals/northstar/widgets/food_world_card.dart';
+import '../features/shopping/shopping_world_card.dart';
+import '../features/undo/undo_button.dart';
+import 'global_header.dart';
 import 'navigation.dart';
-import 'world_shell.dart';
+import 'world_card_pager.dart';
 
-/// Root scaffold (SPEC-010, extended SPEC-011B Phase 1) — the three world
-/// screens (Dashboard, Shopping, Finance) on one physical, swipeable surface.
+/// The POLAWARE root screen: ONE Scaffold with
 ///
-/// A [PageView] replaces the old tap-only [IndexedStack] while preserving
-/// every existing contract:
+///  * a persistent [GlobalHeader] (POLAWARE · date · Settings gear),
+///  * the reserved [UndoSlot] (the red X of the last reversible action),
+///  * ONE large World Card whose content swipes between FOOD, SHOPPING and
+///    FINANCE ([WorldCardPager]) with an accent glow behind it,
+///  * the reserved [VoiceFeedbackBand] and the floating [CaptureZone]
+///    (product capture · hold-to-record mic · receipt capture).
 ///
-///  * [selectedTabProvider] is still the single source of truth for the active
-///    world. Tapping the navigation bar or a Today status tile writes to it as
-///    before; this shell simply *reacts* to it by animating the pager, and
-///    writes back to it when the user swipes. No provider, controller or
-///    business rule changed.
-///  * Each page is kept alive (see `_KeepAlivePage` in [WorldShell]), so a
-///    world never loses its local state across a swipe — the same guarantee
-///    the `IndexedStack` gave.
+/// There is no bottom navigation bar and no edge-to-edge root pages: the CARD
+/// swipes, the root screen does not. Under Reduce Motion the card does not
+/// slide at all (a horizontal gesture still selects the neighbouring world,
+/// with a short crossfade).
 ///
-/// The admin / dev entry point that used to float over every world (including
-/// the Dashboard) is gone from here: per SPEC-010 Objective 1 it now lives
-/// only inside the Finance world.
+/// [selectedTabProvider] stays the single source of truth for the active World
+/// Card: programmatic callers keep working, this shell hands the selection to
+/// the pager and writes back when the user swipes. Each card is kept alive, so
+/// a card never loses its local state.
 class RootShell extends ConsumerStatefulWidget {
   const RootShell({super.key});
 
@@ -37,29 +40,12 @@ class RootShell extends ConsumerStatefulWidget {
 class _RootShellState extends ConsumerState<RootShell> {
   late final PageController _controller;
 
-  static const List<WorldDestination> _destinations = [
-    WorldDestination(
-      icon: Icons.today_outlined,
-      selectedIcon: Icons.today_rounded,
-      label: 'Heute',
-    ),
-    WorldDestination(
-      icon: Icons.shopping_cart_outlined,
-      selectedIcon: Icons.shopping_cart_rounded,
-      label: 'Einkauf',
-    ),
-    WorldDestination(
-      icon: Icons.account_balance_wallet_outlined,
-      selectedIcon: Icons.account_balance_wallet_rounded,
-      label: 'Finanzen',
-    ),
-  ];
-
   @override
   void initState() {
     super.initState();
-    _controller =
-        PageController(initialPage: ref.read(selectedTabProvider).index);
+    _controller = PageController(
+      initialPage: ref.read(selectedTabProvider).index,
+    );
   }
 
   @override
@@ -68,13 +54,7 @@ class _RootShellState extends ConsumerState<RootShell> {
     super.dispose();
   }
 
-  void _onSelect(int index) {
-    // Route selection through the existing notifier so tile-jumps and taps
-    // share one path; the listener below performs the animated page move.
-    ref.read(selectedTabProvider.notifier).select(SavvyTab.values[index]);
-  }
-
-  void _onPageChanged(int index) {
+  void _onSelected(int index) {
     final tab = SavvyTab.values[index];
     if (ref.read(selectedTabProvider) != tab) {
       ref.read(selectedTabProvider.notifier).select(tab);
@@ -83,37 +63,47 @@ class _RootShellState extends ConsumerState<RootShell> {
 
   @override
   Widget build(BuildContext context) {
-    // React to programmatic tab changes (status-tile jumps, nav taps): glide
-    // the pager to the requested world if it is not already there.
-    ref.listen<SavvyTab>(selectedTabProvider, (previous, next) {
-      if (!_controller.hasClients) return;
-      final current = _controller.page?.round() ?? _controller.initialPage;
-      if (current != next.index) {
-        animateToWorld(
-          _controller,
-          next.index,
-          reduceMotion: MediaQuery.maybeDisableAnimationsOf(context) ?? false,
-        );
-      }
-    });
-
-    // Refreshes Finance once each time its world becomes active again.
+    // Refreshes Finance once each time its card becomes active again.
     ref.watch(financeActivationRefreshProvider);
 
     final tab = ref.watch(selectedTabProvider);
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
-    return WorldShell(
-      controller: _controller,
-      currentIndex: tab.index,
-      onPageChanged: _onPageChanged,
-      onSelect: _onSelect,
-      destinations: _destinations,
-      pages: const [
-        TodayScreen(),
-        NorthstarShoppingScreen(),
-        FinanceScreen(),
-      ],
-      bottomDock: const UniversalCommandLauncher(),
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: WorldCardGlow(
+              controller: _controller,
+              currentIndex: tab.index,
+              reduceMotion: reduceMotion,
+            ),
+          ),
+          SafeArea(
+            child: Column(
+              children: [
+                const GlobalHeader(),
+                const UndoSlot(),
+                Expanded(
+                  child: WorldCardPager(
+                    controller: _controller,
+                    selectedIndex: tab.index,
+                    onSelected: _onSelected,
+                    pages: const [
+                      FoodWorldCard(),
+                      ShoppingWorldCard(),
+                      FinanceWorldCard(),
+                    ],
+                  ),
+                ),
+                const VoiceFeedbackBand(),
+                const CaptureZone(),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

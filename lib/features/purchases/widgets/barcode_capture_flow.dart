@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/cache/resolution_cache.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/barcode_scanner_view.dart';
+import '../../capture/product_code.dart';
 import '../../auth/state/session_controller.dart';
 import '../../integrations/data/integrations_repository.dart';
 import '../../integrations/models/integration_models.dart';
@@ -14,9 +16,9 @@ import '../state/purchase_draft_controller.dart';
 /// -> add to the SAME Draft the receipt/manual methods write into. No
 /// legacy `/shopping/{ws}/barcode-purchase` call anywhere in this flow.
 Future<void> startBarcodeCaptureFlow(BuildContext context) async {
-  await Navigator.of(context).push(
-    MaterialPageRoute(builder: (_) => const _BarcodeCaptureFlow()),
-  );
+  await Navigator.of(
+    context,
+  ).push(MaterialPageRoute(builder: (_) => const _BarcodeCaptureFlow()));
 }
 
 enum _Stage { scanning, lookingUp, confirming, providerError }
@@ -25,7 +27,8 @@ class _BarcodeCaptureFlow extends ConsumerStatefulWidget {
   const _BarcodeCaptureFlow();
 
   @override
-  ConsumerState<_BarcodeCaptureFlow> createState() => _BarcodeCaptureFlowState();
+  ConsumerState<_BarcodeCaptureFlow> createState() =>
+      _BarcodeCaptureFlowState();
 }
 
 class _BarcodeCaptureFlowState extends ConsumerState<_BarcodeCaptureFlow> {
@@ -47,15 +50,36 @@ class _BarcodeCaptureFlowState extends ConsumerState<_BarcodeCaptureFlow> {
     super.dispose();
   }
 
-  Future<void> _onDetect(String code) async {
+  Future<void> _onDetect(String raw) async {
+    // Barcode OR QR: only a real product code (GTIN, plain or inside a GS1
+    // element string / Digital Link) goes to the product-resolution path. Any
+    // other QR content is refused here - no lookup, no product, no mutation.
+    final code = parseProductCode(raw);
+    if (code == null) {
+      setState(() {
+        _barcode = null;
+        _lookup = null;
+        _error = kNotAProductCodeMessage;
+        _stage = _Stage.providerError;
+      });
+      return;
+    }
     setState(() {
       _barcode = code;
       _stage = _Stage.lookingUp;
     });
     try {
       final workspaceId = ref.read(activeWorkspaceIdProvider);
+      // A previously resolved barcode / QR code needs no second network trip.
+      // Only the RESOLUTION is cached (workspace-scoped, in memory); adding
+      // the line below is always a fresh action.
+      final cache = ref.read(resolutionCacheProvider);
       final result =
-          await ref.read(integrationsRepositoryProvider).lookupBarcode(workspaceId, code);
+          cache.barcode(code) ??
+          await ref
+              .read(integrationsRepositoryProvider)
+              .lookupBarcode(workspaceId, code);
+      cache.putBarcode(result);
       if (!mounted) return;
       setState(() {
         _lookup = result;
@@ -96,7 +120,20 @@ class _BarcodeCaptureFlowState extends ConsumerState<_BarcodeCaptureFlow> {
       setState(() => _error = 'Bitte Name und Menge angeben.');
       return;
     }
-    ref.read(purchaseDraftControllerProvider.notifier).addOrIncrementBarcodeLine(
+    // The user CONFIRMED this name for the code: that mapping replaces any
+    // stale cached resolution (a correction never leaves the old one behind).
+    final barcode = _barcode;
+    if (barcode != null) {
+      final cache = ref.read(resolutionCacheProvider);
+      if (_lookup?.found == true && _lookup?.productName == itemName) {
+        cache.putBarcode(_lookup!);
+      } else {
+        cache.confirmBarcodeName(barcode, itemName, base: _lookup);
+      }
+    }
+    ref
+        .read(purchaseDraftControllerProvider.notifier)
+        .addOrIncrementBarcodeLine(
           itemName: itemName,
           amount: amount,
           unit: _unit,
@@ -125,26 +162,26 @@ class _BarcodeCaptureFlowState extends ConsumerState<_BarcodeCaptureFlow> {
       appBar: AppBar(title: const Text('Barcode scannen')),
       body: SafeArea(
         child: switch (_stage) {
-          _Stage.scanning => BarcodeScannerView(
-              onDetect: _onDetect,
-              onCancel: () => Navigator.of(context).pop(),
-            ),
+          _Stage.scanning => ref.watch(barcodeScannerBuilderProvider)(
+            _onDetect,
+            () => Navigator.of(context).pop(),
+          ),
           _Stage.lookingUp => const Center(child: CircularProgressIndicator()),
           _Stage.providerError => _ErrorView(
-              message: _error ?? 'Unbekannter Fehler.',
-              onRetry: _scanAnother,
-            ),
+            message: _error ?? 'Unbekannter Fehler.',
+            onRetry: _scanAnother,
+          ),
           _Stage.confirming => _ConfirmView(
-              found: _lookup?.found ?? false,
-              nameController: _name,
-              amountController: _amount,
-              priceController: _price,
-              unit: _unit,
-              onUnitChanged: (u) => setState(() => _unit = u),
-              error: _error,
-              onAdd: _addAndFinish,
-              onScanAnother: _scanAnother,
-            ),
+            found: _lookup?.found ?? false,
+            nameController: _name,
+            amountController: _amount,
+            priceController: _price,
+            unit: _unit,
+            onUnitChanged: (u) => setState(() => _unit = u),
+            error: _error,
+            onAdd: _addAndFinish,
+            onScanAnother: _scanAnother,
+          ),
         },
       ),
     );
@@ -165,11 +202,18 @@ class _ErrorView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.error_outline_rounded, size: 40, color: AppColors.error),
+            const Icon(
+              Icons.error_outline_rounded,
+              size: 40,
+              color: AppColors.error,
+            ),
             const SizedBox(height: 12),
             Text(message, textAlign: TextAlign.center),
             const SizedBox(height: 16),
-            FilledButton(onPressed: onRetry, child: const Text('Erneut scannen')),
+            FilledButton(
+              onPressed: onRetry,
+              child: const Text('Erneut scannen'),
+            ),
           ],
         ),
       ),
@@ -211,13 +255,17 @@ class _ConfirmView extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            found ? 'Produkt gefunden — bitte prüfen' : 'Produkt unbekannt — bitte ergänzen',
+            found
+                ? 'Produkt gefunden — bitte prüfen'
+                : 'Produkt unbekannt — bitte ergänzen',
             style: theme.textTheme.titleMedium,
           ),
           const SizedBox(height: 4),
           Text(
             'Vorschlag, nicht bestätigt — du kannst alles anpassen.',
-            style: theme.textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: AppColors.textMuted,
+            ),
           ),
           const SizedBox(height: 18),
           TextField(
@@ -232,7 +280,9 @@ class _ConfirmView extends StatelessWidget {
               Expanded(
                 child: TextField(
                   controller: amountController,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   decoration: const InputDecoration(hintText: 'Menge'),
                 ),
               ),
@@ -244,7 +294,8 @@ class _ConfirmView extends StatelessWidget {
                   value: _kUnits.contains(unit) ? unit : _kUnits.first,
                   dropdownColor: AppColors.surfaceElevated,
                   items: [
-                    for (final u in _kUnits) DropdownMenuItem(value: u, child: Text(u)),
+                    for (final u in _kUnits)
+                      DropdownMenuItem(value: u, child: Text(u)),
                   ],
                   onChanged: (u) {
                     if (u != null) onUnitChanged(u);
@@ -264,7 +315,12 @@ class _ConfirmView extends StatelessWidget {
           ),
           if (error != null) ...[
             const SizedBox(height: 12),
-            Text(error!, style: theme.textTheme.bodySmall?.copyWith(color: AppColors.error)),
+            Text(
+              error!,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.error,
+              ),
+            ),
           ],
           const SizedBox(height: 20),
           FilledButton.icon(

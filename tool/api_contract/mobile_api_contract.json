@@ -3372,6 +3372,454 @@
         "tolerant": true,
         "required": {}
       }
+    },
+    {
+      "id": "commands_extract_intent",
+      "source_file": "lib/features/commands/data/command_repository.dart",
+      "source_method": "extractIntent",
+      "method": "POST",
+      "path": "/ai/{workspace_id}/command-intent/extract",
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "transcript": {
+            "type": "string",
+            "nullable": false
+          },
+          "context": {
+            "type": "object",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
+    },
+    {
+      "id": "commands_execute",
+      "source_file": "lib/features/commands/data/command_repository.dart",
+      "source_method": "execute",
+      "method": "POST",
+      "path": "/commands/{workspace_id}/execute",
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "intent": {
+            "type": "object",
+            "nullable": false
+          },
+          "context": {
+            "type": "object",
+            "nullable": false
+          },
+          "idempotency_key": {
+            "type": "string",
+            "nullable": false
+          },
+          "source": {
+            "type": "string",
+            "nullable": false
+          },
+          "confirmed": {
+            "type": "boolean",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
+    },
+    {
+      "id": "northstar_meals_day",
+      "source_file": "lib/features/meals/northstar/data/northstar_meal_repository.dart",
+      "source_method": "fetchDay",
+      "method": "GET",
+      "path": "/northstar-meals/{workspace_id}/day",
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {
+        "date": {
+          "required": true,
+          "type": "string"
+        }
+      },
+      "headers": {},
+      "request": null,
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
+    },
+    {
+      "id": "northstar_meals_ensure",
+      "source_file": "lib/features/meals/northstar/data/northstar_meal_repository.dart",
+      "source_method": "ensureSlot",
+      "method": "POST",
+      "path": "/northstar-meals/{workspace_id}/ensure",
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "date": {
+            "type": "string",
+            "nullable": false
+          },
+          "slot": {
+            "type": "string",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
+    },
+    {
+      "id": "northstar_meals_refresh",
+      "source_file": "lib/features/meals/northstar/data/northstar_meal_repository.dart",
+      "source_method": "refresh",
+      "method": "POST",
+      "path": "/northstar-meals/{workspace_id}/{plan_id}/refresh",
+      "path_params": [
+        "workspace_id",
+        "plan_id"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {},
+        "conditionally_sent": {
+          "expected_variant_id": {
+            "type": "string",
+            "nullable": false
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
+    },
+    {
+      "id": "northstar_meals_edit",
+      "source_file": "lib/features/meals/northstar/data/northstar_meal_repository.dart",
+      "source_method": "edit",
+      "method": "POST",
+      "path": "/northstar-meals/{workspace_id}/{plan_id}/edit",
+      "path_params": [
+        "workspace_id",
+        "plan_id"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "mode": {
+            "type": "string",
+            "nullable": false
+          },
+          "changes": {
+            "type": "array",
+            "nullable": false
+          },
+          "confirm_limited": {
+            "type": "boolean",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {
+          "expected_variant_id": {
+            "type": "string",
+            "nullable": false
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
+    },
+    {
+      "id": "northstar_meals_swap_candidates",
+      "source_file": "lib/features/meals/northstar/data/northstar_meal_repository.dart",
+      "source_method": "swapCandidates",
+      "method": "GET",
+      "path": "/northstar-meals/{workspace_id}/{plan_id}/lines/{position}/swap-candidates",
+      "path_params": [
+        "workspace_id",
+        "plan_id",
+        "position"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
+    },
+    {
+      "id": "meal_prep_get",
+      "source_file": "lib/features/meals/northstar/data/northstar_meal_repository.dart",
+      "source_method": "fetchMealPrep",
+      "method": "GET",
+      "path": "/users/me/meal-prep",
+      "path_params": [],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
+    },
+    {
+      "id": "meal_prep_put",
+      "source_file": "lib/features/meals/northstar/data/northstar_meal_repository.dart",
+      "source_method": "saveMealPrep",
+      "method": "PUT",
+      "path": "/users/me/meal-prep",
+      "path_params": [],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "enabled": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "lunch_follow_up_days": {
+            "type": "integer",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
+    },
+    {
+      "id": "purchases_receipt_memory_lookup",
+      "source_file": "lib/features/purchases/data/purchases_repository.dart",
+      "source_method": "lookupReceiptMemory",
+      "method": "POST",
+      "path": "/purchases/{workspace_id}/receipt-memory/lookup",
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "purchased_on": {
+            "type": "string",
+            "nullable": false
+          },
+          "lines": {
+            "type": "array",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {
+          "merchant": {
+            "type": "string",
+            "nullable": false
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
+    },
+    {
+      "id": "recipe_starter_catalog_json",
+      "source_file": "lib/features/recipes/data/recipes_repository.dart",
+      "source_method": "fetchStarterCatalogJson",
+      "method": "GET",
+      "path": "/recipes/{workspace_id}/starter-catalog",
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {
+        "status": 200,
+        "shape": "list",
+        "tolerant": true,
+        "required": {}
+      }
+    },
+    {
+      "id": "recipe_starter_catalog_revision",
+      "source_file": "lib/features/recipes/data/recipes_repository.dart",
+      "source_method": "fetchStarterCatalogRevision",
+      "method": "GET",
+      "path": "/recipes/{workspace_id}/starter-catalog/revision",
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
+    },
+    {
+      "id": "preferences_learned",
+      "source_file": "lib/features/settings/preferences/learned_preferences.dart",
+      "source_method": "fetchLearned",
+      "method": "GET",
+      "path": "/preferences/{workspace_id}/learned",
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
+    },
+    {
+      "id": "preferences_correct_ingredient",
+      "source_file": "lib/features/settings/preferences/learned_preferences.dart",
+      "source_method": "correctIngredient",
+      "method": "POST",
+      "path": "/preferences/{workspace_id}/ingredients/correct",
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "product_key": {
+            "type": "string",
+            "nullable": false
+          },
+          "state": {
+            "type": "string",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 201,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
+    },
+    {
+      "id": "northstar_shopping_projection",
+      "source_file": "lib/features/shopping/data/northstar_shopping_repository.dart",
+      "source_method": "fetchProjection",
+      "method": "GET",
+      "path": "/shopping/{workspace_id}/northstar/projection",
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {
+        "scope": {
+          "required": true,
+          "type": "string"
+        }
+      },
+      "headers": {},
+      "request": null,
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
+    },
+    {
+      "id": "northstar_shopping_finish",
+      "source_file": "lib/features/shopping/data/northstar_shopping_repository.dart",
+      "source_method": "finishShopping",
+      "method": "POST",
+      "path": "/shopping/{workspace_id}/northstar/finish",
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "finish_key": {
+            "type": "string",
+            "nullable": false
+          },
+          "scope": {
+            "type": "string",
+            "nullable": false
+          },
+          "lines": {
+            "type": "array",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
     }
   ],
   "inactive_callsite_allowlist": []

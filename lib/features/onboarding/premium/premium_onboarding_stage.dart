@@ -1,8 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/state/session_controller.dart';
+import '../../kitchen/data/inventory_repository.dart';
 import '../models/onboarding_models.dart';
 import '../state/onboarding_flow_controller.dart';
+import '../state/onboarding_inventory_gate.dart';
 
 /// POL-57 Phase 5 — the Premium Onboarding V2 screen sequence.
 ///
@@ -96,7 +98,26 @@ class PremiumOnboardingStageController
         .syncExperienceProfileFromServer();
     final draft = ref.read(onboardingFlowProvider).draft;
     final session = ref.read(sessionControllerProvider).valueOrNull;
-    return _deriveStage(draft, session);
+    var stage = _deriveStage(draft, session);
+
+    // Signed beta rule: a cached "genesis done/skipped" is NOT inventory. A
+    // user resuming past the Inventory step with zero REAL (server-persisted)
+    // items is sent back to it. An unreadable count (offline) never blocks the
+    // resume here - the backend refuses a completion without inventory anyway.
+    if (stage.index > PremiumOnboardingStage.inventoryGenesis.index &&
+        session != null) {
+      try {
+        final items = await ref
+            .read(inventoryRepositoryProvider)
+            .fetchInventory(session.workspaceId);
+        if (items.length < kMinimumOnboardingInventoryItems) {
+          stage = PremiumOnboardingStage.inventoryGenesis;
+        }
+      } catch (_) {
+        // keep the derived stage
+      }
+    }
+    return stage;
   }
 
   /// "Do not ask twice": the earliest stage whose canonical answer is

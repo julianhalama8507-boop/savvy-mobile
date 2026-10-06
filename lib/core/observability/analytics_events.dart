@@ -1,6 +1,10 @@
 import '../network/api_exception.dart';
 import '../../features/today/models/today_models.dart'
-    show NextBestActionType, NextBestActionTypeWire, DismissReason, DismissReasonWire;
+    show
+        NextBestActionType,
+        NextBestActionTypeWire,
+        DismissReason,
+        DismissReasonWire;
 
 /// SPEC-028: the CLOSED, minimum beta event taxonomy. Every event Savvy may
 /// ever send to a product-analytics vendor is one of the concrete classes
@@ -135,13 +139,17 @@ final class CaptureFailed extends AnalyticsEvent {
   @override
   String get name => 'capture_failed';
   @override
-  Map<String, Object?> get properties => {'stage': stage.name, 'reason': reason.name};
+  Map<String, Object?> get properties => {
+    'stage': stage.name,
+    'reason': reason.name,
+  };
 
   /// The receipt/AI gateway's own closed `errorCode` vocabulary (see
   /// `PurchasesRepository`/`ReceiptDraftResult.errorCode` and
   /// `PurchaseDraftController._messageForGatewayCode`, the existing,
   /// already-bounded set this mirrors) — never an arbitrary string.
-  static CaptureFailureReason _reasonForGatewayCode(String? code) => switch (code) {
+  static CaptureFailureReason _reasonForGatewayCode(String? code) =>
+      switch (code) {
         'ai_disabled' => CaptureFailureReason.providerUnavailable,
         'ai_timeout' => CaptureFailureReason.timeout,
         'ai_provider_error' => CaptureFailureReason.providerUnavailable,
@@ -157,7 +165,10 @@ final class CaptureFailed extends AnalyticsEvent {
   /// than throwing; [error] is the thrown exception when the extraction
   /// call itself failed outright. Exactly one of the two is ever non-null
   /// at a real call site.
-  factory CaptureFailed.forReceiptExtraction({String? gatewayErrorCode, Object? error}) {
+  factory CaptureFailed.forReceiptExtraction({
+    String? gatewayErrorCode,
+    Object? error,
+  }) {
     if (gatewayErrorCode != null) {
       return CaptureFailed(
         stage: CaptureFailureStage.receiptExtraction,
@@ -165,10 +176,14 @@ final class CaptureFailed extends AnalyticsEvent {
       );
     }
     if (error is ApiException) {
-      final reason = error.errorCode != null
-          ? _reasonForGatewayCode(error.errorCode)
-          : _reasonForNetworkFailure(error);
-      return CaptureFailed(stage: CaptureFailureStage.receiptExtraction, reason: reason);
+      final reason =
+          error.errorCode != null
+              ? _reasonForGatewayCode(error.errorCode)
+              : _reasonForNetworkFailure(error);
+      return CaptureFailed(
+        stage: CaptureFailureStage.receiptExtraction,
+        reason: reason,
+      );
     }
     return const CaptureFailed(
       stage: CaptureFailureStage.receiptExtraction,
@@ -206,7 +221,8 @@ final class CaptureFailed extends AnalyticsEvent {
   static CaptureFailureReason _reasonForNetworkFailure(ApiException e) {
     if (e.isTimeout) return CaptureFailureReason.timeout;
     if (e.isConnectionError) return CaptureFailureReason.offlineOrConnection;
-    if (e.statusCode != null && e.statusCode! >= 500) return CaptureFailureReason.server;
+    if (e.statusCode != null && e.statusCode! >= 500)
+      return CaptureFailureReason.server;
     return CaptureFailureReason.unknown;
   }
 }
@@ -268,9 +284,9 @@ final class RecommendationDismissed extends TodayLifecycleMirrorEvent {
   String get name => 'recommendation_dismissed';
   @override
   Map<String, Object?> get properties => {
-        ...super.properties,
-        'dismiss_reason': reason.wireValue,
-      };
+    ...super.properties,
+    'dismiss_reason': reason.wireValue,
+  };
 }
 
 final class RecommendationFeedback extends TodayLifecycleMirrorEvent {
@@ -280,9 +296,9 @@ final class RecommendationFeedback extends TodayLifecycleMirrorEvent {
   String get name => 'recommendation_feedback';
   @override
   Map<String, Object?> get properties => {
-        ...super.properties,
-        'positive': positive,
-      };
+    ...super.properties,
+    'positive': positive,
+  };
 }
 
 // --- Household -----------------------------------------------------------
@@ -349,7 +365,10 @@ final class RecoverableErrorEvent extends AnalyticsEvent {
   @override
   String get name => 'recoverable_error';
   @override
-  Map<String, Object?> get properties => {'flow': flow.name, 'category': category.name};
+  Map<String, Object?> get properties => {
+    'flow': flow.name,
+    'category': category.name,
+  };
 
   /// The ONLY place a [RecoverableErrorEvent] is ever constructed. Returns
   /// `null` — meaning "do not emit anything" — for every outcome outside
@@ -358,12 +377,19 @@ final class RecoverableErrorEvent extends AnalyticsEvent {
   /// failure, which belongs in crash/error reporting instead — see the
   /// class doc comment). Callers must treat a `null` result as "nothing to
   /// capture", never substitute a fallback category.
-  static RecoverableErrorEvent? forFlow(RecoverableErrorFlow flow, Object error) {
+  static RecoverableErrorEvent? forFlow(
+    RecoverableErrorFlow flow,
+    Object error,
+  ) {
     if (error is! ApiException) return null;
     if (error.isCancelled) return null;
-    if (error.isTimeout) return RecoverableErrorEvent(flow, RecoverableErrorCategory.timeout);
+    if (error.isTimeout)
+      return RecoverableErrorEvent(flow, RecoverableErrorCategory.timeout);
     if (error.isConnectionError) {
-      return RecoverableErrorEvent(flow, RecoverableErrorCategory.offlineOrConnection);
+      return RecoverableErrorEvent(
+        flow,
+        RecoverableErrorCategory.offlineOrConnection,
+      );
     }
     if (error.statusCode != null && error.statusCode! >= 500) {
       return RecoverableErrorEvent(flow, RecoverableErrorCategory.server);
@@ -410,4 +436,56 @@ final class AvailabilityDisconnected extends AnalyticsEvent {
   const AvailabilityDisconnected();
   @override
   String get name => 'availability_disconnected';
+}
+
+// --- Voice command latency (stage timing, no content) -----------------------
+
+/// Which resolution path produced the command's meaning. Closed vocabulary.
+enum VoiceResolutionPath { cache, deterministic, ai, none }
+
+/// How a voice command ended. Closed vocabulary.
+enum VoiceCommandOutcome {
+  applied,
+  needsConfirmation,
+  needsResolution,
+  unavailable,
+  failed,
+  cancelled,
+}
+
+/// Fired once per submitted voice command with the measured wall time of each
+/// pipeline stage in whole milliseconds. It never carries the transcript, the
+/// audio, item names or amounts - only closed enums and integers.
+final class VoiceCommandTimed extends AnalyticsEvent {
+  const VoiceCommandTimed({
+    required this.path,
+    required this.outcome,
+    required this.transcribeMs,
+    required this.resolveMs,
+    required this.executeMs,
+    required this.refreshMs,
+    required this.totalMs,
+  });
+
+  final VoiceResolutionPath path;
+  final VoiceCommandOutcome outcome;
+  final int transcribeMs;
+  final int resolveMs;
+  final int executeMs;
+  final int refreshMs;
+  final int totalMs;
+
+  @override
+  String get name => 'voice_command_timed';
+
+  @override
+  Map<String, Object?> get properties => {
+    'path': path.name,
+    'outcome': outcome.name,
+    'transcribe_ms': transcribeMs,
+    'resolve_ms': resolveMs,
+    'execute_ms': executeMs,
+    'refresh_ms': refreshMs,
+    'total_ms': totalMs,
+  };
 }

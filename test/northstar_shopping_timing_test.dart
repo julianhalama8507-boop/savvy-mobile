@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:savvy/features/auth/state/session_controller.dart';
-import 'package:savvy/features/purchases/widgets/purchase_capture_screen.dart';
 import 'package:savvy/features/shopping/data/northstar_shopping_repository.dart';
 import 'package:savvy/features/shopping/models/northstar_shopping_models.dart';
 import 'package:savvy/features/shopping/northstar_shopping_screen.dart';
@@ -25,10 +24,13 @@ Future<void> _pump(
         activeWorkspaceIdProvider.overrideWithValue('ws-1'),
       ],
       child: MaterialApp(
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
-          child: child!,
-        ),
+        builder:
+            (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(textScale)),
+              child: child!,
+            ),
         home: const NorthstarShoppingScreen(),
       ),
     ),
@@ -37,14 +39,25 @@ Future<void> _pump(
   await tester.pump();
 }
 
-FakeNorthstarRepository _repo(Map<String, dynamic>? timing, {bool withItems = true}) {
+FakeNorthstarRepository _repo(
+  Map<String, dynamic>? timing, {
+  bool withItems = true,
+}) {
   return FakeNorthstarRepository()
-    ..onFetch = (scope) async => projectionJson(
+    ..onFetch =
+        (scope) async => projectionJson(
           scope: scope.wire,
           timing: timing,
-          items: withItems
-              ? [projectionItemJson(key: 'reis:g', name: 'Reis', urgency: 'today')]
-              : const [],
+          items:
+              withItems
+                  ? [
+                    projectionItemJson(
+                      key: 'reis:g',
+                      name: 'Reis',
+                      urgency: 'today',
+                    ),
+                  ]
+                  : const [],
         );
 }
 
@@ -87,20 +100,26 @@ void main() {
     });
   });
 
-  testWidgets('shows the recommended day and says opening hours were not checked', (tester) async {
-    await _pump(
-      tester,
-      _repo({
-        'recommended_date': '2026-10-06',
-        'basis': 'due_window',
-        'store_availability': 'unknown',
-        'perishability': 'not_considered',
-      }),
-    );
-    expect(find.byKey(const Key('shopping-timing')), findsOneWidget);
-    expect(find.textContaining('Di, 6.10.'), findsOneWidget);
-    expect(find.textContaining('Öffnungszeiten nicht geprüft'), findsOneWidget);
-  });
+  testWidgets(
+    'shows the recommended day and says opening hours were not checked',
+    (tester) async {
+      await _pump(
+        tester,
+        _repo({
+          'recommended_date': '2026-10-06',
+          'basis': 'due_window',
+          'store_availability': 'unknown',
+          'perishability': 'not_considered',
+        }),
+      );
+      expect(find.byKey(const Key('shopping-timing')), findsOneWidget);
+      expect(find.textContaining('Di, 6.10.'), findsOneWidget);
+      expect(
+        find.textContaining('Öffnungszeiten nicht geprüft'),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets('overdue need says shop today', (tester) async {
     await _pump(
@@ -115,39 +134,48 @@ void main() {
     expect(find.textContaining('Heute einkaufen'), findsOneWidget);
   });
 
-  testWidgets('no recommendation, missing timing or empty list shows no timing line', (tester) async {
-    await _pump(
-      tester,
-      _repo({'recommended_date': null, 'basis': 'none', 'store_availability': 'unknown'}),
-    );
-    expect(find.byKey(const Key('shopping-timing')), findsNothing);
+  testWidgets(
+    'no recommendation, missing timing or empty list shows no timing line',
+    (tester) async {
+      await _pump(
+        tester,
+        _repo({
+          'recommended_date': null,
+          'basis': 'none',
+          'store_availability': 'unknown',
+        }),
+      );
+      expect(find.byKey(const Key('shopping-timing')), findsNothing);
 
-    await _pump(tester, _repo(null));
-    expect(find.byKey(const Key('shopping-timing')), findsNothing);
+      await _pump(tester, _repo(null));
+      expect(find.byKey(const Key('shopping-timing')), findsNothing);
 
-    await _pump(
-      tester,
-      _repo({
-        'recommended_date': '2026-10-06',
-        'basis': 'due_window',
-        'store_availability': 'unknown',
-      }, withItems: false),
-    );
-    expect(find.byKey(const Key('shopping-timing')), findsNothing);
-  });
+      await _pump(
+        tester,
+        _repo({
+          'recommended_date': '2026-10-06',
+          'basis': 'due_window',
+          'store_availability': 'unknown',
+        }, withItems: false),
+      );
+      expect(find.byKey(const Key('shopping-timing')), findsNothing);
+    },
+  );
 
-  testWidgets('the capture button opens the purchase capture flow', (tester) async {
-    await _pump(tester, _repo(null));
-    await tester.tap(find.byKey(const Key('shopping-capture')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.byType(PurchaseCaptureScreen), findsOneWidget);
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(milliseconds: 400));
-  });
+  testWidgets(
+    'the old header receipt/capture action is gone (global capture owns it)',
+    (tester) async {
+      await _pump(tester, _repo(null));
+      expect(find.byKey(const Key('shopping-capture')), findsNothing);
+      expect(find.byIcon(Icons.document_scanner_outlined), findsNothing);
+      expect(find.byTooltip('Einkauf erfassen'), findsNothing);
+    },
+  );
 
   for (final scale in [1.0, 2.0]) {
-    testWidgets('timing line lays out at 320x568 with text scale $scale', (tester) async {
+    testWidgets('timing line lays out at 320x568 with text scale $scale', (
+      tester,
+    ) async {
       await _pump(
         tester,
         _repo({

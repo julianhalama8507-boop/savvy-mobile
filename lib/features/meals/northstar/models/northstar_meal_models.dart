@@ -23,10 +23,10 @@ enum MealSlotKind {
 
   /// The next slot of the day, or `null` after dinner.
   MealSlotKind? get next => switch (this) {
-        MealSlotKind.breakfast => MealSlotKind.lunch,
-        MealSlotKind.lunch => MealSlotKind.dinner,
-        MealSlotKind.dinner => null,
-      };
+    MealSlotKind.breakfast => MealSlotKind.lunch,
+    MealSlotKind.lunch => MealSlotKind.dinner,
+    MealSlotKind.dinner => null,
+  };
 }
 
 /// How the instructions relate to the concrete variant.
@@ -215,7 +215,9 @@ class MealCard {
       cookMinutes: _optInt(j, 'cook_minutes'),
       totalMinutes: _optInt(j, 'total_minutes'),
       instructions:
-          steps == null ? null : List<String>.unmodifiable(steps.cast<String>()),
+          steps == null
+              ? null
+              : List<String>.unmodifiable(steps.cast<String>()),
       instructionsStatus: InstructionsStatus.parse(j['instructions_status']),
       lines: List.unmodifiable(lines.map(MealLine.fromJson)),
       preparedFromMealId: _optString(j, 'prepared_from_meal_id'),
@@ -273,9 +275,11 @@ enum MealEditMode {
 
 /// One requested change; `position` is the line position of the CURRENT variant.
 class MealEditChange {
-  const MealEditChange.quantity({required this.position, required double this.quantity})
-      : replacementProductKey = null,
-        type = 'quantity';
+  const MealEditChange.quantity({
+    required this.position,
+    required double this.quantity,
+  }) : replacementProductKey = null,
+       type = 'quantity';
   const MealEditChange.swap({
     required this.position,
     required String this.replacementProductKey,
@@ -288,12 +292,12 @@ class MealEditChange {
   final String? replacementProductKey;
 
   Map<String, dynamic> toJson() => {
-        'type': type,
-        'position': position,
-        if (quantity != null) 'quantity': quantity,
-        if (replacementProductKey != null)
-          'replacement_product_key': replacementProductKey,
-      };
+    'type': type,
+    'position': position,
+    if (quantity != null) 'quantity': quantity,
+    if (replacementProductKey != null)
+      'replacement_product_key': replacementProductKey,
+  };
 }
 
 enum MealEditStatus { applied, confirmationRequired, rejected, stale }
@@ -346,7 +350,10 @@ class MealRefreshResult {
       'stale' => MealRefreshStatus.stale,
       final other => throw FormatException('Unknown refresh status: $other'),
     };
-    return MealRefreshResult(status: status, meal: MealCard.fromJson(j['meal']));
+    return MealRefreshResult(
+      status: status,
+      meal: MealCard.fromJson(j['meal']),
+    );
   }
 }
 
@@ -399,35 +406,53 @@ class MealPrepSettings {
 /// reasons. Unknown reasons fall back to a neutral message - never to a
 /// guess about what happened.
 String mealReasonMessage(String? reason) => switch (reason) {
-      'nutrition_reference_required' =>
-        'Für diese Zutat sind keine Nährwerte hinterlegt – die Menge lässt sich hier nicht sicher ändern.',
-      'source_not_swappable' => 'Diese Zutat lässt sich nicht ersetzen.',
-      'replacement_not_a_safe_candidate' =>
-        'Dieser Ersatz passt nicht sicher zu dieser Zutat und deiner Ernährung.',
-      'unverifiable_restrictions' =>
-        'Mit deinen Einschränkungen kann POLAWARE einen Austausch nicht sicher prüfen.',
-      'discrete_quantity_must_be_whole' => 'Stückzahlen müssen ganze Zahlen sein.',
-      'invalid_quantity' => 'Die Menge muss größer als 0 sein.',
-      'invalid_result' => 'Das Ergebnis wäre nicht gültig.',
-      'bls_reference_unusable' ||
-      'bls_row_missing' ||
-      'bls_macros_incomplete' ||
-      'missing_nutrition_reference' =>
-        'Die Nährwerte dieser Zutat sind unvollständig – die Änderung wird nicht gespeichert.',
-      'missing_swap_metadata' => 'Für diese Zutat fehlen Angaben für einen sicheren Austausch.',
-      'variant_changed' => 'Das Essen hat sich geändert. Bitte erneut versuchen.',
-      'no_eligible_recipe' =>
-        'Es gibt noch kein passendes Rezept. Speichere Rezepte, dann schlage ich dir etwas vor.',
-      'missing_confirmed_nutrition_baseline' =>
-        'Bestätige zuerst dein Ernährungsziel, dann kann ich Portionen passend berechnen.',
-      'no_remaining_nutrition_budget' =>
-        'Für diese Mahlzeit ist heute kein Kalorienbudget mehr übrig.',
-      _ => 'Das konnte gerade nicht geprüft werden.',
-    };
+  'nutrition_reference_required' =>
+    'Für diese Zutat sind keine Nährwerte hinterlegt – die Menge lässt sich hier nicht sicher ändern.',
+  'source_not_swappable' => 'Diese Zutat lässt sich nicht ersetzen.',
+  'replacement_not_a_safe_candidate' =>
+    'Dieser Ersatz passt nicht sicher zu dieser Zutat und deiner Ernährung.',
+  'unverifiable_restrictions' =>
+    'Mit deinen Einschränkungen kann POLAWARE einen Austausch nicht sicher prüfen.',
+  'discrete_quantity_must_be_whole' => 'Stückzahlen müssen ganze Zahlen sein.',
+  'invalid_quantity' => 'Die Menge muss größer als 0 sein.',
+  'invalid_result' => 'Das Ergebnis wäre nicht gültig.',
+  'bls_reference_unusable' ||
+  'bls_row_missing' ||
+  'bls_macros_incomplete' ||
+  'missing_nutrition_reference' =>
+    'Die Nährwerte dieser Zutat sind unvollständig – die Änderung wird nicht gespeichert.',
+  'missing_swap_metadata' =>
+    'Für diese Zutat fehlen Angaben für einen sicheren Austausch.',
+  'variant_changed' => 'Das Essen hat sich geändert. Bitte erneut versuchen.',
+  'no_eligible_recipe' =>
+    'Es gibt noch kein passendes Rezept. Speichere Rezepte, dann schlage ich dir etwas vor.',
+  'missing_confirmed_nutrition_baseline' =>
+    'Bestätige zuerst dein Ernährungsziel, dann kann ich Portionen passend berechnen.',
+  'no_remaining_nutrition_budget' =>
+    'Für diese Mahlzeit ist heute kein Kalorienbudget mehr übrig.',
+  _ => 'Das konnte gerade nicht geprüft werden.',
+};
 
 /// Text for a slot that has no concrete meal (the decision-side reasons).
 String slotUnavailableMessage(String? reason) => switch (reason) {
-      'unverifiable_restrictions' =>
-        'Mit Einschränkungen kann POLAWARE noch keine sichere Auswahl treffen.',
-      _ => mealReasonMessage(reason),
-    };
+  'unverifiable_restrictions' =>
+    'Mit Einschränkungen kann POLAWARE noch keine sichere Auswahl treffen.',
+  _ => mealReasonMessage(reason),
+};
+
+/// Share of the user's DAILY calorie target that one meal covers, rounded to
+/// the nearest 5 percentage points (14 % -> 15 %, 12 % -> 10 %).
+///
+/// Returns `null` - never a made-up number - when the meal's kcal or the daily
+/// target is unknown, zero or not finite. Internal kcal data is untouched.
+int? dailyCalorieSharePercent({
+  required double? mealKcal,
+  required num? dailyTargetKcal,
+}) {
+  if (mealKcal == null || dailyTargetKcal == null) return null;
+  final target = dailyTargetKcal.toDouble();
+  if (!mealKcal.isFinite || !target.isFinite) return null;
+  if (mealKcal <= 0 || target <= 0) return null;
+  final raw = mealKcal / target * 100;
+  return (raw / 5).round() * 5;
+}

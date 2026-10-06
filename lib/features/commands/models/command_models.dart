@@ -315,6 +315,7 @@ class CommandIntentExtractionResult {
     required this.preparation,
     required this.degraded,
     required this.errorCode,
+    this.provider,
   });
 
   /// `status == "ok"`. When false there is no local fallback: no intent and
@@ -324,6 +325,10 @@ class CommandIntentExtractionResult {
   final CommandPreparation? preparation;
   final bool degraded;
   final String? errorCode;
+
+  /// Which resolver produced the intent: `deterministic` (the backend's fast
+  /// path, no AI call), `openai`, or `unavailable`. Observability only.
+  final String? provider;
 
   factory CommandIntentExtractionResult.fromJson(Object? raw) {
     final j = _map(raw, 'extraction result');
@@ -344,6 +349,7 @@ class CommandIntentExtractionResult {
           preparation == null ? null : CommandPreparation.fromJson(preparation),
       degraded: _requiredBool(j, 'degraded'),
       errorCode: _optString(j, 'error_code'),
+      provider: _optString(j, 'provider'),
     );
   }
 }
@@ -380,6 +386,8 @@ class CommandExecutionResult {
     required this.preparation,
     this.mealStatus,
     this.deductionCount,
+    this.shoppingNeedId,
+    this.mealPlanItemId,
   });
 
   final bool executed;
@@ -387,6 +395,10 @@ class CommandExecutionResult {
   final CommandPreparation preparation;
   final String? mealStatus;
   final int? deductionCount;
+
+  /// The exact Need an `add_shopping_item` created - what its Undo cancels.
+  final String? shoppingNeedId;
+  final String? mealPlanItemId;
 
   factory CommandExecutionResult.fromJson(Object? raw) {
     final j = _map(raw, 'execution result');
@@ -400,6 +412,8 @@ class CommandExecutionResult {
       preparation: CommandPreparation.fromJson(j['preparation']),
       mealStatus: _optString(j, 'meal_status'),
       deductionCount: deductions as int?,
+      shoppingNeedId: _optString(j, 'shopping_need_id'),
+      mealPlanItemId: _optString(j, 'meal_plan_item_id'),
     );
   }
 }

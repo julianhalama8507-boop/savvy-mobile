@@ -42,6 +42,50 @@ abstract final class WorldMotion {
         Matrix4.diagonal3Values(scale, scale, 1);
   }
 
+  // ── World Card (single-surface pager) ────────────────────────────────────
+
+  /// Peak Y-rotation (radians) of a card a full page away: ≈ 9°. Restrained.
+  static const double cardMaxRotation = 0.16;
+
+  /// Mild perspective (matrix entry 3,2) so the rotation reads as depth only.
+  static const double cardPerspective = 0.0006;
+
+  /// Scale of a card a full page away.
+  static const double cardAdjacentScale = 0.95;
+
+  /// Opacity of a card a full page away (never fully transparent mid-drag).
+  static const double cardAdjacentOpacity = 0.55;
+
+  /// Signed distance of [index] from the live [page], clamped to ±1.
+  static double cardOffset(double page, int index) =>
+      (index - page).clamp(-1.0, 1.0);
+
+  /// Transform of one World Card at the live [page].
+  ///
+  /// Identity when settled and ALWAYS identity under [reduceMotion] — no
+  /// rotation, no perspective, no parallax, no scale.
+  static Matrix4 cardTransform(
+    double page,
+    int index, {
+    bool reduceMotion = false,
+  }) {
+    if (reduceMotion) return Matrix4.identity();
+    final offset = cardOffset(page, index);
+    if (offset == 0.0) return Matrix4.identity();
+    final d = offset.abs();
+    final scale = 1.0 - (1.0 - cardAdjacentScale) * d;
+    return Matrix4.identity()
+      ..setEntry(3, 2, cardPerspective)
+      ..translateByDouble(-offset * maxParallaxShift, 0.0, 0.0, 1.0)
+      ..rotateY(-offset * cardMaxRotation)
+      ..scaleByDouble(scale, scale, 1.0, 1.0);
+  }
+
+  /// Opacity of one World Card: 1 when settled, softly lower when a page away.
+  /// Under [reduceMotion] the swipe is a plain crossfade (no transform).
+  static double cardOpacity(double page, int index) =>
+      1.0 - (1.0 - cardAdjacentOpacity) * cardOffset(page, index).abs();
+
   /// Horizontal alignment (-1..1) of the primary world glow: it drifts gently
   /// from left to right across the pager.
   static double glowAlignmentX(

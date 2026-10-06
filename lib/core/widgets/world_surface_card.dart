@@ -10,6 +10,10 @@ enum WorldSurfaceEmphasis {
 
   /// A primary card of the world: restrained accent wash + accent border.
   primary,
+
+  /// The one large World Card of the root screen: opaque, lighter than the
+  /// regular surface, a clearer accent wash/border and a soft accent halo.
+  hero,
 }
 
 /// Phase 6 · the one premium surface used across the three root worlds.
@@ -40,12 +44,20 @@ class WorldSurfaceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final primary = emphasis == WorldSurfaceEmphasis.primary;
-    final washAlpha = selected ? 0.16 : (primary ? 0.12 : 0.03);
+    final hero = emphasis == WorldSurfaceEmphasis.hero;
+    final primary = hero || emphasis == WorldSurfaceEmphasis.primary;
+    final washAlpha = selected ? 0.16 : (hero ? 0.2 : (primary ? 0.12 : 0.03));
     final borderColor =
         selected
             ? accent.withValues(alpha: 0.75)
-            : (primary ? accent.withValues(alpha: 0.35) : AppColors.border);
+            : (hero
+                ? accent.withValues(alpha: 0.55)
+                : (primary
+                    ? accent.withValues(alpha: 0.35)
+                    : AppColors.border));
+    // The hero surface starts one tier lighter and is fully opaque, so text
+    // contrast never depends on what is behind it.
+    final base = hero ? AppColors.surfaceElevated : AppColors.surface;
 
     return AnimatedContainer(
       duration: reduceMotion ? Duration.zero : Motion.fast,
@@ -58,14 +70,17 @@ class WorldSurfaceCard extends StatelessWidget {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            Color.alphaBlend(
-              accent.withValues(alpha: washAlpha),
-              AppColors.surface,
-            ),
+            Color.alphaBlend(accent.withValues(alpha: washAlpha), base),
             AppColors.surface,
           ],
         ),
         boxShadow: [
+          if (hero)
+            BoxShadow(
+              color: accent.withValues(alpha: 0.22),
+              blurRadius: 28,
+              spreadRadius: -2,
+            ),
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.28),
             blurRadius: 12,

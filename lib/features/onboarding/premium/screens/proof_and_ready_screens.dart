@@ -286,6 +286,19 @@ class PremiumReadyScreen extends ConsumerWidget {
     final session = ref.watch(sessionControllerProvider).valueOrNull;
     final name = session?.displayName ?? '';
 
+    // The backend refused the completion for lack of a real inventory item:
+    // bring the user back to the Inventory step instead of leaving them stuck.
+    ref.listen<bool>(
+      onboardingFlowProvider.select((s) => s.submitNeedsInventory),
+      (previous, needs) {
+        if (needs) {
+          ref
+              .read(premiumOnboardingStageProvider.notifier)
+              .goTo(PremiumOnboardingStage.inventoryGenesis);
+        }
+      },
+    );
+
     final rows = <String>[
       if (draft.characterVariant != null)
         'Begleitung: ${_characterLabel(draft.characterVariant!)}',

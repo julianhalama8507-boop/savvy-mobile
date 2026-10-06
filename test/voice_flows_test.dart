@@ -383,7 +383,9 @@ void main() {
   });
 
   group('Onboarding Inventory Genesis — the same Kitchen voice primitive', () {
-    testWidgets('offers voice input and still allows "Später"', (tester) async {
+    testWidgets('offers voice input and is a gate: there is no "Später"', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         _GenesisHarness.app(FakeInventoryRepository(), backend, transcription),
       );
@@ -393,7 +395,7 @@ void main() {
         find.byKey(const ValueKey('genesis-voice-button')),
         findsOneWidget,
       );
-      expect(find.text('Später'), findsOneWidget);
+      expect(find.text('Später'), findsNothing);
     });
 
     testWidgets('voice → Kitchen Audit sheet → confirm counts real saved '
@@ -402,7 +404,7 @@ void main() {
         'Ich habe Reis und vier Bananen.',
       );
       final repo =
-          FakeInventoryRepository()
+          _PersistingInventory()
             ..nextResult = const KitchenAuditExtractionResult(
               items: [
                 KitchenAuditCandidate(itemName: 'Reis'),
@@ -449,9 +451,35 @@ void main() {
       // Close the sheet; the Genesis screen now reports the real count.
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
-      expect(find.text('2 Artikel hinzugefügt.'), findsOneWidget);
+      // The gate counts what the SERVER holds (here: the two confirmed saves).
+      expect(find.text('2 Artikel gespeichert.'), findsOneWidget);
+      final next = tester.widget<FilledButton>(
+        find.byKey(const ValueKey('genesis-continue')),
+      );
+      expect(next.onPressed, isNotNull);
     });
   });
+}
+
+/// A repository whose inventory read reflects what was actually persisted -
+/// the Genesis gate trusts the server count, not a local counter.
+class _PersistingInventory extends FakeInventoryRepository {
+  @override
+  Future<List<InventoryItem>> fetchInventory(
+    String workspaceId, {
+    String? ownerFilter,
+  }) async {
+    fetchInventoryCallCount++;
+    return [
+      for (final (i, call) in addItemCalls.indexed)
+        InventoryItem.fromJson({
+          'id': i + 1,
+          'item_name': call['itemName'],
+          'amount': call['amount'],
+          'unit': call['unit'],
+        }),
+    ];
+  }
 }
 
 /// Onboarding Inventory Genesis exposes the SAME Kitchen voice primitive —

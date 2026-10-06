@@ -1,8 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../design/spacing.dart';
 import '../theme/app_colors.dart';
+
+/// Builds the camera scan surface. A seam only: production always renders the
+/// one [BarcodeScannerView] (the single scanner engine - barcode AND QR);
+/// tests substitute a camera-free stand-in that emits a decoded string.
+typedef BarcodeScannerBuilder =
+    Widget Function(ValueChanged<String> onDetect, VoidCallback onCancel);
+
+final barcodeScannerBuilderProvider = Provider<BarcodeScannerBuilder>(
+  (ref) =>
+      (onDetect, onCancel) =>
+          BarcodeScannerView(onDetect: onDetect, onCancel: onCancel),
+);
 
 /// The reusable camera scan surface for SPEC-011B Phase 2.
 ///
@@ -56,10 +69,9 @@ class _BarcodeScannerViewState extends State<BarcodeScannerView> {
         children: [
           MobileScanner(
             onDetect: _handleCapture,
-            errorBuilder: (context, error, child) => _ScannerErrorView(
-              error: error,
-              onCancel: widget.onCancel,
-            ),
+            errorBuilder:
+                (context, error, child) =>
+                    _ScannerErrorView(error: error, onCancel: widget.onCancel),
           ),
           _ScannerFrameOverlay(),
           Positioned(
@@ -86,7 +98,10 @@ class _ScannerFrameOverlay extends StatelessWidget {
         width: 240,
         height: 240,
         decoration: BoxDecoration(
-          border: Border.all(color: Colors.white.withValues(alpha: 0.85), width: 2),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.85),
+            width: 2,
+          ),
           borderRadius: BorderRadius.circular(24),
         ),
       ),
@@ -131,13 +146,15 @@ class _ScannerErrorView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final title = _isPermissionDenied
-        ? 'Kamerazugriff verweigert'
-        : 'Kamera nicht verfügbar';
-    final message = _isPermissionDenied
-        ? 'POLAWARE braucht Kamerazugriff, um Barcodes zu scannen. Bitte in '
-            'den Geräte-Einstellungen erlauben.'
-        : 'Auf diesem Gerät konnte keine Kamera gestartet werden.';
+    final title =
+        _isPermissionDenied
+            ? 'Kamerazugriff verweigert'
+            : 'Kamera nicht verfügbar';
+    final message =
+        _isPermissionDenied
+            ? 'POLAWARE braucht Kamerazugriff, um Barcodes zu scannen. Bitte in '
+                'den Geräte-Einstellungen erlauben.'
+            : 'Auf diesem Gerät konnte keine Kamera gestartet werden.';
 
     return ColoredBox(
       color: AppColors.background,
@@ -155,17 +172,24 @@ class _ScannerErrorView extends StatelessWidget {
                 color: AppColors.textMuted,
               ),
               const SizedBox(height: Spacing.md),
-              Text(title,
-                  style: theme.textTheme.titleMedium, textAlign: TextAlign.center),
+              Text(
+                title,
+                style: theme.textTheme.titleMedium,
+                textAlign: TextAlign.center,
+              ),
               const SizedBox(height: Spacing.xs),
               Text(
                 message,
-                style: theme.textTheme.bodyMedium
-                    ?.copyWith(color: AppColors.textMuted),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: AppColors.textMuted,
+                ),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: Spacing.lg),
-              OutlinedButton(onPressed: onCancel, child: const Text('Schließen')),
+              OutlinedButton(
+                onPressed: onCancel,
+                child: const Text('Schließen'),
+              ),
             ],
           ),
         ),

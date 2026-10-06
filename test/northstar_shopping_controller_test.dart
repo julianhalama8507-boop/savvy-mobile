@@ -62,6 +62,29 @@ void main() {
   });
 
   test(
+    'a failed BACKGROUND refresh keeps the list the user is looking at',
+    () async {
+      await boot();
+      expect(state().projection.requireValue.items, hasLength(2));
+
+      repo.onFetch = (_) async => throw StateError('offline');
+      await notifier().refresh();
+
+      expect(state().projection.hasValue, isTrue);
+      expect(state().projection.hasError, isFalse);
+      expect(state().projection.requireValue.items, hasLength(2));
+    },
+  );
+
+  test('a first LOAD that fails is an error with nothing to show', () async {
+    repo.onFetch = (_) async => throw StateError('offline');
+    await boot();
+
+    expect(state().projection.hasError, isTrue);
+    expect(state().projection.hasValue, isFalse);
+  });
+
+  test(
     'switching scope clears selection and reloads with the new scope',
     () async {
       await boot();

@@ -37,34 +37,52 @@ class NorthstarMealState {
     bool? busy,
     String? actionError,
     bool clearActionError = false,
-  }) =>
-      NorthstarMealState(
-        date: date,
-        selected: selected ?? this.selected,
-        slots: slots ?? this.slots,
-        busy: busy ?? this.busy,
-        actionError: clearActionError ? null : (actionError ?? this.actionError),
-      );
+  }) => NorthstarMealState(
+    date: date,
+    selected: selected ?? this.selected,
+    slots: slots ?? this.slots,
+    busy: busy ?? this.busy,
+    actionError: clearActionError ? null : (actionError ?? this.actionError),
+  );
 }
 
 String formatMealDate(DateTime d) =>
     '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
-/// Presentation default only: which slot the surface opens on. The backend
-/// owns what each slot contains.
+/// Local-time windows of the three meal slots (start hour inclusive):
+/// breakfast before [lunchStartHour], lunch from [lunchStartHour] until
+/// [dinnerStartHour], dinner from [dinnerStartHour] on.
+const int lunchStartHour = 11;
+const int dinnerStartHour = 16;
+
+/// Presentation default only: which slot the surface opens on. Evaluated ONCE
+/// when the controller is built, so the clock never overrides a slot the user
+/// picked later. The backend owns what each slot contains.
 MealSlotKind initialMealSlot(DateTime now) {
-  if (now.hour < 11) return MealSlotKind.breakfast;
-  if (now.hour < 16) return MealSlotKind.lunch;
+  if (now.hour < lunchStartHour) return MealSlotKind.breakfast;
+  if (now.hour < dinnerStartHour) return MealSlotKind.lunch;
   return MealSlotKind.dinner;
 }
 
+/// The user's daily calorie target in kcal as the backend reports it through
+/// the Today payload, or `null` while unknown (not loaded, failed, or not set -
+/// the backend sends 0 for "no confirmed target"). Overridable in tests.
+final dailyCalorieTargetProvider = Provider.autoDispose<int?>((ref) {
+  final goal = ref.watch(
+    todayControllerProvider.select((today) => today.valueOrNull?.macros.goal),
+  );
+  return goal != null && goal > 0 ? goal : null;
+});
+
 /// Overridable clock seam (tests pin the day).
-final mealSurfaceClockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
+final mealSurfaceClockProvider = Provider<DateTime Function()>(
+  (ref) => DateTime.now,
+);
 
 final northstarMealControllerProvider =
     NotifierProvider.autoDispose<NorthstarMealController, NorthstarMealState>(
-  NorthstarMealController.new,
-);
+      NorthstarMealController.new,
+    );
 
 class NorthstarMealController extends AutoDisposeNotifier<NorthstarMealState> {
   bool _disposed = false;
@@ -83,7 +101,8 @@ class NorthstarMealController extends AutoDisposeNotifier<NorthstarMealState> {
   }
 
   String get _workspace => ref.read(activeWorkspaceIdProvider);
-  NorthstarMealRepository get _repo => ref.read(northstarMealRepositoryProvider);
+  NorthstarMealRepository get _repo =>
+      ref.read(northstarMealRepositoryProvider);
 
   Future<void> _bootstrap() async {
     // One read-only fetch of the day, then decide ONLY the selected slot.
@@ -96,10 +115,12 @@ class NorthstarMealController extends AutoDisposeNotifier<NorthstarMealState> {
       state = state.copyWith(slots: slots);
     } catch (error, stack) {
       if (_disposed) return;
-      state = state.copyWith(slots: {
-        ...state.slots,
-        state.selected: AsyncValue<MealSlotState>.error(error, stack),
-      });
+      state = state.copyWith(
+        slots: {
+          ...state.slots,
+          state.selected: AsyncValue<MealSlotState>.error(error, stack),
+        },
+      );
       return;
     }
     await _ensure(state.selected);
@@ -117,7 +138,8 @@ class NorthstarMealController extends AutoDisposeNotifier<NorthstarMealState> {
     if (slot == state.selected) return;
     state = state.copyWith(selected: slot, clearActionError: true);
     final current = state.slots[slot]?.valueOrNull;
-    if (current == null || (current.meal == null && current.unavailableReason == null)) {
+    if (current == null ||
+        (current.meal == null && current.unavailableReason == null)) {
       await _ensure(slot);
     }
   }
@@ -125,22 +147,31 @@ class NorthstarMealController extends AutoDisposeNotifier<NorthstarMealState> {
   Future<void> _ensure(MealSlotKind slot) async {
     final existing = state.slots[slot]?.valueOrNull;
     if (existing?.meal != null) return;
-    state = state.copyWith(slots: {
-      ...state.slots,
-      slot: const AsyncValue<MealSlotState>.loading(),
-    });
+    state = state.copyWith(
+      slots: {...state.slots, slot: const AsyncValue<MealSlotState>.loading()},
+    );
     try {
-      final result = await _repo.ensureSlot(_workspace, date: state.date, slot: slot);
+      final result = await _repo.ensureSlot(
+        _workspace,
+        date: state.date,
+        slot: slot,
+      );
       if (_disposed) return;
-      state = state.copyWith(slots: {...state.slots, slot: AsyncValue.data(result)});
+      state = state.copyWith(
+        slots: {...state.slots, slot: AsyncValue.data(result)},
+      );
     } catch (error, stack) {
       if (_disposed) return;
-      state = state.copyWith(slots: {...state.slots, slot: AsyncValue.error(error, stack)});
+      state = state.copyWith(
+        slots: {...state.slots, slot: AsyncValue.error(error, stack)},
+      );
     }
   }
 
   void _put(MealSlotState slot) {
-    state = state.copyWith(slots: {...state.slots, slot.slot: AsyncValue.data(slot)});
+    state = state.copyWith(
+      slots: {...state.slots, slot.slot: AsyncValue.data(slot)},
+    );
   }
 
   MealCard? get _currentMeal => state.slots[state.selected]?.valueOrNull?.meal;
@@ -155,10 +186,18 @@ class NorthstarMealController extends AutoDisposeNotifier<NorthstarMealState> {
     state = state.copyWith(busy: true, clearActionError: true);
     try {
       final result = await _repo.refresh(
-        _workspace, meal.planId, expectedVariantId: meal.variantId,
+        _workspace,
+        meal.planId,
+        expectedVariantId: meal.variantId,
       );
       if (_disposed) return null;
-      _put(MealSlotState(slot: meal.slot, meal: result.meal, unavailableReason: null));
+      _put(
+        MealSlotState(
+          slot: meal.slot,
+          meal: result.meal,
+          unavailableReason: null,
+        ),
+      );
       state = state.copyWith(busy: false);
       await _refreshDependents();
       return result.status;
@@ -180,14 +219,23 @@ class NorthstarMealController extends AutoDisposeNotifier<NorthstarMealState> {
     state = state.copyWith(busy: true, clearActionError: true);
     try {
       final result = await _repo.edit(
-        _workspace, meal.planId,
-        mode: mode, changes: changes,
-        expectedVariantId: meal.variantId, confirmLimited: confirmLimited,
+        _workspace,
+        meal.planId,
+        mode: mode,
+        changes: changes,
+        expectedVariantId: meal.variantId,
+        confirmLimited: confirmLimited,
       );
       if (_disposed) return null;
       final updated = result.meal;
       if (result.status == MealEditStatus.applied && updated != null) {
-        _put(MealSlotState(slot: meal.slot, meal: updated, unavailableReason: null));
+        _put(
+          MealSlotState(
+            slot: meal.slot,
+            meal: updated,
+            unavailableReason: null,
+          ),
+        );
       }
       state = state.copyWith(busy: false);
       if (result.status == MealEditStatus.applied) await _refreshDependents();
@@ -206,7 +254,9 @@ class NorthstarMealController extends AutoDisposeNotifier<NorthstarMealState> {
     if (meal == null || meal.isDone || state.busy) return false;
     state = state.copyWith(busy: true, clearActionError: true);
     try {
-      await ref.read(todayRepositoryProvider).markMealDone(_workspace, meal.planId);
+      await ref
+          .read(todayRepositoryProvider)
+          .markMealDone(_workspace, meal.planId);
       if (_disposed) return false;
       final doneCard = await _reloadSlot(meal.slot);
       state = state.copyWith(busy: false);

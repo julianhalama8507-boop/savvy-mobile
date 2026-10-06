@@ -24,21 +24,21 @@ void uiTest(String name, Future<void> Function(WidgetTester tester) body) {
 class _FinanceController extends FinanceController {
   @override
   Future<FinanceOverview> build() async => FinanceOverview(
-        status: FinanceStatus.fromJson(const {
-          'budget': 400.0,
-          'spent': 87.5,
-          'remaining': 312.5,
-          'daily_allowance': 12.0,
-        }),
-        efficiency: const Efficiency(
-          consumedEur: 0,
-          wastedEur: 0,
-          efficiencyPct: 1.0,
-          wasteTrackingAvailable: false,
-          spendingLast7Days: [],
-        ),
-        ledgerStatus: const LedgerStatus(currentMemberId: '', entries: []),
-      );
+    status: FinanceStatus.fromJson(const {
+      'budget': 400.0,
+      'spent': 87.5,
+      'remaining': 312.5,
+      'daily_allowance': 12.0,
+    }),
+    efficiency: const Efficiency(
+      consumedEur: 0,
+      wastedEur: 0,
+      efficiencyPct: 1.0,
+      wasteTrackingAvailable: false,
+      spendingLast7Days: [],
+    ),
+    ledgerStatus: const LedgerStatus(currentMemberId: '', entries: []),
+  );
 
   @override
   Future<void> refresh() async {}
@@ -74,7 +74,7 @@ class _PrefsRepo implements PreferencesRepository {
         'score': -0.4,
         'confidence': 0.6,
         'event_count': 3,
-      }
+      },
     ],
     'recipes': [],
     'note': 'Abgeleitet aus deinen Handlungen.',
@@ -85,8 +85,11 @@ class _PrefsRepo implements PreferencesRepository {
       LearnedPreferences.fromJson(body);
 
   @override
-  Future<void> correctIngredient(String workspaceId,
-      {required String productKey, required IngredientStance stance}) async {
+  Future<void> correctIngredient(
+    String workspaceId, {
+    required String productKey,
+    required IngredientStance stance,
+  }) async {
     corrections.add((key: productKey, stance: stance));
     body = {
       ...body,
@@ -95,7 +98,7 @@ class _PrefsRepo implements PreferencesRepository {
           ...(body['ingredients'] as List).first as Map<String, dynamic>,
           'state': 'liked',
           'explicit': true,
-        }
+        },
       ],
     };
   }
@@ -111,16 +114,24 @@ Future<void> _pump(
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(ProviderScope(
-    overrides: [activeWorkspaceIdProvider.overrideWithValue('ws-1'), ...overrides],
-    child: MaterialApp(
-      builder: (context, c) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
-        child: c!,
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        activeWorkspaceIdProvider.overrideWithValue('ws-1'),
+        ...overrides,
+      ],
+      child: MaterialApp(
+        builder:
+            (context, c) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(textScale)),
+              child: c!,
+            ),
+        home: home,
       ),
-      home: home,
     ),
-  ));
+  );
   for (var i = 0; i < 4; i++) {
     await tester.pump();
   }
@@ -131,20 +142,27 @@ void main() {
   late _FinanceRepo financeRepo;
 
   List<Override> settingsOverrides() => [
-        northstarMealRepositoryProvider.overrideWithValue(meals),
-        financeControllerProvider.overrideWith(_FinanceController.new),
-        financeRepositoryProvider.overrideWithValue(financeRepo),
-        profileControllerProvider.overrideWith(_FailingProfile.new),
-      ];
+    northstarMealRepositoryProvider.overrideWithValue(meals),
+    financeControllerProvider.overrideWith(_FinanceController.new),
+    financeRepositoryProvider.overrideWithValue(financeRepo),
+    profileControllerProvider.overrideWith(_FailingProfile.new),
+  ];
 
   setUp(() {
     meals = FakeMealRepository();
     financeRepo = _FinanceRepo();
   });
 
-  uiTest('renders every section with 2x text at 320x568 without overflow', (tester) async {
-    await _pump(tester, const SettingsScreen(),
-        overrides: settingsOverrides(), textScale: 2, size: const Size(320, 568));
+  uiTest('renders every section with 2x text at 320x568 without overflow', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      const SettingsScreen(),
+      overrides: settingsOverrides(),
+      textScale: 2,
+      size: const Size(320, 568),
+    );
     for (final key in [
       'settings-account',
       'settings-household',
@@ -154,44 +172,87 @@ void main() {
       'settings-preferences',
       'settings-repair',
     ]) {
-      await tester.scrollUntilVisible(find.byKey(Key(key)), 200,
-          scrollable: find.byType(Scrollable).first);
+      await tester.scrollUntilVisible(
+        find.byKey(Key(key)),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.byKey(Key(key)), findsOneWidget, reason: key);
     }
     expect(tester.takeException(), isNull);
   });
 
-  uiTest('meal prep switch persists enabled with one follow-up day and shows the notice',
-      (tester) async {
+  uiTest(
+    'Settings hosts Profile, Household, Logout and the debug Test-Reset that left Finance',
+    (tester) async {
+      await _pump(
+        tester,
+        const SettingsScreen(),
+        overrides: settingsOverrides(),
+      );
+      expect(find.byKey(const Key('settings-account')), findsOneWidget);
+      expect(find.text('Abmelden'), findsOneWidget);
+      expect(find.byKey(const Key('settings-household')), findsOneWidget);
+      // kDebugMode is true under `flutter test`; release builds tree-shake it.
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('settings-dev-reset')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.byKey(const Key('settings-dev-reset')), findsOneWidget);
+    },
+  );
+
+  uiTest(
+    'meal prep switch persists enabled with one follow-up day and shows the notice',
+    (tester) async {
+      await _pump(
+        tester,
+        const SettingsScreen(),
+        overrides: settingsOverrides(),
+      );
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('settings-meal-prep-switch')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('settings-meal-prep-notice')),
+      );
+      await tester.pump();
+      expect(
+        find.byKey(const Key('settings-meal-prep-notice')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('settings-meal-prep-days-1')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('settings-meal-prep-switch')));
+      await tester.pump();
+      await tester.pump();
+      expect(meals.prepSaves, [(enabled: true, days: 1)]);
+
+      await tester.tap(find.byKey(const Key('settings-meal-prep-days-3')));
+      await tester.pump();
+      await tester.pump();
+      expect(meals.prepSaves.last, (enabled: true, days: 3));
+      expect(find.byKey(const Key('settings-meal-prep-days-4')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('settings-meal-prep-switch')));
+      await tester.pump();
+      await tester.pump();
+      expect(meals.prepSaves.last, (enabled: false, days: 0));
+    },
+  );
+
+  uiTest('budget edit sends the parsed value and rejects non-positive input', (
+    tester,
+  ) async {
     await _pump(tester, const SettingsScreen(), overrides: settingsOverrides());
-    await tester.scrollUntilVisible(find.byKey(const Key('settings-meal-prep-switch')), 200,
-        scrollable: find.byType(Scrollable).first);
-    await tester.ensureVisible(find.byKey(const Key('settings-meal-prep-notice')));
-    await tester.pump();
-    expect(find.byKey(const Key('settings-meal-prep-notice')), findsOneWidget);
-    expect(find.byKey(const Key('settings-meal-prep-days-1')), findsNothing);
-
-    await tester.tap(find.byKey(const Key('settings-meal-prep-switch')));
-    await tester.pump();
-    await tester.pump();
-    expect(meals.prepSaves, [(enabled: true, days: 1)]);
-
-    await tester.tap(find.byKey(const Key('settings-meal-prep-days-3')));
-    await tester.pump();
-    await tester.pump();
-    expect(meals.prepSaves.last, (enabled: true, days: 3));
-    expect(find.byKey(const Key('settings-meal-prep-days-4')), findsNothing);
-
-    await tester.tap(find.byKey(const Key('settings-meal-prep-switch')));
-    await tester.pump();
-    await tester.pump();
-    expect(meals.prepSaves.last, (enabled: false, days: 0));
-  });
-
-  uiTest('budget edit sends the parsed value and rejects non-positive input', (tester) async {
-    await _pump(tester, const SettingsScreen(), overrides: settingsOverrides());
-    await tester.scrollUntilVisible(find.byKey(const Key('settings-budget-edit')), 200,
-        scrollable: find.byType(Scrollable).first);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('settings-budget-edit')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('400,00 € pro Monat'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('settings-budget-edit')));
@@ -201,16 +262,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(financeRepo.budgets, isEmpty);
 
-    await tester.enterText(find.byKey(const Key('settings-budget-field')), '350,5');
+    await tester.enterText(
+      find.byKey(const Key('settings-budget-field')),
+      '350,5',
+    );
     await tester.tap(find.byKey(const Key('settings-budget-save')));
     await tester.pumpAndSettle();
     expect(financeRepo.budgets, [350.5]);
   });
 
-  uiTest('preferences are shown with provenance and can be corrected', (tester) async {
+  uiTest('preferences are shown with provenance and can be corrected', (
+    tester,
+  ) async {
     final repo = _PrefsRepo();
-    await _pump(tester, const PreferencesScreen(),
-        overrides: [preferencesRepositoryProvider.overrideWithValue(repo)]);
+    await _pump(
+      tester,
+      const PreferencesScreen(),
+      overrides: [preferencesRepositoryProvider.overrideWithValue(repo)],
+    );
     expect(find.text('Brokkoli'), findsOneWidget);
     expect(find.textContaining('abgeleitet'), findsWidgets);
 
@@ -218,14 +287,20 @@ void main() {
     await tester.pump();
     await tester.pump();
     await tester.pump();
-    expect(repo.corrections, [(key: 'brokkoli', stance: IngredientStance.like)]);
+    expect(repo.corrections, [
+      (key: 'brokkoli', stance: IngredientStance.like),
+    ]);
     expect(find.textContaining('von dir gesagt'), findsOneWidget);
   });
 
   uiTest('preferences empty state is truthful, not an error', (tester) async {
-    final repo = _PrefsRepo()..body = {'ingredients': [], 'recipes': [], 'note': ''};
-    await _pump(tester, const PreferencesScreen(),
-        overrides: [preferencesRepositoryProvider.overrideWithValue(repo)]);
+    final repo =
+        _PrefsRepo()..body = {'ingredients': [], 'recipes': [], 'note': ''};
+    await _pump(
+      tester,
+      const PreferencesScreen(),
+      overrides: [preferencesRepositoryProvider.overrideWithValue(repo)],
+    );
     expect(find.byKey(const Key('preferences-empty')), findsOneWidget);
   });
 }
