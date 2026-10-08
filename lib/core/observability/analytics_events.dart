@@ -221,8 +221,9 @@ final class CaptureFailed extends AnalyticsEvent {
   static CaptureFailureReason _reasonForNetworkFailure(ApiException e) {
     if (e.isTimeout) return CaptureFailureReason.timeout;
     if (e.isConnectionError) return CaptureFailureReason.offlineOrConnection;
-    if (e.statusCode != null && e.statusCode! >= 500)
+    if (e.statusCode != null && e.statusCode! >= 500) {
       return CaptureFailureReason.server;
+    }
     return CaptureFailureReason.unknown;
   }
 }
@@ -383,8 +384,9 @@ final class RecoverableErrorEvent extends AnalyticsEvent {
   ) {
     if (error is! ApiException) return null;
     if (error.isCancelled) return null;
-    if (error.isTimeout)
+    if (error.isTimeout) {
       return RecoverableErrorEvent(flow, RecoverableErrorCategory.timeout);
+    }
     if (error.isConnectionError) {
       return RecoverableErrorEvent(
         flow,
@@ -487,5 +489,68 @@ final class VoiceCommandTimed extends AnalyticsEvent {
     'execute_ms': executeMs,
     'refresh_ms': refreshMs,
     'total_ms': totalMs,
+  };
+}
+
+// --- Voice command diagnostics (closed vocabulary, no content) ---------------
+
+/// WHERE in the voice pipeline a command stopped. Closed vocabulary.
+enum VoiceFailureCode {
+  unsupportedPlatform('unsupported_platform'),
+  permissionDenied('permission_denied'),
+  recorderInitFailed('recorder_init_failed'),
+  audioSessionFailed('audio_session_failed'),
+  emptyRecording('empty_recording'),
+  uploadFailed('upload_failed'),
+  timeout('timeout'),
+  transcriptionBackendFailed('transcription_backend_failed'),
+  aiParseFailed('ai_parse_failed'),
+  persistenceFailed('persistence_failed');
+
+  const VoiceFailureCode(this.wire);
+  final String wire;
+}
+
+/// The backend error codes a voice diagnostic may repeat. Anything else is
+/// reported as `other`, so a free-text value can never reach analytics.
+const Set<String> kVoiceBackendErrorCodes = {
+  'ai_disabled',
+  'ai_timeout',
+  'ai_provider_auth',
+  'ai_model_unavailable',
+  'ai_audio_rejected',
+  'ai_provider_rate_limited',
+  'ai_provider_unreachable',
+  'ai_provider_error',
+  'ai_busy',
+  'ai_debounced',
+  'ai_rate_limited',
+};
+
+/// Fired once when a voice command fails, with the stage that failed. It never
+/// carries audio, the transcript, an item name or an exception message - only
+/// a closed failure code, an allow-listed backend error code and (when there
+/// was one) the HTTP status.
+final class VoiceCommandFailed extends AnalyticsEvent {
+  const VoiceCommandFailed({
+    required this.code,
+    this.backendCode,
+    this.httpStatus,
+  });
+
+  final VoiceFailureCode code;
+  final String? backendCode;
+  final int? httpStatus;
+
+  @override
+  String get name => 'voice_command_failed';
+
+  @override
+  Map<String, Object?> get properties => {
+    'code': code.wire,
+    if (backendCode != null)
+      'backend_code':
+          kVoiceBackendErrorCodes.contains(backendCode) ? backendCode : 'other',
+    if (httpStatus != null) 'http_status': httpStatus,
   };
 }

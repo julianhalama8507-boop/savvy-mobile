@@ -124,11 +124,11 @@ void main() {
   });
 
   group('Food World Card', () {
-    uiTest('keeps the three meal-slot controls and the DEIN ESSEN title', (
+    uiTest('keeps the three meal-slot controls and the "Dein Essen" title', (
       tester,
     ) async {
       await _pumpFood(tester, FakeMealRepository());
-      expect(find.text('DEIN ESSEN'), findsOneWidget);
+      expect(find.text('Dein Essen'), findsOneWidget);
       for (final slot in MealSlotKind.values) {
         expect(find.byKey(Key('meal-slot-${slot.wire}')), findsOneWidget);
       }

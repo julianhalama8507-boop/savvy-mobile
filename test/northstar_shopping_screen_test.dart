@@ -84,7 +84,9 @@ void main() {
     expect(find.text('HEUTE'), findsOneWidget);
     expect(find.text('SPÄTER'), findsOneWidget);
     expect(find.text('Reis'), findsOneWidget);
-    expect(find.textContaining('1000 g · 2 × 500 g'), findsOneWidget);
+    // Human package language: what is bought, not a raw amount next to it.
+    expect(find.text('2 × 500 g'), findsOneWidget);
+    expect(find.textContaining('1000 g'), findsNothing);
     expect(find.text('Haushalt'), findsNWidgets(2)); // scope label + badge
   });
 
@@ -93,7 +95,9 @@ void main() {
   ) async {
     await _pump(tester, repo);
     expect(find.text('Preis unbekannt'), findsOneWidget);
-    expect(find.text('4,00 €'), findsOneWidget);
+    // An estimate is labelled as one - it is never shown as a paid price.
+    expect(find.text('ca. 4,00 €'), findsOneWidget);
+    expect(find.text('4,00 €'), findsNothing);
     expect(find.textContaining('0,00'), findsNothing);
     // Incomplete cost: no fabricated total, an honest hint instead.
     expect(find.textContaining('Geschätzt:'), findsNothing);

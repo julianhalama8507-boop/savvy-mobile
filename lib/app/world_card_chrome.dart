@@ -81,25 +81,31 @@ class WorldCardToggleButton extends StatelessWidget {
   }
 }
 
-/// Card title row: an eyebrow/title on the left, the expand/collapse control
+/// Card title row: the card's title on the left, the expand/collapse control
 /// on the right. The title yields (ellipsis) before the control ever moves.
+///
+/// ONE title hierarchy for every World Card (Food, Shopping, Finance): the
+/// primary text colour in the headline style. The world accent belongs to the
+/// card surface, icons and status - never to the title.
 class WorldCardHeader extends StatelessWidget {
   const WorldCardHeader({
     super.key,
     required this.title,
-    required this.accent,
     required this.expanded,
     required this.onToggle,
     this.toggleKey,
-    this.titleStyle,
   });
 
   final String title;
-  final Color accent;
   final bool expanded;
   final VoidCallback onToggle;
   final Key? toggleKey;
-  final TextStyle? titleStyle;
+
+  /// The shared World Card title style.
+  static TextStyle? titleStyleOf(BuildContext context) => Theme.of(context)
+      .textTheme
+      .headlineSmall
+      ?.copyWith(fontWeight: FontWeight.w800, color: AppColors.textPrimary);
 
   @override
   Widget build(BuildContext context) {
@@ -108,13 +114,10 @@ class WorldCardHeader extends StatelessWidget {
         Expanded(
           child: Text(
             title,
+            key: const Key('world-card-title'),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style:
-                titleStyle ??
-                Theme.of(
-                  context,
-                ).textTheme.labelMedium?.copyWith(color: accent),
+            style: titleStyleOf(context),
           ),
         ),
         WorldCardToggleButton(
@@ -338,14 +341,19 @@ class WorldCardFullscreenPage extends StatelessWidget {
             );
             // The origin is global; the safe area starts at (left, top) of it.
             final from = origin?.shift(Offset(-safe.left, -safe.top));
-            final innerWidth = (dest.width - resolvedPadding.horizontal).clamp(
-              0.0,
-              double.infinity,
-            );
-            final innerHeight = (dest.height - resolvedPadding.vertical).clamp(
-              0.0,
-              double.infinity,
-            );
+            // The content is laid out ONCE at its final size and only revealed
+            // by the growing frame. That final size is the frame's CONTENT box:
+            // destination minus padding AND minus the surface border on both
+            // sides. Leaving the border out made the content 2 px wider than
+            // its box; anchored top-right, that overflow was clipped away on
+            // the LEFT edge of the text.
+            const border = 2 * WorldSurfaceCard.borderWidth;
+            final innerWidth = (dest.width - resolvedPadding.horizontal - border)
+                .clamp(0.0, double.infinity);
+            final innerHeight = (dest.height -
+                    resolvedPadding.vertical -
+                    border)
+                .clamp(0.0, double.infinity);
 
             final content = FadeTransition(
               opacity: CurvedAnimation(

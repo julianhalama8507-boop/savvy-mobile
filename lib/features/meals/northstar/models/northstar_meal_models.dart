@@ -95,6 +95,15 @@ bool _bool(Map<String, dynamic> j, String key) {
   throw FormatException('Missing or invalid "$key"');
 }
 
+/// A flag the backend contract documents with a default: absent = that
+/// default (the caller states it), present = must be a bool.
+bool? _optBool(Map<String, dynamic> j, String key) {
+  final v = j[key];
+  if (v == null) return null;
+  if (v is bool) return v;
+  throw FormatException('Invalid "$key"');
+}
+
 class MealLine {
   const MealLine({
     required this.position,
@@ -107,6 +116,12 @@ class MealLine {
     required this.swappable,
     required this.transformation,
     required this.replacedProductKey,
+    this.ingredientKind,
+    this.showQuantity = true,
+    this.authoredQuantity,
+    this.packageCount,
+    this.packageSizeAmount,
+    this.packageSizeUnit,
   });
 
   final int position;
@@ -122,7 +137,29 @@ class MealLine {
   final String transformation;
   final String? replacedProductKey;
 
+  /// `food` | `pantry` | `spice` | `untracked`; `null` = not classified.
+  final String? ingredientKind;
+
+  /// `false` ONLY for an authored spice: the list shows its name, never an
+  /// amount ("Pfeffer", not "Pfeffer 3 ml"). The backend decides this - the
+  /// client never infers it from the ingredient name.
+  final bool showQuantity;
+
+  /// [quantity] is the EXECUTABLE amount (what is really cooked). When a
+  /// confirmed package rounded it, this is the portioned demand it came from
+  /// and the package fields describe the package. All `null` = no package.
+  final double? authoredQuantity;
+  final int? packageCount;
+  final double? packageSizeAmount;
+  final String? packageSizeUnit;
+
   bool get canBeSwapped => swappable == 'yes' || swappable == 'limited';
+
+  /// A confirmed package was applied to this line.
+  bool get hasPackage =>
+      packageCount != null &&
+      packageSizeAmount != null &&
+      packageSizeUnit != null;
 
   factory MealLine.fromJson(Object? raw) {
     final j = _map(raw, 'meal line');
@@ -137,7 +174,33 @@ class MealLine {
       swappable: _optString(j, 'swappable'),
       transformation: _string(j, 'transformation'),
       replacedProductKey: _optString(j, 'replaced_product_key'),
+      ingredientKind: _optString(j, 'ingredient_kind'),
+      showQuantity: _optBool(j, 'show_quantity') ?? true,
+      authoredQuantity: _optNumber(j, 'authored_quantity'),
+      packageCount: _optInt(j, 'package_count'),
+      packageSizeAmount: _optNumber(j, 'package_size_amount'),
+      packageSizeUnit: _optString(j, 'package_size_unit'),
     );
+  }
+}
+
+/// Role of a meal inside a Meal Prep batch.
+enum MealPrepRole {
+  /// This meal IS the cooking event; its lines are the TOTAL batch amounts.
+  cook('cook'),
+
+  /// A prepared portion of an earlier cook: nothing to cook, no lines.
+  portion('portion');
+
+  const MealPrepRole(this.wire);
+  final String wire;
+
+  static MealPrepRole? parse(Object? raw) {
+    if (raw == null) return null;
+    for (final v in values) {
+      if (v.wire == raw) return v;
+    }
+    throw FormatException('Unknown prep_role: $raw');
   }
 }
 
@@ -163,6 +226,11 @@ class MealCard {
     required this.instructionsStatus,
     required this.lines,
     required this.preparedFromMealId,
+    this.batchPortions = 1,
+    this.prepRole,
+    this.prepCookDate,
+    this.nutritionPrecision,
+    this.isFuture = false,
   });
 
   final String planId;
@@ -186,8 +254,29 @@ class MealCard {
   final List<MealLine> lines;
   final String? preparedFromMealId;
 
+  /// How many meals ONE cooking event feeds (1 = an ordinary meal).
+  final int batchPortions;
+  final MealPrepRole? prepRole;
+
+  /// `YYYY-MM-DD` of the cook a prepared portion comes from.
+  final String? prepCookDate;
+
+  /// `exact` | `recalculated` | `uncertain`; `null` = not assessed.
+  final String? nutritionPrecision;
+
+  /// The meal's date is after the server's business day: a Future Plan
+  /// Preview. It can be replaced or edited, but not completed yet.
+  final bool isFuture;
+
   bool get isDone => status == 'done';
   bool get isPrepFollowUp => preparedFromMealId != null;
+
+  /// The cooking meal of a Meal Prep batch (its lines are batch totals).
+  bool get isBatchCook => prepRole == MealPrepRole.cook && batchPortions > 1;
+
+  /// A prepared portion: eaten, not cooked.
+  bool get isPreparedPortion =>
+      prepRole == MealPrepRole.portion || isPrepFollowUp;
 
   factory MealCard.fromJson(Object? raw) {
     final j = _map(raw, 'meal');
@@ -221,6 +310,120 @@ class MealCard {
       instructionsStatus: InstructionsStatus.parse(j['instructions_status']),
       lines: List.unmodifiable(lines.map(MealLine.fromJson)),
       preparedFromMealId: _optString(j, 'prepared_from_meal_id'),
+      batchPortions: _optInt(j, 'batch_portions') ?? 1,
+      prepRole: MealPrepRole.parse(j['prep_role']),
+      prepCookDate: _optString(j, 'prep_cook_date'),
+      nutritionPrecision: _optString(j, 'nutrition_precision'),
+      isFuture: _optBool(j, 'is_future') ?? false,
+    );
+  }
+}
+
+/// One slot of one day of the plannable horizon.
+class HorizonSlot {
+  const HorizonSlot({
+    required this.slot,
+    required this.source,
+    required this.recipeName,
+    required this.planId,
+    required this.coveredByPrepFrom,
+    required this.unavailableReason,
+  });
+
+  final MealSlotKind slot;
+
+  /// `planned` | `projection` | `completed` | `covered_by_prep` | `unavailable`
+  final String source;
+  final String? recipeName;
+  final String? planId;
+  final String? coveredByPrepFrom;
+  final String? unavailableReason;
+
+  static const _sources = {
+    'planned',
+    'projection',
+    'completed',
+    'covered_by_prep',
+    'unavailable',
+  };
+
+  factory HorizonSlot.fromJson(Object? raw) {
+    final j = _map(raw, 'horizon slot');
+    final source = _string(j, 'source');
+    if (!_sources.contains(source)) {
+      throw FormatException('Unknown horizon slot source: $source');
+    }
+    return HorizonSlot(
+      slot: MealSlotKind.parse(j['slot']),
+      source: source,
+      recipeName: _optString(j, 'recipe_name'),
+      planId: _optString(j, 'plan_id'),
+      coveredByPrepFrom: _optString(j, 'covered_by_prep_from'),
+      unavailableReason: _optString(j, 'unavailable_reason'),
+    );
+  }
+}
+
+class HorizonDay {
+  const HorizonDay({required this.date, required this.slots});
+
+  final String date;
+  final List<HorizonSlot> slots;
+
+  factory HorizonDay.fromJson(Object? raw) {
+    final j = _map(raw, 'horizon day');
+    final slots = j['slots'];
+    if (slots is! List) throw const FormatException('Missing "slots"');
+    return HorizonDay(
+      date: _string(j, 'date'),
+      slots: List.unmodifiable(slots.map(HorizonSlot.fromJson)),
+    );
+  }
+}
+
+/// Today plus the next plannable days, as the SERVER sees them. [today] is
+/// the server's business day (APP_TIMEZONE) - the date strip is anchored on
+/// it, never on the device clock.
+class MealHorizon {
+  const MealHorizon({
+    required this.today,
+    required this.lastPlannableDate,
+    required this.days,
+  });
+
+  final String today;
+  final String lastPlannableDate;
+  final List<HorizonDay> days;
+
+  /// The selectable dates, in order (today first).
+  List<String> get dates => [for (final d in days) d.date];
+
+  factory MealHorizon.fromJson(Object? raw) {
+    final j = _map(raw, 'horizon');
+    final days = j['days'];
+    if (days is! List || days.isEmpty) {
+      throw const FormatException('Missing "days"');
+    }
+    return MealHorizon(
+      today: _string(j, 'today'),
+      lastPlannableDate: _string(j, 'last_plannable_date'),
+      days: List.unmodifiable(days.map(HorizonDay.fromJson)),
+    );
+  }
+}
+
+/// Result of `POST .../horizon/ensure`.
+class EnsuredHorizon {
+  const EnsuredHorizon({required this.newlyPlanned, required this.horizon});
+
+  final int newlyPlanned;
+  final MealHorizon horizon;
+
+  factory EnsuredHorizon.fromJson(Object? raw) {
+    final j = _map(raw, 'ensured horizon');
+    return EnsuredHorizon(
+      newlyPlanned: _int(j, 'newly_planned'),
+      horizon: MealHorizon.fromJson(j['horizon']),
     );
   }
 }

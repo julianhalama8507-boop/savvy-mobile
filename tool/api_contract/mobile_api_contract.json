@@ -988,6 +988,14 @@
           "finance": {
             "type": "object",
             "nullable": false
+          },
+          "reconcile_with_purchase_id": {
+            "type": "string",
+            "nullable": false
+          },
+          "reconcile_as_new": {
+            "type": "boolean",
+            "nullable": false
           }
         }
       },
@@ -2739,6 +2747,26 @@
       }
     },
     {
+      "id": "recipes_delete_variant_reset",
+      "source_file": "lib/features/recipes/data/recipes_repository.dart",
+      "source_method": "resetRecipeVariant",
+      "method": "DELETE",
+      "path": "/recipes/{workspace_id}/{recipe_id}/variant",
+      "path_params": [
+        "workspace_id",
+        "recipe_id"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": null,
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {}
+      }
+    },
+    {
       "id": "recipes_plan_meal",
       "source_file": "lib/features/recipes/data/recipes_repository.dart",
       "source_method": "planMealForRecipe",
@@ -3500,6 +3528,42 @@
         "shape": "object",
         "tolerant": true,
         "required": {}
+      }
+    },
+    {
+      "id": "northstar_meals_horizon_ensure",
+      "source_file": "lib/features/meals/northstar/data/northstar_meal_repository.dart",
+      "source_method": "ensureHorizon",
+      "method": "POST",
+      "path": "/northstar-meals/{workspace_id}/horizon/ensure",
+      "path_params": [
+        "workspace_id"
+      ],
+      "query_params": {},
+      "headers": {},
+      "request": {
+        "always_sent": {
+          "days": {
+            "type": "integer",
+            "nullable": false
+          }
+        },
+        "conditionally_sent": {}
+      },
+      "response": {
+        "status": 200,
+        "shape": "object",
+        "tolerant": true,
+        "required": {
+          "newly_planned": {
+            "type": "integer",
+            "nullable": false
+          },
+          "horizon": {
+            "type": "object",
+            "nullable": false
+          }
+        }
       }
     },
     {

@@ -47,6 +47,11 @@ enum CommandIntentType {
   correctInventory('correct_inventory'),
   setPreference('set_preference'),
   markMealDone('mark_meal_done'),
+
+  /// "Ich brauche Pfeffer" / "Pfeffer ist leer": a pantry product (spice,
+  /// small pantry item) is missing - it goes on the shopping list as ONE
+  /// container, with no amount to state.
+  markPantryMissing('mark_pantry_missing'),
   unsupported('unsupported');
 
   const CommandIntentType(this.wire);

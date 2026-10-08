@@ -85,6 +85,13 @@ class TranscriptionRepository {
 
   final ApiClient _client;
 
+  /// The upload of a whole recording plus its transcription takes longer than
+  /// an ordinary JSON call. This budget sits ABOVE the backend's own
+  /// speech-to-text budget (20 s), so a slow provider comes back as the
+  /// backend's structured `ai_timeout` answer instead of a client-side
+  /// timeout that says nothing about the cause.
+  static const Duration receiveTimeout = Duration(seconds: 30);
+
   Future<TranscriptionResult> transcribe(
     String workspaceId,
     RecordedAudio audio, {
@@ -96,6 +103,7 @@ class TranscriptionRepository {
       filename: audio.filename,
       contentType: audio.mimeType,
       cancelToken: cancelToken,
+      receiveTimeout: receiveTimeout,
     );
     return TranscriptionResult.fromJson(json);
   }

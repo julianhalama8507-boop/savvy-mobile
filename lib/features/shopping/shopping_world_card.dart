@@ -6,29 +6,14 @@ import '../../core/design/world_palette.dart';
 import '../../core/theme/app_colors.dart';
 import 'models/northstar_shopping_models.dart';
 import 'northstar_shopping_screen.dart';
+import 'shopping_urgency.dart';
 import 'state/northstar_shopping_controller.dart';
+
+export 'shopping_urgency.dart';
 
 /// How many of the most important items the compact card lists.
 const int shoppingCompactItemLimit = 5;
 
-/// Urgency colouring: TODAY is critical (red), tomorrow is near-term (amber),
-/// everything else is neutral. Always paired with a text tag, never colour
-/// alone.
-Color shoppingUrgencyColor(NorthstarShoppingUrgency urgency) =>
-    switch (urgency) {
-      NorthstarShoppingUrgency.today => AppColors.error,
-      NorthstarShoppingUrgency.tomorrow => AppColors.warning,
-      NorthstarShoppingUrgency.later ||
-      NorthstarShoppingUrgency.unscheduled => AppColors.textMuted,
-    };
-
-String shoppingUrgencyLabel(NorthstarShoppingUrgency urgency) =>
-    switch (urgency) {
-      NorthstarShoppingUrgency.today => 'Heute',
-      NorthstarShoppingUrgency.tomorrow => 'Morgen',
-      NorthstarShoppingUrgency.later => 'Später',
-      NorthstarShoppingUrgency.unscheduled => 'Ohne Termin',
-    };
 
 /// Number of projection items the backend marks as needed TODAY. Never a
 /// derived or estimated number.
@@ -97,28 +82,43 @@ class ShoppingWorldCard extends ConsumerWidget {
             builder:
                 (headerContext) => WorldCardHeader(
                   title: 'Einkauf',
-                  accent: accent,
                   expanded: false,
                   toggleKey: const Key('shopping-fullscreen-button'),
-                  titleStyle: theme.textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
                   onToggle: () => openShoppingFullscreen(headerContext),
                 ),
           ),
           if (projection != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                shoppingTodayNeedText(shoppingTodayCount(projection)),
-                key: const Key('shopping-today-count'),
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color:
-                      shoppingTodayCount(projection) > 0
-                          ? AppColors.error
-                          : AppColors.textSecondary,
-                ),
+              child: Row(
+                children: [
+                  if (shoppingTodayCount(projection) > 0) ...[
+                    ExcludeSemantics(
+                      child: Icon(
+                        shoppingUrgencyIcon(NorthstarShoppingUrgency.today),
+                        key: const Key('shopping-today-icon'),
+                        size: 18,
+                        color: accent,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  Flexible(
+                    child: Text(
+                      shoppingTodayNeedText(shoppingTodayCount(projection)),
+                      key: const Key('shopping-today-count'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color:
+                            shoppingTodayCount(projection) > 0
+                                ? AppColors.textPrimary
+                                : AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             )
           else
@@ -226,7 +226,6 @@ class _CompactRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final color = shoppingUrgencyColor(item.urgency);
-    final label = shoppingUrgencyLabel(item.urgency);
     return Padding(
       key: Key('shopping-compact-row-${item.projectionKey}'),
       padding: const EdgeInsets.symmetric(vertical: 5),
@@ -256,7 +255,7 @@ class _CompactRow extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  '${formatShoppingAmount(item.buyAmount)} ${item.unit}',
+                  shoppingProcurementText(item),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
@@ -267,11 +266,16 @@ class _CompactRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          Text(
-            label,
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: color,
-              fontWeight: FontWeight.w800,
+          Semantics(
+            label: shoppingUrgencySemantics(item.urgency),
+            child: Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Icon(
+                shoppingUrgencyIcon(item.urgency),
+                key: Key('shopping-urgency-icon-${item.projectionKey}'),
+                size: 20,
+                color: color,
+              ),
             ),
           ),
         ],

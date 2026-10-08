@@ -18,6 +18,11 @@ class FakeAudioRecorderBackend implements AudioRecorderBackend {
   bool supported;
   bool permissionGranted;
 
+  /// What a silent permission CHECK (`request: false`) answers. `null` = the
+  /// same as [permissionGranted]. Set to `false` with [permissionGranted]
+  /// `true` to model "not asked yet - the system dialog grants it".
+  bool? alreadyGranted;
+
   /// When set, [startPcmStream] throws it (recorder failure at start).
   Object? failStartWith;
 
@@ -37,6 +42,7 @@ class FakeAudioRecorderBackend implements AudioRecorderBackend {
 
   @override
   Future<bool> hasPermission({required bool request}) async {
+    if (!request) return alreadyGranted ?? permissionGranted;
     permissionRequests.add(request);
     await permissionGate?.future;
     return permissionGranted;

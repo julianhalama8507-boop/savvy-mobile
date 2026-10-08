@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:savvy/core/design/world_palette.dart';
 import 'package:savvy/core/theme/app_colors.dart';
 import 'package:savvy/features/auth/state/session_controller.dart';
 import 'package:savvy/features/shopping/data/northstar_shopping_repository.dart';
@@ -119,14 +120,26 @@ void main() {
       expect(shoppingTodayNeedText(0), 'Heute benötigt: keine Zutaten');
     });
 
-    test('urgency colours: today red, tomorrow amber, rest neutral', () {
+    test('urgency is never red: today accent, tomorrow primary, rest muted', () {
       expect(
         shoppingUrgencyColor(NorthstarShoppingUrgency.today),
-        AppColors.error,
+        SavvyWorld.shopping.accent,
       );
       expect(
         shoppingUrgencyColor(NorthstarShoppingUrgency.tomorrow),
-        AppColors.warning,
+        AppColors.textPrimary,
+      );
+      for (final urgency in NorthstarShoppingUrgency.values) {
+        expect(shoppingUrgencyColor(urgency), isNot(AppColors.error));
+      }
+      // Every urgency has its own icon and a spoken label.
+      expect(
+        {for (final u in NorthstarShoppingUrgency.values) shoppingUrgencyIcon(u)},
+        hasLength(NorthstarShoppingUrgency.values.length),
+      );
+      expect(
+        shoppingUrgencySemantics(NorthstarShoppingUrgency.today),
+        'Heute benötigt',
       );
       expect(
         shoppingUrgencyColor(NorthstarShoppingUrgency.later),
@@ -167,17 +180,45 @@ void main() {
       expect(countRect.bottom, lessThanOrEqualTo(firstRow.top));
     });
 
-    uiTest('today items are red, tomorrow amber, later neutral', (
+    uiTest('urgency is a semantic icon - no red "Heute" text anywhere', (
       tester,
     ) async {
+      final handle = tester.ensureSemantics();
       await _pumpCard(tester, _repo(_sevenItems));
-      expect(_urgencyColor(tester, 'milch:g'), AppColors.error);
-      expect(_urgencyColor(tester, 'eier:g'), AppColors.error);
-      expect(_urgencyColor(tester, 'brot:g'), AppColors.warning);
+      final accent = SavvyWorld.shopping.accent;
+      expect(_urgencyColor(tester, 'milch:g'), accent);
+      expect(_urgencyColor(tester, 'eier:g'), accent);
+      expect(_urgencyColor(tester, 'brot:g'), AppColors.textPrimary);
       expect(_urgencyColor(tester, 'reis:g'), AppColors.textMuted);
-      // Never colour alone: each row also carries a text tag.
-      expect(find.text('Heute'), findsNWidgets(2));
-      expect(find.text('Morgen'), findsOneWidget);
+
+      // The old text tag is gone; nothing on the card is drawn in error red.
+      expect(find.text('Heute'), findsNothing);
+      expect(find.text('Morgen'), findsNothing);
+      for (final text in tester.widgetList<Text>(find.byType(Text))) {
+        expect(text.style?.color, isNot(AppColors.error), reason: '${text.data}');
+      }
+      for (final icon in tester.widgetList<Icon>(find.byType(Icon))) {
+        expect(icon.color, isNot(AppColors.error));
+      }
+
+      // Never colour alone: an icon per row, with a spoken label.
+      final today = tester.widget<Icon>(
+        find.byKey(const Key('shopping-urgency-icon-milch:g')),
+      );
+      expect(today.icon, shoppingUrgencyIcon(NorthstarShoppingUrgency.today));
+      expect(today.color, accent);
+      expect(find.bySemanticsLabel('Heute benötigt'), findsNWidgets(2));
+      expect(find.bySemanticsLabel('Morgen benötigt'), findsOneWidget);
+      // The headline count keeps its text and gets the same icon.
+      expect(find.byKey(const Key('shopping-today-icon')), findsOneWidget);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('shopping-today-count')))
+            .style
+            ?.color,
+        AppColors.textPrimary,
+      );
+      handle.dispose();
     });
 
     uiTest('shows only the top subset, not the full dense list', (

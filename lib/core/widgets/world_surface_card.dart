@@ -41,6 +41,11 @@ class WorldSurfaceCard extends StatelessWidget {
   final EdgeInsetsGeometry padding;
   final double borderRadius;
 
+  /// Width of the surface border. The border is part of the card's box: the
+  /// child gets `size - padding - 2 * borderWidth`. Anything that pre-computes
+  /// the child's size (the fullscreen frame) must subtract it too.
+  static const double borderWidth = 1;
+
   @override
   Widget build(BuildContext context) {
     final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
@@ -65,7 +70,7 @@ class WorldSurfaceCard extends StatelessWidget {
       padding: padding,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(borderRadius),
-        border: Border.all(color: borderColor),
+        border: Border.all(color: borderColor, width: borderWidth),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,

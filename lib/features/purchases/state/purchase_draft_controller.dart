@@ -25,7 +25,14 @@ class PurchaseDraftState {
     this.isSubmitting = false,
     this.submitError,
     this.confirmResult,
+    this.reconciliationQuestion,
   });
+
+  /// Build 3 closure: the backend could not tell on its own whether (or how)
+  /// this receipt belongs to a purchase that already exists, and wrote
+  /// NOTHING. The review asks the user; the answer is sent with the same
+  /// confirmation. `null` = nothing to ask.
+  final ReconciliationQuestion? reconciliationQuestion;
 
   final PurchaseDraft draft;
   final ReceiptExtractionStatus receiptStatus;
@@ -50,6 +57,8 @@ class PurchaseDraftState {
     String? submitError,
     bool clearSubmitError = false,
     PurchaseConfirmResult? confirmResult,
+    ReconciliationQuestion? reconciliationQuestion,
+    bool clearReconciliationQuestion = false,
   }) => PurchaseDraftState(
     draft: draft ?? this.draft,
     receiptStatus: receiptStatus ?? this.receiptStatus,
@@ -58,6 +67,10 @@ class PurchaseDraftState {
     isSubmitting: isSubmitting ?? this.isSubmitting,
     submitError: clearSubmitError ? null : (submitError ?? this.submitError),
     confirmResult: confirmResult ?? this.confirmResult,
+    reconciliationQuestion:
+        clearReconciliationQuestion
+            ? null
+            : (reconciliationQuestion ?? this.reconciliationQuestion),
   );
 }
 
@@ -399,9 +412,88 @@ class PurchaseDraftController extends AutoDisposeNotifier<PurchaseDraftState> {
   // invokes the canonical `POST /purchases/{workspace_id}`.
   // ---------------------------------------------------------------------
 
+  /// This capture belongs to a purchase that already exists - set right after a
+  /// finished shopping trip ("Bon scannen"), before anything is captured. The
+  /// receipt then enriches THAT purchase instead of becoming a second one.
+  void reconcileWithPurchase(String purchaseId) {
+    state = state.copyWith(
+      draft: state.draft.copyWith(
+        reconcileWithPurchaseId: purchaseId,
+        reconcileAsNew: false,
+      ),
+    );
+  }
+
+  /// The user's answer to "which purchase does this receipt belong to?":
+  /// a candidate's id, or `null` for "a new purchase". Confirms right away.
+  Future<PurchaseConfirmResult?> answerPurchaseChoice(String? purchaseId) {
+    state = state.copyWith(
+      clearReconciliationQuestion: true,
+      draft:
+          purchaseId == null
+              ? state.draft.copyWith(
+                clearReconciliation: true,
+                reconcileAsNew: true,
+              )
+              : state.draft.copyWith(
+                reconcileWithPurchaseId: purchaseId,
+                reconcileAsNew: false,
+              ),
+    );
+    return confirm();
+  }
+
+  /// The user's answer to "which line is which?": for every unresolved receipt
+  /// line (by its index in the confirmed request) the purchase line it IS, or
+  /// `null` for "bought in addition". Confirms right away.
+  Future<PurchaseConfirmResult?> answerLineMapping(
+    LineMappingQuestion question,
+    Map<int, String?> answers,
+  ) {
+    final included = state.draft.includedLines;
+    final byLineId = <String, String?>{};
+    for (final entry in answers.entries) {
+      if (entry.key < 0 || entry.key >= included.length) continue;
+      byLineId[included[entry.key].id] = entry.value;
+    }
+    state = state.copyWith(
+      clearReconciliationQuestion: true,
+      draft: state.draft.copyWith(
+        reconcileWithPurchaseId: question.purchaseId,
+        reconcileAsNew: false,
+        lines: [
+          for (final line in state.draft.lines)
+            if (!byLineId.containsKey(line.id))
+              line
+            else if (byLineId[line.id] == null)
+              line.copyWith(
+                clearReconciliationAnswer: true,
+                boughtInAddition: true,
+              )
+            else
+              line.copyWith(
+                clearReconciliationAnswer: true,
+                reconcilesPurchaseLineId: byLineId[line.id],
+              ),
+        ],
+      ),
+    );
+    return confirm();
+  }
+
+  /// The user closed the question without answering: nothing was confirmed and
+  /// nothing was written; the review stays as it is.
+  void dismissReconciliationQuestion() {
+    state = state.copyWith(clearReconciliationQuestion: true);
+  }
+
   Future<PurchaseConfirmResult?> confirm() async {
     if (!state.draft.canConfirm || state.isSubmitting) return null;
-    state = state.copyWith(isSubmitting: true, clearSubmitError: true);
+    state = state.copyWith(
+      isSubmitting: true,
+      clearSubmitError: true,
+      clearReconciliationQuestion: true,
+    );
     try {
       final workspaceId = ref.read(activeWorkspaceIdProvider);
       final result = await ref
@@ -417,7 +509,18 @@ class PurchaseDraftController extends AutoDisposeNotifier<PurchaseDraftState> {
       state = state.copyWith(isSubmitting: false, confirmResult: result);
       return result;
     } on ApiException catch (e) {
-      // A 409 here means the fingerprint genuinely changed underneath an
+      // Build 3 closure: "I cannot tell which purchase / which line" is not a
+      // failure - nothing was written and the user is asked. The same draft
+      // (same key) is confirmed again with the answer.
+      final question = ReconciliationQuestion.fromDetail(e.detail);
+      if (question != null) {
+        state = state.copyWith(
+          isSubmitting: false,
+          reconciliationQuestion: question,
+        );
+        return null;
+      }
+      // Any other 409 means the fingerprint genuinely changed underneath an
       // unchanged key (should not happen given _touchAfterEdit, but is
       // reported honestly rather than silently retried automatically —
       // no hidden retry loop, matching the AI gateway's own philosophy).

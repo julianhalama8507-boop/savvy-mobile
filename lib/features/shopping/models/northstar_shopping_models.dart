@@ -87,6 +87,15 @@ bool _bool(Map<String, dynamic> j, String key) {
   throw FormatException('Missing or invalid "$key"');
 }
 
+/// A flag the backend contract documents with a default: absent = that
+/// default (the caller states it), present = must be a bool.
+bool? _optBool(Map<String, dynamic> j, String key) {
+  final v = j[key];
+  if (v == null) return null;
+  if (v is bool) return v;
+  throw FormatException('Invalid "$key"');
+}
+
 /// Exact uncovered demand of one backend Need — what a finish may allocate.
 class ProjectionAllocation {
   const ProjectionAllocation({
@@ -94,6 +103,7 @@ class ProjectionAllocation {
     required this.ownerId,
     required this.amount,
     required this.unit,
+    this.presence = false,
   });
 
   final String needId;
@@ -103,6 +113,12 @@ class ProjectionAllocation {
   final double amount;
   final String unit;
 
+  /// A PRESENCE need (a spice / small pantry item that is simply missing):
+  /// buying the product at all satisfies it. [amount] / [unit] are then the
+  /// authored culinary requirement, kept for the finish - never a purchase
+  /// amount and never shown.
+  final bool presence;
+
   factory ProjectionAllocation.fromJson(Object? raw) {
     final j = _map(raw, 'allocation');
     return ProjectionAllocation(
@@ -110,6 +126,7 @@ class ProjectionAllocation {
       ownerId: _optInt(j, 'owner_id'),
       amount: _number(j, 'amount'),
       unit: _string(j, 'unit'),
+      presence: _optBool(j, 'presence') ?? false,
     );
   }
 }
@@ -134,6 +151,8 @@ class NorthstarProjectionItem {
     required this.urgency,
     required this.householdTag,
     required this.allocations,
+    this.presenceOnly = false,
+    this.ingredientKind,
   });
 
   final String projectionKey;
@@ -154,6 +173,18 @@ class NorthstarProjectionItem {
   final NorthstarShoppingUrgency urgency;
   final bool householdTag;
   final List<ProjectionAllocation> allocations;
+
+  /// Every demand behind this row is a presence need: the row means ONE
+  /// container of the product (`buyAmount == 1`, no package size). It is
+  /// shown as "1 Packung", never as a gram / millilitre amount.
+  final bool presenceOnly;
+
+  /// `spice` | `pantry` for a presence-only row, else `null`.
+  final String? ingredientKind;
+
+  /// The confirmed package this row is bought in, or `false` when the package
+  /// size is unknown (it is never assumed).
+  bool get hasConfirmedPackage => packageSize != null && packagesToBuy != null;
 
   factory NorthstarProjectionItem.fromJson(Object? raw) {
     final j = _map(raw, 'projection item');
@@ -182,6 +213,8 @@ class NorthstarProjectionItem {
       allocations: List.unmodifiable(
         allocations.map(ProjectionAllocation.fromJson),
       ),
+      presenceOnly: _optBool(j, 'presence_only') ?? false,
+      ingredientKind: _optString(j, 'ingredient_kind'),
     );
   }
 }
@@ -281,8 +314,12 @@ class NorthstarFinishAllocation {
   Map<String, dynamic> toJson() => {'need_id': needId, 'amount': amount};
 }
 
-/// One confirmed purchase line. `price_per_unit` is ALWAYS `null`: the
-/// projection's estimate is an estimate, never a confirmed price.
+/// One confirmed purchase line.
+///
+/// Price truth: `price_per_unit` is ALWAYS `null` and [lineTotal] is ONLY what
+/// the user explicitly confirmed they paid for this line. The projection's
+/// estimate is an estimate - it is never sent as a price. Without a confirmed
+/// price the line stays unpriced and the backend leaves Finance untouched.
 class NorthstarFinishLine {
   const NorthstarFinishLine({
     required this.productKey,
@@ -290,11 +327,13 @@ class NorthstarFinishLine {
     required this.amount,
     required this.unit,
     required this.allocations,
+    this.lineTotal,
   });
 
   factory NorthstarFinishLine.fromProjectionItem(
-    NorthstarProjectionItem item,
-  ) => NorthstarFinishLine(
+    NorthstarProjectionItem item, {
+    double? confirmedLineTotal,
+  }) => NorthstarFinishLine(
     productKey: item.productKey,
     displayName: item.displayName,
     amount: item.buyAmount,
@@ -303,6 +342,7 @@ class NorthstarFinishLine {
       for (final a in item.allocations)
         NorthstarFinishAllocation(needId: a.needId, amount: a.amount),
     ],
+    lineTotal: confirmedLineTotal,
   );
 
   final String productKey;
@@ -311,12 +351,17 @@ class NorthstarFinishLine {
   final String unit;
   final List<NorthstarFinishAllocation> allocations;
 
+  /// What the user confirmed they paid for the whole line (EUR), or `null`.
+  final double? lineTotal;
+
   Map<String, dynamic> toJson() => {
     'product_key': productKey,
     'display_name': displayName,
     'amount': amount,
     'unit': unit,
     'price_per_unit': null,
+    // Cents-exact decimal string: the backend parses it as a Decimal.
+    if (lineTotal != null) 'line_total': lineTotal!.toStringAsFixed(2),
     'allocations': [for (final a in allocations) a.toJson()],
   };
 }
@@ -371,11 +416,26 @@ class NorthstarFinishResult {
     required this.inventoryItemIds,
     required this.fulfilments,
     required this.replayed,
+    this.purchaseId,
+    this.foodExpenseId,
+    this.foodExpenseAmount,
+    this.pricedLineCount = 0,
+    this.unpricedLineCount = 0,
   });
 
   final List<int> inventoryItemIds;
   final List<NorthstarFulfilmentResult> fulfilments;
   final bool replayed;
+
+  /// The canonical purchase this trip produced.
+  final String? purchaseId;
+
+  /// The food expense booked from the CONFIRMED-price food lines; `null` when
+  /// no confirmed food price exists (Finance was not touched).
+  final String? foodExpenseId;
+  final double? foodExpenseAmount;
+  final int pricedLineCount;
+  final int unpricedLineCount;
 
   factory NorthstarFinishResult.fromJson(Object? raw) {
     final j = _map(raw, 'finish result');
@@ -393,6 +453,11 @@ class NorthstarFinishResult {
         fulfilments.map(NorthstarFulfilmentResult.fromJson),
       ),
       replayed: _bool(j, 'replayed'),
+      purchaseId: _optString(j, 'purchase_id'),
+      foodExpenseId: _optString(j, 'food_expense_id'),
+      foodExpenseAmount: _optNumber(j, 'food_expense_amount'),
+      pricedLineCount: _optInt(j, 'priced_line_count') ?? 0,
+      unpricedLineCount: _optInt(j, 'unpriced_line_count') ?? 0,
     );
   }
 }

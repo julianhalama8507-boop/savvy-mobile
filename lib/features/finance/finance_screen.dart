@@ -56,12 +56,8 @@ class FinanceScreen extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(18, 18, 18, 4),
               child: WorldCardHeader(
                 title: 'Finanzen',
-                accent: SavvyWorld.finance.accent,
                 expanded: true,
                 toggleKey: const Key('finance-collapse-button'),
-                titleStyle: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
                 onToggle: () => Navigator.of(context).maybePop(),
               ),
             ),

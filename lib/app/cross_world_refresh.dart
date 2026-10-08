@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/commands/models/command_models.dart';
+import '../features/finance/state/finance_controller.dart';
 import '../features/kitchen/state/inventory_controller.dart';
 import '../features/meals/northstar/state/northstar_meal_controller.dart';
 import '../features/today/state/today_controller.dart';
@@ -30,10 +31,23 @@ Future<void> _refreshInventory(Ref ref) async {
   }
 }
 
-/// A confirmed shopping trip changed Inventory and Needs: the caller
-/// refreshes the projection itself; this refreshes Today and Inventory.
+Future<void> _refreshFinance(Ref ref) async {
+  if (ref.exists(financeControllerProvider)) {
+    // Background refresh: a failure keeps the overview the user can see.
+    await ref.read(financeControllerProvider.notifier).refreshOnActivation();
+  }
+}
+
+/// A confirmed shopping trip is ONE purchase on the backend: it changed
+/// Inventory and Needs, and - for every line with a confirmed price - Finance.
+/// The caller refreshes the projection itself; this refreshes Today,
+/// Inventory and Finance.
 Future<void> refreshAfterShoppingFinish(Ref ref) async {
-  await Future.wait([_refreshToday(ref), _refreshInventory(ref)]);
+  await Future.wait([
+    _refreshToday(ref),
+    _refreshInventory(ref),
+    _refreshFinance(ref),
+  ]);
 }
 
 /// Refreshes exactly what an executed command can have changed.
@@ -49,6 +63,9 @@ Future<void> refreshAfterCommand(Ref ref, CommandIntentType intent) async {
     case CommandIntentType.setPreference:
       await _refreshToday(ref);
     case CommandIntentType.correctInventory:
+    case CommandIntentType.markPantryMissing:
+      // "Pfeffer ist leer" can also use up the stock row: Inventory too. (The
+      // voice controller refreshes the shopping projection itself.)
       await Future.wait([_refreshToday(ref), _refreshInventory(ref)]);
     case CommandIntentType.logSnack:
       await _refreshToday(ref);

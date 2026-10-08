@@ -6,6 +6,7 @@ import '../features/capture/capture_zone.dart';
 import '../features/finance/finance_world_card.dart';
 import '../features/finance/state/finance_controller.dart';
 import '../features/meals/northstar/widgets/food_world_card.dart';
+import '../features/meals/northstar/widgets/meal_date_strip.dart';
 import '../features/shopping/shopping_world_card.dart';
 import '../features/undo/undo_button.dart';
 import 'global_header.dart';
@@ -15,6 +16,7 @@ import 'world_card_pager.dart';
 /// The POLAWARE root screen: ONE Scaffold with
 ///
 ///  * a persistent [GlobalHeader] (POLAWARE · date · Settings gear),
+///  * the [MealDateStrip] (today and the next five days),
 ///  * the reserved [UndoSlot] (the red X of the last reversible action),
 ///  * ONE large World Card whose content swipes between FOOD, SHOPPING and
 ///    FINANCE ([WorldCardPager]) with an accent glow behind it,
@@ -84,6 +86,7 @@ class _RootShellState extends ConsumerState<RootShell> {
             child: Column(
               children: [
                 const GlobalHeader(),
+                const MealDateStrip(),
                 const UndoSlot(),
                 Expanded(
                   child: WorldCardPager(

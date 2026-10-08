@@ -14,6 +14,43 @@ import '../state/purchase_draft_controller.dart';
 import 'barcode_capture_flow.dart';
 import 'purchase_line_edit_sheet.dart';
 import 'purchase_success_view.dart';
+import 'reconciliation_dialogs.dart';
+
+/// Confirms the draft and - only when the backend could not tell on its own
+/// whether (or how) the receipt belongs to a purchase that already exists -
+/// asks the user and confirms again with the answer. Each answer is the user's
+/// own; closing a question confirms nothing.
+Future<void> confirmPurchaseWithReconciliation(
+  BuildContext context,
+  WidgetRef ref,
+) async {
+  final controller = ref.read(purchaseDraftControllerProvider.notifier);
+  await controller.confirm();
+  // At most: which purchase? -> which lines? (a bounded number of rounds, so a
+  // misbehaving server can never keep the user in a loop).
+  for (var round = 0; round < 4; round++) {
+    if (!context.mounted) return;
+    final question =
+        ref.read(purchaseDraftControllerProvider).reconciliationQuestion;
+    if (question == null) return;
+    switch (question) {
+      case PurchaseChoiceQuestion():
+        final answer = await showPurchaseChoiceDialog(context, question);
+        if (answer == null) {
+          controller.dismissReconciliationQuestion();
+          return;
+        }
+        await controller.answerPurchaseChoice(answer.purchaseId);
+      case LineMappingQuestion():
+        final answers = await showLineMappingDialog(context, question);
+        if (answers == null) {
+          controller.dismissReconciliationQuestion();
+          return;
+        }
+        await controller.answerLineMapping(question, answers);
+    }
+  }
+}
 
 /// SPEC-024 — the ONE "Capture Purchase" screen. Starts empty with the
 /// three input methods (receipt photo / barcode / manual); as lines
@@ -24,9 +61,18 @@ import 'purchase_success_view.dart';
 class PurchaseCaptureScreen extends ConsumerStatefulWidget {
   /// [initialPhoto] opens the camera/gallery immediately (the global capture
   /// zone's "photo" entry); `null` shows the method chooser as before.
-  const PurchaseCaptureScreen({super.key, this.initialPhoto});
+  ///
+  /// [reconcileWithPurchaseId]: this capture is the receipt of a shopping trip
+  /// that was just finished - it enriches THAT purchase instead of becoming a
+  /// second one.
+  const PurchaseCaptureScreen({
+    super.key,
+    this.initialPhoto,
+    this.reconcileWithPurchaseId,
+  });
 
   final ImageSource? initialPhoto;
+  final String? reconcileWithPurchaseId;
 
   @override
   ConsumerState<PurchaseCaptureScreen> createState() =>
@@ -40,9 +86,16 @@ class _PurchaseCaptureScreenState extends ConsumerState<PurchaseCaptureScreen> {
     // SPEC-028: fires once per Capture Purchase screen entry.
     analytics.capture(const PurchaseCaptureStarted());
     final initial = widget.initialPhoto;
-    if (initial != null) {
+    final reconcile = widget.reconcileWithPurchaseId;
+    if (initial != null || reconcile != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _pickReceipt(initial);
+        if (!mounted) return;
+        if (reconcile != null) {
+          ref
+              .read(purchaseDraftControllerProvider.notifier)
+              .reconcileWithPurchase(reconcile);
+        }
+        if (initial != null) _pickReceipt(initial);
       });
     }
   }
@@ -385,12 +438,10 @@ class _DraftReviewBody extends ConsumerWidget {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
             child: FilledButton.icon(
+              key: const Key('purchase-confirm-button'),
               onPressed:
                   draft.canConfirm && !state.isSubmitting
-                      ? () =>
-                          ref
-                              .read(purchaseDraftControllerProvider.notifier)
-                              .confirm()
+                      ? () => confirmPurchaseWithReconciliation(context, ref)
                       : null,
               icon:
                   state.isSubmitting
@@ -470,7 +521,13 @@ class _DraftLineTile extends ConsumerWidget {
       );
     }
     if (line.memorySource != null && !line.isExcluded) {
-      subtitleParts.add('aus deiner Erinnerung');
+      // Shared knowledge is named as such - it is a suggestion to check, not
+      // something this user confirmed before.
+      subtitleParts.add(
+        line.memorySource == 'global_alias'
+            ? 'Vorschlag: von anderen bestätigt'
+            : 'aus deiner Erinnerung',
+      );
     }
     if (line.isExcluded) {
       subtitleParts.add(line.exclusionReason ?? 'ausgeschlossen');
@@ -478,10 +535,66 @@ class _DraftLineTile extends ConsumerWidget {
       subtitleParts.add('fehlende Angaben');
     }
 
+    final suggestions =
+        line.isExcluded ? const <String>[] : line.nameSuggestions;
+
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       color: line.isExcluded ? AppColors.surface.withValues(alpha: 0.6) : null,
-      child: ListTile(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _lineTile(context, ref, subtitleParts),
+          if (suggestions.isNotEmpty)
+            Padding(
+              key: Key('purchase-line-suggestions-${line.id}'),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Andere haben hier Unterschiedliches bestätigt – was ist es?',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      for (final name in suggestions)
+                        ActionChip(
+                          label: Text(name),
+                          // The pick is the user's explicit choice; it clears
+                          // the other candidates (see copyWith).
+                          onPressed:
+                              () => ref
+                                  .read(
+                                    purchaseDraftControllerProvider.notifier,
+                                  )
+                                  .updateLine(
+                                    line.id,
+                                    (l) => l.copyWith(itemName: name),
+                                  ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _lineTile(
+    BuildContext context,
+    WidgetRef ref,
+    List<String> subtitleParts,
+  ) {
+    return ListTile(
         onTap: () => showEditLineSheet(context, line),
         title: Text(
           (line.itemName?.trim().isNotEmpty ?? false)
@@ -514,7 +627,6 @@ class _DraftLineTile extends ConsumerWidget {
                 .setLineIncluded(line.id, line.isExcluded);
           },
         ),
-      ),
     );
   }
 

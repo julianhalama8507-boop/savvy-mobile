@@ -2,10 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:savvy/core/audio/audio_capture_controller.dart';
 import 'package:savvy/core/cache/resolution_cache.dart';
+import 'package:savvy/core/network/api_exception.dart';
+import 'package:savvy/core/observability/analytics.dart';
+import 'package:savvy/core/observability/analytics_events.dart';
 import 'package:savvy/features/auth/state/session_controller.dart';
 import 'package:savvy/features/capture/capture_navigation.dart';
 import 'package:savvy/features/capture/capture_zone.dart';
@@ -19,6 +23,7 @@ import 'package:savvy/features/undo/undo_button.dart';
 import 'package:savvy/features/undo/undo_controller.dart';
 import 'package:savvy/features/voice/data/transcription_repository.dart';
 
+import 'support/fake_analytics.dart';
 import 'support/fake_voice.dart';
 import 'support/nested_overrides.dart';
 import 'support/northstar_fixtures.dart';
@@ -299,10 +304,10 @@ void main() {
         );
 
         expect(
-          find.byTooltip('Produkt erfassen: Foto, Barcode oder QR-Code'),
+          find.byTooltip('Produkt scannen: Barcode oder QR-Code'),
           findsOneWidget,
         );
-        expect(find.byTooltip('Kassenbon erfassen'), findsOneWidget);
+        expect(find.byTooltip('Kassenbon fotografieren'), findsOneWidget);
         expect(find.byTooltip('Mikrofon gedrückt halten'), findsOneWidget);
         // The zone never spans the screen like a pill.
         final zone = tester.getRect(find.byKey(const Key('capture-zone')));
@@ -658,12 +663,350 @@ void main() {
         await gesture.up();
         await _settle(tester, 12);
 
-        expect(find.textContaining('nicht verfügbar'), findsOneWidget);
+        // Honest AND specific: the server has no speech-to-text - this is
+        // not presented as a device problem or a generic "unavailable".
+        expect(find.textContaining('nicht eingerichtet'), findsOneWidget);
+        expect(find.textContaining('nicht an deinem Gerät'), findsOneWidget);
         expect(rig.commands.extracted, isEmpty);
         expect(rig.voice.busy, isFalse);
         await _drain(tester);
       },
     );
+  });
+
+  group('Build 3 - voice root causes and diagnostics', () {
+    late FakeAnalytics events;
+
+    setUp(() => analytics = events = FakeAnalytics());
+    tearDown(() => analytics = const NoOpAnalytics());
+
+    List<VoiceCommandFailed> failures() =>
+        events.captured.whereType<VoiceCommandFailed>().toList();
+
+    testWidgets(
+      'first use: the permission dialog never leaves a silent, aborted recording',
+      (tester) async {
+        // Not asked yet: the silent check says no, the system dialog grants it.
+        final audio = FakeAudioRecorderBackend()..alreadyGranted = false;
+        final rig = await _pump(tester, audio: audio);
+
+        final gesture = await tester.startGesture(tester.getCenter(_mic));
+        await tester.pump(kHoldToRecordThreshold);
+        // The system alert takes the touch away from the app.
+        await gesture.cancel();
+        await _settle(tester);
+
+        expect(audio.permissionRequests, [true], reason: 'asked exactly once');
+        expect(audio.startCount, 0, reason: 'nothing records behind the alert');
+        expect(rig.voice.busy, isFalse);
+        expect(
+          find.textContaining('Mikrofon ist jetzt erlaubt'),
+          findsOneWidget,
+          reason: 'the user is told what to do next',
+        );
+        expect(failures(), isEmpty, reason: 'a granted permission is no failure');
+
+        // Second hold: permission is there, the recording simply starts.
+        audio.alreadyGranted = true;
+        final again = await _holdUntilRecording(tester, rig);
+        expect(audio.startCount, 1);
+        await again.cancel();
+        await _drain(tester);
+      },
+    );
+
+    testWidgets(
+      'a transient system overlay (inactive) does not abort; leaving the app does',
+      (tester) async {
+        final rig = await _pump(tester);
+        final gesture = await _holdUntilRecording(tester, rig);
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        await _settle(tester);
+        expect(rig.voice.phase, VoicePhase.recording);
+        expect(rig.audio.cancelCount, 0);
+
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        await _settle(tester);
+        expect(rig.voice.busy, isFalse, reason: 'no background recording');
+        expect(rig.audio.cancelCount, 1);
+        expect(rig.transcription.uploaded, isEmpty);
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await gesture.cancel();
+        await _drain(tester);
+      },
+    );
+
+    Future<_Rig> speakInto(
+      WidgetTester tester, {
+      FakeAudioRecorderBackend? audio,
+      void Function(_Rig rig)? arrange,
+    }) async {
+      final rig = await _pump(tester, audio: audio);
+      arrange?.call(rig);
+      final gesture = await _holdUntilRecording(tester, rig);
+      rig.audio.emitSeconds(1.2);
+      await gesture.up();
+      await _settle(tester, 12);
+      return rig;
+    }
+
+    TranscriptionResult unavailable(String code) => TranscriptionResult(
+      transcript: '',
+      status: 'unavailable',
+      provider: 'unavailable',
+      degraded: true,
+      requestId: 'r',
+      errorCode: code,
+    );
+
+    for (final (code, text, failure) in const [
+      ('ai_timeout', 'zu lange gebraucht', VoiceFailureCode.timeout),
+      (
+        'ai_model_unavailable',
+        'nicht eingerichtet',
+        VoiceFailureCode.transcriptionBackendFailed,
+      ),
+      (
+        'ai_provider_auth',
+        'nicht eingerichtet',
+        VoiceFailureCode.transcriptionBackendFailed,
+      ),
+      (
+        'ai_audio_rejected',
+        'konnte nicht verarbeitet werden',
+        VoiceFailureCode.transcriptionBackendFailed,
+      ),
+      (
+        'ai_provider_rate_limited',
+        'überlastet',
+        VoiceFailureCode.transcriptionBackendFailed,
+      ),
+      (
+        'ai_provider_unreachable',
+        'nicht erreichbar',
+        VoiceFailureCode.transcriptionBackendFailed,
+      ),
+    ]) {
+      testWidgets('backend says $code -> its own message and diagnostic', (
+        tester,
+      ) async {
+        final rig = await speakInto(
+          tester,
+          arrange: (rig) => rig.transcription.nextResult = unavailable(code),
+        );
+        expect(find.textContaining(text), findsOneWidget);
+        expect(rig.commands.extracted, isEmpty);
+        expect(rig.commands.executed, isEmpty);
+        final event = failures().single;
+        expect(event.code, failure);
+        expect(event.properties['backend_code'], code);
+        await _drain(tester);
+      });
+    }
+
+    testWidgets('upload timeout, lost connection and refused audio differ', (
+      tester,
+    ) async {
+      for (final (error, expected) in [
+        (
+          const ApiException(
+            message: 'x',
+            isTimeout: true,
+            isConnectionError: true,
+          ),
+          VoiceFailureCode.timeout,
+        ),
+        (
+          const ApiException(message: 'x', isConnectionError: true),
+          VoiceFailureCode.uploadFailed,
+        ),
+        (
+          const ApiException(message: 'x', statusCode: 415),
+          VoiceFailureCode.uploadFailed,
+        ),
+        (
+          const ApiException(message: 'x', statusCode: 500),
+          VoiceFailureCode.transcriptionBackendFailed,
+        ),
+        (
+          const FormatException('malformed'),
+          VoiceFailureCode.aiParseFailed,
+        ),
+      ]) {
+        events.captured.clear();
+        final rig = await speakInto(
+          tester,
+          arrange: (rig) => rig.transcription.failWith = error,
+        );
+        expect(failures().single.code, expected, reason: '$error');
+        expect(rig.voice.busy, isFalse);
+        expect(rig.commands.executed, isEmpty);
+        await _drain(tester);
+      }
+    });
+
+    testWidgets('a recorder that cannot start names the audio session', (
+      tester,
+    ) async {
+      final audio =
+          FakeAudioRecorderBackend()
+            ..failStartWith = PlatformException(
+              code: 'record',
+              message: 'Failed to start recording',
+              details: 'setActive: The operation could not be completed',
+            );
+      final rig = await _pump(tester, audio: audio);
+      final gesture = await tester.startGesture(tester.getCenter(_mic));
+      await tester.pump(kHoldToRecordThreshold);
+      await _settle(tester);
+      await gesture.up();
+      await _settle(tester);
+
+      expect(find.textContaining('Mikrofon ist gerade belegt'), findsOneWidget);
+      expect(failures().single.code, VoiceFailureCode.audioSessionFailed);
+      expect(rig.voice.busy, isFalse);
+
+      // Any other start error is a recorder initialisation failure.
+      events.captured.clear();
+      audio.failStartWith = StateError('no input node');
+      final second = await tester.startGesture(tester.getCenter(_mic));
+      await tester.pump(kHoldToRecordThreshold);
+      await _settle(tester);
+      await second.up();
+      await _settle(tester);
+      expect(failures().single.code, VoiceFailureCode.recorderInitFailed);
+      await _drain(tester);
+    });
+
+    testWidgets('an empty recording and a failed write are their own stages', (
+      tester,
+    ) async {
+      final rig = await _pump(tester);
+      final gesture = await _holdUntilRecording(tester, rig);
+      rig.audio.emitSeconds(0.2);
+      await gesture.up();
+      await _settle(tester, 12);
+      expect(failures().single.code, VoiceFailureCode.emptyRecording);
+      await _drain(tester);
+
+      events.captured.clear();
+      await speakInto(
+        tester,
+        arrange:
+            (rig) => rig.commands.onExecute = (_) async => throw serverError(),
+      );
+      expect(failures().single.code, VoiceFailureCode.persistenceFailed);
+      await _drain(tester);
+    });
+
+    test('diagnostics never carry free text', () {
+      const event = VoiceCommandFailed(
+        code: VoiceFailureCode.transcriptionBackendFailed,
+        backendCode: 'the provider said: sk-secret, transcript "Pfeffer"',
+        httpStatus: 502,
+      );
+      expect(event.properties, {
+        'code': 'transcription_backend_failed',
+        'backend_code': 'other',
+        'http_status': 502,
+      });
+      expect(
+        classifyRecorderStartError(
+          PlatformException(code: 'record', details: 'setCategory: failed'),
+        ),
+        AudioCaptureFailure.audioSession,
+      );
+      expect(
+        classifyRecorderStartError(Exception('boom')),
+        AudioCaptureFailure.recorderInit,
+      );
+    });
+
+    testWidgets('"Ich brauche Pfeffer" is applied directly, with one Undo', (
+      tester,
+    ) async {
+      final rig = await speakInto(
+        tester,
+        arrange: (rig) {
+          rig.transcription.nextResult = okTranscript('Ich brauche Pfeffer');
+          rig.commands.onExtract =
+              (_) async => _extraction(
+                provider: 'deterministic',
+                intent: {
+                  'intent_type': 'mark_pantry_missing',
+                  'confidence': 'high',
+                  'item_name': 'Pfeffer',
+                },
+              );
+        },
+      );
+      // No confirmation step for an unambiguous, reversible command.
+      expect(rig.voice.phase, VoicePhase.done);
+      expect(find.byKey(const Key('voice-confirm')), findsNothing);
+      expect(find.text('Pfeffer steht auf dem Einkauf'), findsOneWidget);
+      final sent = rig.commands.executed.single;
+      expect(sent.intent.intentType, CommandIntentType.markPantryMissing);
+      expect(sent.intent.toJson().containsKey('amount'), isFalse);
+      expect(sent.confirmed, isFalse);
+      expect(rig.undo.current, isNotNull);
+      expect(failures(), isEmpty);
+      await _drain(tester);
+    });
+
+    testWidgets('"Pfeffer ist leer" offers no half Undo', (tester) async {
+      final rig = await speakInto(
+        tester,
+        arrange: (rig) {
+          rig.commands.onExtract =
+              (_) async => _extraction(
+                intent: {
+                  'intent_type': 'mark_pantry_missing',
+                  'confidence': 'high',
+                  'item_name': 'Pfeffer',
+                  'inventory_operation': 'remove',
+                },
+              );
+        },
+      );
+      expect(
+        find.text('Pfeffer ist leer – steht auf dem Einkauf'),
+        findsOneWidget,
+      );
+      expect(rig.undo.current, isNull);
+      await _drain(tester);
+    });
+
+    testWidgets('an ambiguous pantry request asks instead of guessing', (
+      tester,
+    ) async {
+      final rig = await speakInto(
+        tester,
+        arrange: (rig) {
+          rig.commands.onExtract =
+              (_) async => _extraction(
+                intent: {
+                  'intent_type': 'mark_pantry_missing',
+                  'confidence': 'high',
+                  'item_name': 'Milch',
+                },
+                preparation: _prep(
+                  status: 'needs_resolution',
+                  nextAction: 'none',
+                  reason: 'not_a_pantry_product',
+                ),
+              );
+        },
+      );
+      expect(find.textContaining('Wie viel brauchst du?'), findsOneWidget);
+      expect(rig.commands.executed, isEmpty);
+      await _drain(tester);
+    });
   });
 
   group('direct apply', () {

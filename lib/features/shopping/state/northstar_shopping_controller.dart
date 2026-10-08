@@ -19,9 +19,11 @@ class NorthstarShoppingState {
     required this.scope,
     required this.projection,
     this.selectedKeys = const <String>{},
+    this.confirmedTotals = const <String, double>{},
     this.finishing = false,
     this.finishError,
     this.lastFinishReplayed = false,
+    this.lastFinish,
   });
 
   final NorthstarShoppingScope scope;
@@ -29,9 +31,28 @@ class NorthstarShoppingState {
 
   /// `projection_key`s of the rows the user ticked for this trip.
   final Set<String> selectedKeys;
+
+  /// What the user CONFIRMED they paid per ticked row (`projection_key` ->
+  /// EUR for the whole row). Only explicit user input ever lands here - never
+  /// the projection's estimate. A row without an entry is finished unpriced.
+  final Map<String, double> confirmedTotals;
   final bool finishing;
   final String? finishError;
   final bool lastFinishReplayed;
+
+  /// The backend's answer to the last accepted finish (what was booked).
+  final NorthstarFinishResult? lastFinish;
+
+  /// Sum of the confirmed prices of the ticked rows, or `null` when none of
+  /// them has a confirmed price.
+  double? get confirmedTotal {
+    double? sum;
+    for (final key in selectedKeys) {
+      final value = confirmedTotals[key];
+      if (value != null) sum = (sum ?? 0) + value;
+    }
+    return sum;
+  }
 
   List<NorthstarProjectionItem> get selectedItems {
     final data = projection.valueOrNull;
@@ -46,17 +67,21 @@ class NorthstarShoppingState {
     NorthstarShoppingScope? scope,
     AsyncValue<NorthstarShoppingProjection>? projection,
     Set<String>? selectedKeys,
+    Map<String, double>? confirmedTotals,
     bool? finishing,
     String? finishError,
     bool clearFinishError = false,
     bool? lastFinishReplayed,
+    NorthstarFinishResult? lastFinish,
   }) => NorthstarShoppingState(
     scope: scope ?? this.scope,
     projection: projection ?? this.projection,
     selectedKeys: selectedKeys ?? this.selectedKeys,
+    confirmedTotals: confirmedTotals ?? this.confirmedTotals,
     finishing: finishing ?? this.finishing,
     finishError: clearFinishError ? null : (finishError ?? this.finishError),
     lastFinishReplayed: lastFinishReplayed ?? this.lastFinishReplayed,
+    lastFinish: lastFinish ?? this.lastFinish,
   );
 }
 
@@ -105,16 +130,47 @@ class NorthstarShoppingController
 
   void toggleSelected(String projectionKey) {
     final next = {...state.selectedKeys};
-    if (!next.remove(projectionKey)) next.add(projectionKey);
+    final totals = {...state.confirmedTotals};
+    // Un-ticking a row drops its confirmed price with it.
+    if (next.remove(projectionKey)) {
+      totals.remove(projectionKey);
+    } else {
+      next.add(projectionKey);
+    }
     _finishKey = null;
     _finishSignature = null;
-    state = state.copyWith(selectedKeys: next, clearFinishError: true);
+    state = state.copyWith(
+      selectedKeys: next,
+      confirmedTotals: totals,
+      clearFinishError: true,
+    );
   }
 
   void clearSelection() {
     _finishKey = null;
     _finishSignature = null;
-    state = state.copyWith(selectedKeys: const {}, clearFinishError: true);
+    state = state.copyWith(
+      selectedKeys: const {},
+      confirmedTotals: const {},
+      clearFinishError: true,
+    );
+  }
+
+  /// Records (or with `null` removes) what the user confirmed they paid for a
+  /// ticked row. Ignored for rows that are not ticked or while finishing; a
+  /// negative or non-finite amount is never stored.
+  void setConfirmedTotal(String projectionKey, double? total) {
+    if (state.finishing || !state.selectedKeys.contains(projectionKey)) return;
+    final totals = {...state.confirmedTotals};
+    if (total == null) {
+      totals.remove(projectionKey);
+    } else {
+      if (!total.isFinite || total < 0) return;
+      totals[projectionKey] = (total * 100).round() / 100;
+    }
+    _finishKey = null;
+    _finishSignature = null;
+    state = state.copyWith(confirmedTotals: totals, clearFinishError: true);
   }
 
   Future<void> _load({bool silent = false}) async {
@@ -133,6 +189,10 @@ class NorthstarShoppingController
       state = state.copyWith(
         projection: AsyncValue.data(data),
         selectedKeys: kept,
+        confirmedTotals: {
+          for (final e in state.confirmedTotals.entries)
+            if (kept.contains(e.key)) e.key: e.value,
+        },
       );
     } catch (error, stack) {
       if (_disposed || generation != _generation) return;
@@ -158,7 +218,11 @@ class NorthstarShoppingController
 
     final scope = state.scope;
     final lines = [
-      for (final i in items) NorthstarFinishLine.fromProjectionItem(i),
+      for (final i in items)
+        NorthstarFinishLine.fromProjectionItem(
+          i,
+          confirmedLineTotal: state.confirmedTotals[i.projectionKey],
+        ),
     ];
     final signature = jsonEncode([
       scope.wire,
@@ -186,15 +250,17 @@ class NorthstarShoppingController
       state = state.copyWith(
         finishing: false,
         selectedKeys: const {},
+        confirmedTotals: const {},
         lastFinishReplayed: result.replayed,
+        lastFinish: result,
       );
       await _load(silent: true);
       if (_disposed) return true;
       try {
         await refreshAfterShoppingFinish(ref);
       } catch (_) {
-        // Secondary refresh only: Today / Inventory surface their own error
-        // state; the accepted purchase must not be reported as failed.
+        // Secondary refresh only: Today / Inventory / Finance surface their
+        // own error state; the accepted purchase must not be reported as failed.
       }
       return true;
     } catch (error) {

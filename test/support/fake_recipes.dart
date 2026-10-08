@@ -17,6 +17,9 @@ Recipe testRecipe({
   double carbs = 40,
   double fat = 10,
   String? dietaryTag,
+  bool isGlobal = false,
+  bool isUserVariant = false,
+  Set<String> nameOnly = const {},
 }) => Recipe(
   id: id,
   workspaceId: 'ws-recipes-test',
@@ -38,8 +41,14 @@ Recipe testRecipe({
         displayName: ingredients[i].$1,
         quantity: ingredients[i].$2,
         unit: ingredients[i].$3,
+        showQuantity: !nameOnly.contains(ingredients[i].$1),
+        ingredientKind: nameOnly.contains(ingredients[i].$1) ? 'spice' : null,
       ),
   ],
+  isGlobal: isGlobal,
+  catalogKey: isGlobal ? 'catalog-$id' : null,
+  isUserVariant: isUserVariant,
+  variantRevision: isUserVariant ? 1 : null,
 );
 
 StarterRecipe testStarter({
@@ -225,6 +234,16 @@ class FakeRecipesRepository implements RecipesRepository {
     return imported;
   }
 
+  // updateRecipe / deleteRecipe / resetRecipeVariant
+  final List<({String recipeId, String? name})> updateCalls = [];
+  final List<String> deletedIds = [];
+  final List<String> resetIds = [];
+
+  /// The canonical recipes the backend serves again after a variant reset.
+  final Map<String, Recipe> originals = {};
+
+  /// Like the backend: editing a GLOBAL recipe answers with the caller's own
+  /// version of it (the canonical recipe itself is untouched).
   @override
   Future<Recipe> updateRecipe(
     String workspaceId,
@@ -233,11 +252,45 @@ class FakeRecipesRepository implements RecipesRepository {
     int? servings,
     List<RecipeIngredientDraft>? ingredients,
     RecipeNutritionDraft? nutrition,
-  }) async => throw UnimplementedError();
+  }) async {
+    updateCalls.add((recipeId: recipeId, name: name));
+    final index = recipes.indexWhere((r) => r.id == recipeId);
+    final current = recipes[index];
+    if (current.isGlobal) originals.putIfAbsent(recipeId, () => current);
+    final updated = testRecipe(
+      id: current.id,
+      name: name ?? current.name,
+      servings: servings ?? current.servings,
+      ingredients: [
+        if (ingredients != null)
+          for (final i in ingredients) (i.displayName, i.quantity, i.unit)
+        else
+          for (final i in current.ingredients)
+            (i.displayName, i.quantity, i.unit),
+      ],
+      kcal: nutrition?.kcal ?? current.defaultKcal,
+      protein: nutrition?.proteinG ?? current.defaultProteinG,
+      isGlobal: current.isGlobal,
+      isUserVariant: current.isGlobal,
+    );
+    recipes[index] = updated;
+    return updated;
+  }
 
   @override
-  Future<void> deleteRecipe(String workspaceId, String recipeId) async =>
-      throw UnimplementedError();
+  Future<void> deleteRecipe(String workspaceId, String recipeId) async {
+    deletedIds.add(recipeId);
+    recipes.removeWhere((r) => r.id == recipeId);
+  }
+
+  @override
+  Future<void> resetRecipeVariant(String workspaceId, String recipeId) async {
+    resetIds.add(recipeId);
+    final original = originals[recipeId];
+    if (original == null) return;
+    final index = recipes.indexWhere((r) => r.id == recipeId);
+    if (index >= 0) recipes[index] = original;
+  }
 
   @override
   Future<void> planMealForRecipe(

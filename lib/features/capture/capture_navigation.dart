@@ -54,14 +54,37 @@ Future<void> refreshAfterCapture(ProviderContainer container) async {
 }
 
 /// The right-hand entry: the existing purchase/receipt capture flow.
+///
+/// [reconcileWithPurchaseId]: the capture is the receipt of that already
+/// existing purchase (a just finished shopping trip) - see
+/// [PurchaseCaptureScreen].
 Future<void> openReceiptCapture(
   BuildContext context, {
   ImageSource? initialPhoto,
+  String? reconcileWithPurchaseId,
+}) => openReceiptCaptureOn(
+  Navigator.of(context),
+  ProviderScope.containerOf(context),
+  initialPhoto: initialPhoto,
+  reconcileWithPurchaseId: reconcileWithPurchaseId,
+);
+
+/// [openReceiptCapture] for a caller that outlives its own widget (a snackbar
+/// action): the navigator and the container are captured while the widget is
+/// still mounted.
+Future<void> openReceiptCaptureOn(
+  NavigatorState navigator,
+  ProviderContainer container, {
+  ImageSource? initialPhoto,
+  String? reconcileWithPurchaseId,
 }) async {
-  final container = ProviderScope.containerOf(context);
-  await Navigator.of(context).push<void>(
+  await navigator.push<void>(
     MaterialPageRoute(
-      builder: (_) => PurchaseCaptureScreen(initialPhoto: initialPhoto),
+      builder:
+          (_) => PurchaseCaptureScreen(
+            initialPhoto: initialPhoto,
+            reconcileWithPurchaseId: reconcileWithPurchaseId,
+          ),
     ),
   );
   await refreshAfterCapture(container);

@@ -8,6 +8,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../models/northstar_meal_models.dart';
 import '../scheduling/meal_time_recommender.dart';
 import '../state/northstar_meal_controller.dart';
+import 'meal_date_strip.dart';
 import 'meal_edit_sheet.dart';
 
 String formatMealAmount(double value) {
@@ -16,6 +17,25 @@ String formatMealAmount(double value) {
           ? value.toStringAsFixed(0)
           : value.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '');
   return text.replaceAll('.', ',');
+}
+
+/// The amount shown next to an ingredient, or `null` when the backend says the
+/// line is shown by NAME only (an authored spice: "Pfeffer", never
+/// "Pfeffer 3 ml"). The decision is the backend's - never a guess from the name.
+String? mealLineAmountText(MealLine line) =>
+    line.showQuantity ? '${formatMealAmount(line.quantity)} ${line.unit}' : null;
+
+/// The confirmed package behind an executable amount ("1 × 500 g · Bedarf
+/// 450 g"), or `null` when no package was applied. Nothing is derived here:
+/// count, size and the original demand all come from the backend snapshot.
+String? mealLinePackageText(MealLine line) {
+  if (!line.hasPackage || !line.showQuantity) return null;
+  final package =
+      '${line.packageCount} × ${formatMealAmount(line.packageSizeAmount!)} '
+      '${line.packageSizeUnit}';
+  final authored = line.authoredQuantity;
+  if (authored == null || authored == line.quantity) return package;
+  return '$package · Bedarf ${formatMealAmount(authored)} ${line.unit}';
 }
 
 /// The concrete meal decision: Breakfast / Lunch / Dinner in ONE card, a
@@ -62,6 +82,13 @@ Future<void> openMealFullscreen(BuildContext context) =>
       builder: (_) => const MealFullscreenScreen(),
     );
 
+/// Below this body height (per unit of text scale) the slot selector scrolls
+/// WITH the content instead of staying pinned above it. On a small phone at a
+/// large accessibility text size the pinned header + selector alone would not
+/// fit the card; scrolling them keeps every control reachable instead of
+/// overflowing.
+const double mealPinnedSelectorMinHeight = 220;
+
 class MealSurfaceBody extends ConsumerWidget {
   const MealSurfaceBody({
     super.key,
@@ -77,7 +104,6 @@ class MealSurfaceBody extends ConsumerWidget {
     final state = ref.watch(northstarMealControllerProvider);
     final controller = ref.read(northstarMealControllerProvider.notifier);
     final theme = Theme.of(context);
-    final accent = SavvyWorld.dashboard.accent;
     final slot = state.selectedSlot;
 
     final Widget content;
@@ -107,41 +133,65 @@ class MealSurfaceBody extends ConsumerWidget {
               ),
             );
 
-    return Column(
-      mainAxisSize: fillHeight ? MainAxisSize.max : MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        WorldCardHeader(
-          title: 'DEIN ESSEN',
-          accent: accent,
-          expanded: expanded,
-          toggleKey: Key(
-            expanded ? 'meal-collapse-button' : 'meal-fullscreen-button',
-          ),
-          onToggle:
-              () =>
-                  expanded
-                      ? Navigator.of(context).maybePop()
-                      : openMealFullscreen(context),
-        ),
-        const SizedBox(height: 4),
-        _SlotSelector(selected: state.selected, onSelected: controller.select),
-        const SizedBox(height: 14),
-        if (fillHeight)
-          Expanded(
-            child: SingleChildScrollView(
-              key: const Key('meal-scroll'),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [content, if (actionError != null) actionError],
-              ),
-            ),
-          )
-        else ...[
+    final header = WorldCardHeader(
+      title: 'Dein Essen',
+      expanded: expanded,
+      toggleKey: Key(
+        expanded ? 'meal-collapse-button' : 'meal-fullscreen-button',
+      ),
+      onToggle:
+          () =>
+              expanded
+                  ? Navigator.of(context).maybePop()
+                  : openMealFullscreen(context),
+    );
+    final selector = _SlotSelector(
+      selected: state.selected,
+      onSelected: controller.select,
+    );
+
+    if (!fillHeight) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          header,
+          const SizedBox(height: 4),
+          selector,
+          const SizedBox(height: 14),
           content,
           if (actionError != null) actionError,
         ],
-      ],
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scale = MediaQuery.textScalerOf(context).scale(1);
+        final pinSelector =
+            constraints.maxHeight >= mealPinnedSelectorMinHeight * scale;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            header,
+            const SizedBox(height: 4),
+            if (pinSelector) ...[selector, const SizedBox(height: 14)],
+            Expanded(
+              child: SingleChildScrollView(
+                key: const Key('meal-scroll'),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (!pinSelector) ...[selector, const SizedBox(height: 14)],
+                    content,
+                    if (actionError != null) actionError,
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -289,23 +339,55 @@ class _SlotContent extends ConsumerWidget {
               ),
               keyValue: 'meal-daily-share',
             ),
-            if (meal.isPrepFollowUp)
+            if (meal.isBatchCook)
               _Fact(
                 icon: Icons.inventory_2_outlined,
-                text: 'Meal Prep',
+                text: 'Meal Prep · ${meal.batchPortions} Mahlzeiten',
                 keyValue: 'meal-prep-badge',
+              )
+            else if (meal.isPreparedPortion)
+              _Fact(
+                icon: Icons.inventory_2_outlined,
+                text:
+                    meal.prepCookDate == null
+                        ? 'Meal Prep · vorbereitet'
+                        : 'Meal Prep · gekocht ${mealShortDate(meal.prepCookDate!)}',
+                keyValue: 'meal-prep-badge',
+              ),
+            if (meal.isFuture)
+              _Fact(
+                icon: Icons.event_rounded,
+                text: 'Vorschau · ${mealShortDate(meal.date)}',
+                keyValue: 'meal-future-preview',
+              ),
+            if (meal.nutritionPrecision == 'uncertain')
+              const _Fact(
+                icon: Icons.info_outline_rounded,
+                text: 'Nährwerte ungefähr (ganze Packung)',
+                keyValue: 'meal-nutrition-uncertain',
               ),
           ],
         ),
         const SizedBox(height: 14),
         Text(
-          'ZUTATEN',
+          meal.isBatchCook
+              ? 'ZUTATEN FÜR ${meal.batchPortions} MAHLZEITEN'
+              : 'ZUTATEN',
+          key: const Key('meal-ingredients-title'),
           style: theme.textTheme.labelMedium?.copyWith(
             color: AppColors.textMuted,
           ),
         ),
         const SizedBox(height: 6),
-        if (meal.lines.isEmpty)
+        if (meal.isPreparedPortion && meal.lines.isEmpty)
+          Text(
+            'Schon vorbereitet – für diese Portion musst du nichts kochen.',
+            key: const Key('meal-prepared-portion'),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: AppColors.textMuted,
+            ),
+          )
+        else if (meal.lines.isEmpty)
           Text(
             'Für dieses Essen sind keine Zutaten hinterlegt.',
             style: theme.textTheme.bodySmall?.copyWith(
@@ -314,34 +396,7 @@ class _SlotContent extends ConsumerWidget {
           )
         else
           for (final line in visibleLines)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Text(
-                      line.isOptional
-                          ? '${line.displayName} (optional)'
-                          : line.displayName,
-                      style: theme.textTheme.bodyMedium,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '${formatMealAmount(line.quantity)} ${line.unit}',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color:
-                          line.transformation == 'unchanged' ||
-                                  line.transformation == 'scaled'
-                              ? AppColors.textPrimary
-                              : accent,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            _IngredientRow(line: line, accent: accent),
         if (hiddenLines > 0)
           TextButton(
             key: const Key('meal-more-ingredients'),
@@ -373,6 +428,68 @@ class _SlotContent extends ConsumerWidget {
         else
           _MealActions(meal: meal, busy: busy),
       ],
+    );
+  }
+}
+
+/// One ingredient: the name, and - unless the backend marks the line as
+/// name-only (a spice) - its executable amount. A package that rounded the
+/// amount is stated beneath the name, so "500 g" is never unexplained.
+class _IngredientRow extends StatelessWidget {
+  const _IngredientRow({required this.line, required this.accent});
+
+  final MealLine line;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final amount = mealLineAmountText(line);
+    final package = mealLinePackageText(line);
+    return Padding(
+      key: Key('meal-line-${line.position}'),
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  line.isOptional
+                      ? '${line.displayName} (optional)'
+                      : line.displayName,
+                  style: theme.textTheme.bodyMedium,
+                ),
+                if (package != null)
+                  Text(
+                    package,
+                    key: Key('meal-line-package-${line.position}'),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (amount != null) ...[
+            const SizedBox(width: 8),
+            Text(
+              amount,
+              key: Key('meal-line-amount-${line.position}'),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+                color:
+                    line.transformation == 'unchanged' ||
+                            line.transformation == 'scaled'
+                        ? AppColors.textPrimary
+                        : accent,
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -420,13 +537,16 @@ class _MealActions extends ConsumerWidget {
                   : () => showMealEditSheet(context),
           icon: const Icon(Icons.edit_rounded, size: 22),
         ),
-        const SizedBox(width: 16),
+        // The gaps give way before a 48 px target ever leaves the card.
+        const Flexible(child: SizedBox(width: 16)),
         IconButton.outlined(
           key: const Key('meal-refresh-button'),
           tooltip: 'Neu vorschlagen',
           constraints: _size,
+          // A prepared Meal Prep portion has no variant of its own but can
+          // still be replaced (the backend detaches it from the batch).
           onPressed:
-              busy || meal.variantId == null
+              busy || (meal.variantId == null && !meal.isPreparedPortion)
                   ? null
                   : () async {
                     final status = await controller.refreshMeal();
@@ -446,24 +566,28 @@ class _MealActions extends ConsumerWidget {
                   },
           icon: const Icon(Icons.autorenew_rounded, size: 22),
         ),
-        const SizedBox(width: 16),
-        IconButton.filled(
-          key: const Key('meal-done-button'),
-          tooltip: 'Erledigt',
-          constraints: _size,
-          style: IconButton.styleFrom(
-            backgroundColor: accent,
-            foregroundColor: AppColors.background,
+        // A future day is a plan preview: it can be replaced or edited, but
+        // there is nothing to complete yet - so there is no Done control.
+        if (!meal.isFuture) ...[
+          const Flexible(child: SizedBox(width: 16)),
+          IconButton.filled(
+            key: const Key('meal-done-button'),
+            tooltip: 'Erledigt',
+            constraints: _size,
+            style: IconButton.styleFrom(
+              backgroundColor: accent,
+              foregroundColor: AppColors.background,
+            ),
+            onPressed:
+                busy
+                    ? null
+                    : () async {
+                      HapticFeedback.lightImpact();
+                      await controller.markDone();
+                    },
+            icon: const Icon(Icons.check_rounded, size: 24),
           ),
-          onPressed:
-              busy
-                  ? null
-                  : () async {
-                    HapticFeedback.lightImpact();
-                    await controller.markDone();
-                  },
-          icon: const Icon(Icons.check_rounded, size: 24),
-        ),
+        ],
       ],
     );
   }

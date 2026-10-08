@@ -10,8 +10,9 @@ import '../../core/theme/app_colors.dart';
 import '../calories/widgets/ai_log_sheet.dart';
 import '../meals/northstar/state/northstar_meal_controller.dart';
 import '../meals/northstar/widgets/meal_edit_sheet.dart';
+import 'package:image_picker/image_picker.dart' show ImageSource;
+
 import 'capture_navigation.dart';
-import 'product_capture_sheet.dart';
 import 'voice_command_controller.dart';
 
 /// Diameters of the capture controls. The microphone is the dominant control:
@@ -21,12 +22,13 @@ const double kCaptureSideDiameter = 56;
 
 /// The ONE floating capture zone under the World Card:
 ///
-///   LEFT   product capture (photo / barcode / QR, one entry)
+///   LEFT   product capture - ONE tap opens POLAWARE's own barcode / QR scanner
 ///   CENTER large microphone - press and HOLD for ~2 s to record
-///   RIGHT  receipt capture
+///   RIGHT  receipt capture - ONE tap opens the receipt photo capture
 ///
-/// No pill, no copy, no menu: clean floating controls that stay inside the
-/// safe area and are fully described to accessibility services.
+/// No pill, no copy, and no chooser in front of either camera: each control
+/// does one thing at once. Clean floating controls that stay inside the safe
+/// area and are fully described to accessibility services.
 class CaptureZone extends ConsumerWidget {
   const CaptureZone({super.key});
 
@@ -45,9 +47,9 @@ class CaptureZone extends ConsumerWidget {
           _SideButton(
             key: const Key('capture-product-button'),
             icon: Icons.qr_code_scanner_rounded,
-            tooltip: 'Produkt erfassen: Foto, Barcode oder QR-Code',
+            tooltip: 'Produkt scannen: Barcode oder QR-Code',
             accent: accent,
-            onPressed: () => showProductCaptureSheet(context),
+            onPressed: () => openScanCapture(context),
           ),
           const SizedBox(width: 32),
           HoldToRecordMic(accent: accent),
@@ -55,9 +57,15 @@ class CaptureZone extends ConsumerWidget {
           _SideButton(
             key: const Key('capture-receipt-button'),
             icon: Icons.receipt_long_rounded,
-            tooltip: 'Kassenbon erfassen',
+            tooltip: 'Kassenbon fotografieren',
             accent: accent,
-            onPressed: () => openReceiptCapture(context),
+            // Straight into the photo: the capture screen underneath keeps
+            // the gallery / barcode / manual paths for whoever cancels it.
+            onPressed:
+                () => openReceiptCapture(
+                  context,
+                  initialPhoto: ImageSource.camera,
+                ),
           ),
         ],
       ),
@@ -65,7 +73,7 @@ class CaptureZone extends ConsumerWidget {
   }
 }
 
-class _SideButton extends StatelessWidget {
+class _SideButton extends StatefulWidget {
   const _SideButton({
     super.key,
     required this.icon,
@@ -77,10 +85,35 @@ class _SideButton extends StatelessWidget {
   final IconData icon;
   final String tooltip;
   final Color accent;
-  final VoidCallback onPressed;
+
+  /// Opens a capture flow and completes when it was left again.
+  final Future<void> Function() onPressed;
+
+  @override
+  State<_SideButton> createState() => _SideButtonState();
+}
+
+class _SideButtonState extends State<_SideButton> {
+  bool _open = false;
+
+  /// One capture flow at a time: a second tap while the first camera route is
+  /// still opening (or open) never pushes a second one.
+  Future<void> _press() async {
+    if (_open) return;
+    _open = true;
+    try {
+      await widget.onPressed();
+    } finally {
+      _open = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final icon = widget.icon;
+    final tooltip = widget.tooltip;
+    final accent = widget.accent;
+    final onPressed = _press;
     return Semantics(
       button: true,
       label: tooltip,
@@ -164,8 +197,17 @@ class _HoldToRecordMicState extends ConsumerState<HoldToRecordMic>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // No background recording, ever: any interruption aborts safely.
-    if (state != AppLifecycleState.resumed) {
+    // No background recording, ever: leaving the foreground aborts safely.
+    //
+    // `inactive` is deliberately NOT treated as leaving: on iOS it is reported
+    // for every transient system overlay (the microphone permission alert, a
+    // notification banner, Control Center) while the app stays in front. When
+    // such an overlay really takes the touch, the pointer-cancel event below
+    // ends the gesture - treating `inactive` itself as an abort only made the
+    // first recording vanish silently behind the permission alert.
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
       _pointer = null;
       ref.read(voiceCommandControllerProvider.notifier).pressCancel();
     }

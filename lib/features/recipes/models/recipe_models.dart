@@ -7,6 +7,12 @@
 ///  * `GET    /recipes/{ws}/{id}`          -> `Recipe`
 ///  * `PATCH  /recipes/{ws}/{id}`          <- partial -> `Recipe`
 ///  * `DELETE /recipes/{ws}/{id}`
+///  * `DELETE /recipes/{ws}/{id}/variant`  -> `Recipe` (the canonical recipe again)
+///
+/// Build 3: the list also contains every published GLOBAL POLAWARE recipe
+/// ([Recipe.isGlobal]) - no import step. A global recipe is read-only; editing
+/// it stores the user's own private version on the server
+/// ([Recipe.isUserVariant]) and never changes the recipe for anyone else.
 ///
 /// `product_key` is always server-derived — the client never sends one (see
 /// [RecipeIngredientDraft.toRequestJson], which only ever carries
@@ -24,6 +30,8 @@ class RecipeIngredient {
     required this.displayName,
     required this.quantity,
     required this.unit,
+    this.ingredientKind,
+    this.showQuantity = true,
   });
 
   final int id;
@@ -32,6 +40,15 @@ class RecipeIngredient {
   final double quantity;
   final String unit;
 
+  /// `food` | `pantry` | `spice` | `untracked`; `null` = not classified.
+  final String? ingredientKind;
+
+  /// `false` ONLY for an authored spice: it is listed by name, never with an
+  /// amount ("Pfeffer", not "Pfeffer 3 ml"). Decided by the backend, never
+  /// guessed from the name here. [quantity] is still the true amount (the
+  /// editor needs it).
+  final bool showQuantity;
+
   factory RecipeIngredient.fromJson(Map<String, dynamic> json) =>
       RecipeIngredient(
         id: json['id'] as int? ?? 0,
@@ -39,6 +56,8 @@ class RecipeIngredient {
         displayName: json['display_name'] as String? ?? '',
         quantity: _asDouble(json['quantity']),
         unit: json['unit'] as String? ?? '',
+        ingredientKind: json['ingredient_kind'] as String?,
+        showQuantity: json['show_quantity'] as bool? ?? true,
       );
 }
 
@@ -100,11 +119,30 @@ class Recipe {
     required this.ownerName,
     required this.visibilityTag,
     required this.ingredients,
+    this.isGlobal = false,
+    this.catalogKey,
+    this.isUserVariant = false,
+    this.variantRevision,
   });
 
   final String id;
   final String workspaceId;
   final String name;
+
+  /// A published POLAWARE recipe every user sees. It cannot be deleted and an
+  /// edit never changes it - an edit becomes the user's own version.
+  final bool isGlobal;
+
+  /// Stable catalog identity of a global recipe.
+  final String? catalogKey;
+
+  /// What is shown is the user's OWN version of this recipe (stored on the
+  /// server, private to them). It can be reset to the original.
+  final bool isUserVariant;
+  final int? variantRevision;
+
+  /// A recipe of this workspace that can be deleted.
+  bool get canDelete => !isGlobal;
 
   /// SPEC-012 serving-semantics correction — the explicit, required
   /// canonical basis:
@@ -161,6 +199,10 @@ class Recipe {
         ingredients: (json['ingredients'] as List<dynamic>? ?? const [])
             .map((i) => RecipeIngredient.fromJson(i as Map<String, dynamic>))
             .toList(),
+        isGlobal: json['is_global'] as bool? ?? false,
+        catalogKey: json['catalog_key'] as String?,
+        isUserVariant: json['is_user_variant'] as bool? ?? false,
+        variantRevision: json['variant_revision'] as int?,
       );
 }
 

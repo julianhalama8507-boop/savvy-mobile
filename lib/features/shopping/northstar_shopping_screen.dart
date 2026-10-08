@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart' show ImageSource;
 
 import '../../app/world_card_chrome.dart';
 import '../../app/world_shell.dart';
@@ -10,7 +11,9 @@ import '../../core/design/world_palette.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/async_view.dart';
 import '../../core/widgets/world_surface_card.dart';
+import '../capture/capture_navigation.dart';
 import 'models/northstar_shopping_models.dart';
+import 'shopping_urgency.dart';
 import 'state/northstar_shopping_controller.dart';
 
 /// Formats a backend quantity: whole numbers without decimals.
@@ -26,6 +29,42 @@ String formatShoppingAmount(double value) {
 /// unknown price is never rendered as zero.
 String formatShoppingPrice(double value) =>
     '${value.toStringAsFixed(2).replaceAll('.', ',')} €';
+
+/// How a row is BOUGHT, in human package language - the backend decided the
+/// numbers, this only words them:
+///  * a missing spice / pantry item -> "1 Packung" (one container; its size
+///    is unknown and never invented),
+///  * a product with a CONFIRMED package -> "2 × 500 g",
+///  * anything else -> the backend's human-rounded buy amount ("450 g").
+String shoppingProcurementText(NorthstarProjectionItem item) {
+  if (item.presenceOnly) return '1 Packung';
+  final size = item.packageSize;
+  final count = item.packagesToBuy;
+  if (size != null && count != null) {
+    return '$count × ${formatShoppingAmount(size)} '
+        '${item.packageUnit ?? item.unit}';
+  }
+  return '${formatShoppingAmount(item.buyAmount)} ${item.unit}';
+}
+
+/// The demand behind a packaged row ("Bedarf 450 g"), shown separately from
+/// what is bought. `null` when it would only repeat the purchase amount or
+/// when the row is a presence row (its culinary amount is not a purchase
+/// fact). Rounded UP to a whole unit: a need is never shown as "449,6 g".
+String? shoppingNeedText(NorthstarProjectionItem item) {
+  if (item.presenceOnly || !item.hasConfirmedPackage) return null;
+  final need = item.remainingAmount.ceilToDouble();
+  if (need <= 0 || need == item.buyAmount) return null;
+  return 'Bedarf ${formatShoppingAmount(need)} ${item.unit}';
+}
+
+/// Parses a price the user typed ("3,49", "3.49", "3"). `null` for anything
+/// that is not a plain non-negative amount - nothing is guessed.
+double? parseShoppingPrice(String raw) {
+  final text = raw.trim().replaceAll('€', '').trim().replaceAll(',', '.');
+  if (!RegExp(r'^\d{1,5}(\.\d{1,2})?$').hasMatch(text)) return null;
+  return double.tryParse(text);
+}
 
 /// Opens the fullscreen form of the Shopping World Card.
 Future<void> openShoppingFullscreen(BuildContext context) =>
@@ -67,12 +106,8 @@ class NorthstarShoppingScreen extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(18, 18, 18, 4),
               child: WorldCardHeader(
                 title: 'Einkauf',
-                accent: SavvyWorld.shopping.accent,
                 expanded: true,
                 toggleKey: const Key('shopping-collapse-button'),
-                titleStyle: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
                 onToggle: () => Navigator.of(context).maybePop(),
               ),
             ),
@@ -102,6 +137,7 @@ class NorthstarShoppingScreen extends ConsumerWidget {
                                 projection: projection,
                                 state: state,
                                 onToggle: controller.toggleSelected,
+                                onConfirmPrice: controller.setConfirmedTotal,
                               ),
                     ),
               ),
@@ -112,6 +148,11 @@ class NorthstarShoppingScreen extends ConsumerWidget {
                   projection: projection,
                   state: state,
                   onFinish: controller.finish,
+                  lastFinish:
+                      () =>
+                          ref
+                              .read(northstarShoppingControllerProvider)
+                              .lastFinish,
                 ),
           ],
         ),
@@ -318,11 +359,13 @@ class _ProjectionList extends StatelessWidget {
     required this.projection,
     required this.state,
     required this.onToggle,
+    required this.onConfirmPrice,
   });
 
   final NorthstarShoppingProjection projection;
   final NorthstarShoppingState state;
   final ValueChanged<String> onToggle;
+  final void Function(String projectionKey, double? total) onConfirmPrice;
 
   @override
   Widget build(BuildContext context) {
@@ -333,6 +376,7 @@ class _ProjectionList extends StatelessWidget {
       children.add(
         _GroupHeader(
           label: label,
+          icon: shoppingUrgencyIcon(urgency),
           emphasized: urgency == NorthstarShoppingUrgency.today,
         ),
       );
@@ -342,10 +386,12 @@ class _ProjectionList extends StatelessWidget {
             item: item,
             selected: state.selectedKeys.contains(item.projectionKey),
             enabled: !state.finishing,
+            confirmedTotal: state.confirmedTotals[item.projectionKey],
             onToggle: () {
               HapticFeedback.selectionClick();
               onToggle(item.projectionKey);
             },
+            onConfirmPrice: (total) => onConfirmPrice(item.projectionKey, total),
           ),
         );
       }
@@ -359,11 +405,17 @@ class _ProjectionList extends StatelessWidget {
 }
 
 /// Quiet urgency hierarchy: "Heute" carries the shopping accent, the rest
-/// stay muted; a hairline closes each header.
+/// stay muted; a hairline closes each header. The icon is the same semantic
+/// status icon the compact card uses.
 class _GroupHeader extends StatelessWidget {
-  const _GroupHeader({required this.label, required this.emphasized});
+  const _GroupHeader({
+    required this.label,
+    required this.icon,
+    required this.emphasized,
+  });
 
   final String label;
+  final IconData icon;
   final bool emphasized;
 
   @override
@@ -372,6 +424,15 @@ class _GroupHeader extends StatelessWidget {
       padding: const EdgeInsets.only(top: 16, bottom: 8),
       child: Row(
         children: [
+          ExcludeSemantics(
+            child: Icon(
+              icon,
+              size: 14,
+              color:
+                  emphasized ? SavvyWorld.shopping.accent : AppColors.textMuted,
+            ),
+          ),
+          const SizedBox(width: 6),
           Flexible(
             child: Text(
               label.toUpperCase(),
@@ -403,20 +464,31 @@ class _ProjectionRow extends StatelessWidget {
     required this.item,
     required this.selected,
     required this.enabled,
+    required this.confirmedTotal,
     required this.onToggle,
+    required this.onConfirmPrice,
   });
 
   final NorthstarProjectionItem item;
   final bool selected;
   final bool enabled;
-  final VoidCallback onToggle;
 
-  String get _packageInfo {
-    final size = item.packageSize;
-    final count = item.packagesToBuy;
-    if (size == null || count == null) return '';
-    final unit = item.packageUnit ?? item.unit;
-    return '$count × ${formatShoppingAmount(size)} $unit';
+  /// What the user confirmed they paid for this row, or `null`.
+  final double? confirmedTotal;
+  final VoidCallback onToggle;
+  final ValueChanged<double?> onConfirmPrice;
+
+  Future<void> _editPrice(BuildContext context) async {
+    final result = await showDialog<_PriceEdit>(
+      context: context,
+      builder:
+          (_) => _ConfirmPriceDialog(
+            item: item,
+            current: confirmedTotal,
+          ),
+    );
+    if (result == null) return;
+    onConfirmPrice(result.total);
   }
 
   @override
@@ -424,7 +496,7 @@ class _ProjectionRow extends StatelessWidget {
     final theme = Theme.of(context);
     final accent = SavvyWorld.shopping.accent;
     final price = item.estimatedTotalPrice;
-    final package = _packageInfo;
+    final need = shoppingNeedText(item);
     return Semantics(
       container: true,
       child: Padding(
@@ -470,8 +542,10 @@ class _ProjectionRow extends StatelessWidget {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          '${formatShoppingAmount(item.buyAmount)} ${item.unit}'
-                          '${package.isEmpty ? '' : ' · $package'}',
+                          need == null
+                              ? shoppingProcurementText(item)
+                              : '${shoppingProcurementText(item)} · $need',
+                          key: Key('northstar-amount-${item.projectionKey}'),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: AppColors.textSecondary,
                           ),
@@ -489,24 +563,37 @@ class _ProjectionRow extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                   ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 96),
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 12, right: 4),
-                      child: Text(
-                        price == null
-                            ? 'Preis unbekannt'
-                            : formatShoppingPrice(price),
-                        textAlign: TextAlign.end,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontWeight:
-                              price == null ? FontWeight.w500 : FontWeight.w700,
-                          color:
-                              price == null
-                                  ? AppColors.textMuted
-                                  : AppColors.textPrimary,
-                        ),
-                      ),
-                    ),
+                    constraints: const BoxConstraints(maxWidth: 112),
+                    child:
+                        selected
+                            ? _PriceConfirmButton(
+                              projectionKey: item.projectionKey,
+                              confirmedTotal: confirmedTotal,
+                              enabled: enabled,
+                              onPressed: () => _editPrice(context),
+                            )
+                            : Padding(
+                              padding: const EdgeInsets.only(
+                                top: 12,
+                                right: 4,
+                              ),
+                              child: Text(
+                                price == null
+                                    ? 'Preis unbekannt'
+                                    : 'ca. ${formatShoppingPrice(price)}',
+                                textAlign: TextAlign.end,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  fontWeight:
+                                      price == null
+                                          ? FontWeight.w500
+                                          : FontWeight.w700,
+                                  color:
+                                      price == null
+                                          ? AppColors.textMuted
+                                          : AppColors.textPrimary,
+                                ),
+                              ),
+                            ),
                   ),
                 ],
               ),
@@ -514,6 +601,151 @@ class _ProjectionRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The price control of a TICKED row: "Preis" until the user confirms what
+/// they paid, then the confirmed amount with a check. The estimate is never
+/// shown here as if it were paid.
+class _PriceConfirmButton extends StatelessWidget {
+  const _PriceConfirmButton({
+    required this.projectionKey,
+    required this.confirmedTotal,
+    required this.enabled,
+    required this.onPressed,
+  });
+
+  final String projectionKey;
+  final double? confirmedTotal;
+  final bool enabled;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = SavvyWorld.shopping.accent;
+    final confirmed = confirmedTotal;
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: TextButton.icon(
+        key: Key('northstar-price-$projectionKey'),
+        style: TextButton.styleFrom(
+          foregroundColor: confirmed == null ? AppColors.textPrimary : accent,
+          minimumSize: const Size(48, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+        onPressed: enabled ? onPressed : null,
+        icon: Icon(
+          confirmed == null ? Icons.euro_rounded : Icons.check_circle_rounded,
+          size: 16,
+        ),
+        label: Text(
+          confirmed == null ? 'Preis' : formatShoppingPrice(confirmed),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          semanticsLabel:
+              confirmed == null
+                  ? 'Bezahlten Preis eintragen'
+                  : 'Bezahlt: ${formatShoppingPrice(confirmed)}. Ändern',
+        ),
+      ),
+    );
+  }
+}
+
+/// Result of the price dialog: `total == null` removes a confirmed price.
+class _PriceEdit {
+  const _PriceEdit(this.total);
+  final double? total;
+}
+
+/// Asks what the user really paid for one row. Optional; the field starts
+/// EMPTY (or with the price already confirmed) - the estimate is shown only
+/// as a labelled hint and is never pre-filled as the paid amount.
+class _ConfirmPriceDialog extends StatefulWidget {
+  const _ConfirmPriceDialog({required this.item, required this.current});
+
+  final NorthstarProjectionItem item;
+  final double? current;
+
+  @override
+  State<_ConfirmPriceDialog> createState() => _ConfirmPriceDialogState();
+}
+
+class _ConfirmPriceDialogState extends State<_ConfirmPriceDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text:
+        widget.current == null
+            ? ''
+            : widget.current!.toStringAsFixed(2).replaceAll('.', ','),
+  );
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final total = parseShoppingPrice(_controller.text);
+    if (total == null) {
+      setState(() => _error = 'Bitte einen Betrag wie 3,49 eingeben.');
+      return;
+    }
+    Navigator.of(context).pop(_PriceEdit(total));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final estimate = widget.item.estimatedTotalPrice;
+    return AlertDialog(
+      title: Text(widget.item.displayName),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Was hast du für ${shoppingProcurementText(widget.item)} bezahlt?',
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('northstar-price-field'),
+            controller: _controller,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _submit(),
+            decoration: InputDecoration(
+              labelText: 'Bezahlt',
+              suffixText: '€',
+              errorText: _error,
+              helperText:
+                  estimate == null
+                      ? null
+                      : 'Schätzung: ${formatShoppingPrice(estimate)}',
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        if (widget.current != null)
+          TextButton(
+            key: const Key('northstar-price-clear'),
+            onPressed: () => Navigator.of(context).pop(const _PriceEdit(null)),
+            child: const Text('Entfernen'),
+          ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Abbrechen'),
+        ),
+        FilledButton(
+          key: const Key('northstar-price-save'),
+          onPressed: _submit,
+          child: const Text('Übernehmen'),
+        ),
+      ],
     );
   }
 }
@@ -559,20 +791,56 @@ class _Footer extends StatelessWidget {
     required this.projection,
     required this.state,
     required this.onFinish,
+    required this.lastFinish,
   });
 
   final NorthstarShoppingProjection projection;
   final NorthstarShoppingState state;
   final Future<bool> Function() onFinish;
 
+  /// Reads the backend's answer to the finish that was just accepted.
+  final NorthstarFinishResult? Function() lastFinish;
+
   Future<void> _finish(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
+    // Captured while this footer is mounted: the snackbar outlives it (the
+    // footer disappears with the last row).
+    final navigator = Navigator.of(context);
+    final container = ProviderScope.containerOf(context);
     final ok = await onFinish();
     if (!ok) return;
-    // One-shot confirmation of the backend-accepted Finish — no receipt state.
+    // One-shot confirmation of the backend-accepted Finish. What it says about
+    // Finance is exactly what the backend booked - never an estimate.
     HapticFeedback.lightImpact();
+    final finished = lastFinish();
+    final booked = finished?.foodExpenseAmount;
+    final purchaseId = finished?.purchaseId;
     messenger.showSnackBar(
-      const SnackBar(content: Text('Einkauf abgeschlossen.')),
+      SnackBar(
+        duration: const Duration(seconds: 8),
+        content: Text(
+          booked == null
+              ? 'Einkauf abgeschlossen.'
+              : 'Einkauf abgeschlossen. ${formatShoppingPrice(booked)} in '
+                  'Finanzen gebucht.',
+        ),
+        // The receipt of THIS trip belongs to THIS purchase: scanning it from
+        // here carries the purchase along, so it enriches the purchase instead
+        // of becoming a second one - no question asked.
+        action:
+            purchaseId == null
+                ? null
+                : SnackBarAction(
+                  label: 'Bon scannen',
+                  onPressed:
+                      () => openReceiptCaptureOn(
+                        navigator,
+                        container,
+                        initialPhoto: ImageSource.camera,
+                        reconcileWithPurchaseId: purchaseId,
+                      ),
+                ),
+      ),
     );
   }
 
@@ -583,6 +851,7 @@ class _Footer extends StatelessWidget {
     final accent = SavvyWorld.shopping.accent;
     final total = projection.totalEstimatedCost;
     final selected = state.selectedItems.length;
+    final confirmed = state.confirmedTotal;
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
       decoration: BoxDecoration(
@@ -621,6 +890,25 @@ class _Footer extends StatelessWidget {
                 'Preis für einige Artikel unbekannt',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: AppColors.textMuted,
+                ),
+              ),
+            if (selected > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  confirmed == null
+                      ? 'Preise sind optional. Ohne bestätigten Preis bleiben '
+                          'deine Finanzen unverändert.'
+                      : 'Bezahlt (bestätigt): ${formatShoppingPrice(confirmed)}',
+                  key: const Key('northstar-confirmed-total'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color:
+                        confirmed == null
+                            ? AppColors.textMuted
+                            : AppColors.textPrimary,
+                    fontWeight:
+                        confirmed == null ? FontWeight.w500 : FontWeight.w700,
+                  ),
                 ),
               ),
             if (state.finishError != null)

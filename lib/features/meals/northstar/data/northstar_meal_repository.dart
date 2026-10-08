@@ -6,6 +6,7 @@ import '../models/northstar_meal_models.dart';
 /// Backend access for the Northstar Meal Surface.
 ///
 ///  * `GET  /northstar-meals/{ws}/day?date=`            (read-only)
+///  * `POST /northstar-meals/{ws}/horizon/ensure`       (plan the future days, ONE call)
 ///  * `POST /northstar-meals/{ws}/ensure`               (decide + persist ONE meal)
 ///  * `POST /northstar-meals/{ws}/{plan}/refresh`
 ///  * `POST /northstar-meals/{ws}/{plan}/edit`
@@ -25,6 +26,17 @@ class NorthstarMealRepository {
       query: {'date': date},
     );
     return MealDay.fromJson(json);
+  }
+
+  /// Plans every still-empty slot of the FUTURE days of the horizon in one
+  /// bounded, idempotent backend call (deterministic - no AI) and returns the
+  /// horizon as the server sees it (its business day included).
+  Future<EnsuredHorizon> ensureHorizon(String workspaceId) async {
+    final json = await _client.postObject(
+      '/northstar-meals/$workspaceId/horizon/ensure',
+      body: const {'days': 6},
+    );
+    return EnsuredHorizon.fromJson(json);
   }
 
   Future<MealSlotState> ensureSlot(

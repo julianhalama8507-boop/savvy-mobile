@@ -63,6 +63,14 @@ class RecordPackageBackend implements AudioRecorderBackend {
       encoder: AudioEncoder.pcm16bits,
       sampleRate: kVoiceSampleRate,
       numChannels: kVoiceChannels,
+      // A voice input is one short take that the user ends themselves. The
+      // plugin default (`pause`) pauses the capture engine on ANY audio
+      // session interruption notice and never resumes it - on iOS such a
+      // notice can also arrive late, for an interruption that happened while
+      // the app was suspended, which leaves a silently paused recording
+      // ("too short"). `none` keeps the take running; a real interruption
+      // simply ends the audio that is delivered.
+      audioInterruption: AudioInterruptionMode.none,
     ),
   );
 

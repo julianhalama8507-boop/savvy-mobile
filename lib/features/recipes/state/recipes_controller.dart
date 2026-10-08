@@ -63,10 +63,10 @@ class RecipesController extends AutoDisposeAsyncNotifier<List<Recipe>> {
     return updated;
   }
 
-  /// POL-57 P1A: imports one starter-catalog entry as a real Recipe. The
-  /// backend is idempotent per (workspace, catalog key); if the same entry
-  /// was already imported, the existing Recipe is returned unchanged and
-  /// this simply avoids adding a duplicate to the in-memory list.
+  /// POL-57 P1A: resolves one catalog entry to the Recipe this workspace
+  /// uses for it. Since Build 3 that is the global POLAWARE recipe itself -
+  /// the backend creates no workspace copy - so it is usually already in the
+  /// list; this only avoids showing it twice.
   Future<Recipe> importStarterRecipe(String catalogKey) async {
     final imported = await ref
         .read(recipesRepositoryProvider)
@@ -85,6 +85,16 @@ class RecipesController extends AutoDisposeAsyncNotifier<List<Recipe>> {
     return ref
         .read(recipesRepositoryProvider)
         .extractRecipeDraft(ref.read(activeWorkspaceIdProvider), text);
+  }
+
+  /// Build 3: discards the user's own version of [recipe], then re-reads the
+  /// list - what is shown afterwards is the server's original, never a local
+  /// reconstruction of it.
+  Future<void> resetRecipeVariant(Recipe recipe) async {
+    await ref
+        .read(recipesRepositoryProvider)
+        .resetRecipeVariant(ref.read(activeWorkspaceIdProvider), recipe.id);
+    await refresh();
   }
 
   Future<void> deleteRecipe(Recipe recipe) async {

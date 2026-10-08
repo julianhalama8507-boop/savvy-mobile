@@ -72,17 +72,37 @@ class PurchaseDraftLine {
     this.userInclusionOverride,
     this.receiptLabel,
     this.memorySource,
+    this.nameSuggestions = const [],
     this.expirationDate,
     this.expirationIsEstimate = false,
+    this.reconcilesPurchaseLineId,
+    this.boughtInAddition = false,
   });
+
+  /// Build 3 closure - the USER's answer when this receipt is reconciled with
+  /// an existing purchase (a finished shopping trip): "this receipt line IS
+  /// that line of my purchase" ...
+  final String? reconcilesPurchaseLineId;
+
+  /// ... or "this was bought on the trip in addition". Never set by the app on
+  /// its own - only from the mapping dialog.
+  final bool boughtInAddition;
 
   /// The retailer text this receipt line was read from, sent on confirm so
   /// the workspace can remember a correction. Never changed by edits.
   final String? receiptLabel;
 
   /// Where an applied prefill came from (`barcode_catalog` |
-  /// `workspace_alias`), purely informational.
+  /// `workspace_alias` | `global_alias`), purely informational.
+  /// `global_alias` = other users confirmed this product for the same receipt
+  /// text at the same merchant - still only a prefill the user reviews.
   final String? memorySource;
+
+  /// Build 3: product names OTHER users confirmed for this receipt text when
+  /// they did not agree (a conflicted shared mapping). None of them is applied
+  /// - they are offered for the user to pick, and dropped once the user chose
+  /// or typed a name.
+  final List<String> nameSuggestions;
 
   /// Expiry for the resulting Inventory item. [expirationIsEstimate] is
   /// true only while this is the untouched suggestion; any edit makes it
@@ -193,9 +213,13 @@ class PurchaseDraftLine {
     bool? userInclusionOverride,
     bool clearUserInclusionOverride = false,
     String? memorySource,
+    List<String>? nameSuggestions,
     DateTime? expirationDate,
     bool? expirationIsEstimate,
     bool clearExpiration = false,
+    String? reconcilesPurchaseLineId,
+    bool? boughtInAddition,
+    bool clearReconciliationAnswer = false,
   }) {
     return PurchaseDraftLine(
       id: id,
@@ -228,11 +252,26 @@ class PurchaseDraftLine {
           : (userInclusionOverride ?? this.userInclusionOverride),
       receiptLabel: receiptLabel,
       memorySource: memorySource ?? this.memorySource,
+      // A name the user set (or cleared) settles a conflict: the suggestions
+      // go away unless the caller passes them on explicitly.
+      nameSuggestions:
+          nameSuggestions ??
+          ((itemName != null || clearItemName)
+              ? const []
+              : this.nameSuggestions),
       expirationDate:
           clearExpiration ? null : (expirationDate ?? this.expirationDate),
       expirationIsEstimate: clearExpiration
           ? false
           : (expirationIsEstimate ?? this.expirationIsEstimate),
+      // `clearReconciliationAnswer` drops the PREVIOUS answer; a new one given
+      // in the same call is what remains.
+      reconcilesPurchaseLineId:
+          reconcilesPurchaseLineId ??
+          (clearReconciliationAnswer ? null : this.reconcilesPurchaseLineId),
+      boughtInAddition:
+          boughtInAddition ??
+          (clearReconciliationAnswer ? false : this.boughtInAddition),
     );
   }
 
@@ -268,7 +307,164 @@ class PurchaseDraftLine {
         ...ownership.toRequestJson(),
         if (fulfillsShoppingListItemId != null)
           'fulfills_shopping_list_item_id': fulfillsShoppingListItemId,
+        if (reconcilesPurchaseLineId != null)
+          'reconciles_purchase_line_id': reconcilesPurchaseLineId,
+        if (boughtInAddition) 'bought_in_addition': true,
       };
+}
+
+/// One existing purchase (always the user's own) a confirmed receipt may belong
+/// to - from the backend's `reconciliation_choice_required` answer.
+class ReconciliationCandidate {
+  const ReconciliationCandidate({
+    required this.purchaseId,
+    required this.occurredAt,
+    required this.itemNames,
+    required this.lineCount,
+    required this.alreadyReconciled,
+    this.otherMember = false,
+  });
+
+  final String purchaseId;
+  final DateTime occurredAt;
+  final List<String> itemNames;
+  final int lineCount;
+
+  /// A receipt was already attached to this purchase: it cannot take another.
+  final bool alreadyReconciled;
+
+  /// A household trip ANOTHER member finished. The backend lists it so the
+  /// receipt is asked about instead of silently becoming a second purchase,
+  /// but only whoever finished the trip may attach the receipt to it.
+  final bool otherMember;
+
+  /// Whether the user may answer "it belongs to this purchase".
+  bool get selectable => !alreadyReconciled && !otherMember;
+
+  factory ReconciliationCandidate.fromJson(Map<String, dynamic> json) =>
+      ReconciliationCandidate(
+        purchaseId: json['purchase_id'] as String,
+        occurredAt: DateTime.parse(json['occurred_at'] as String),
+        itemNames: [
+          for (final n in json['item_names'] as List<dynamic>? ?? const [])
+            if (n is String) n,
+        ],
+        lineCount: (json['line_count'] as num?)?.toInt() ?? 0,
+        alreadyReconciled: json['already_reconciled'] as bool? ?? false,
+        otherMember: json['other_member'] as bool? ?? false,
+      );
+}
+
+/// A receipt line the backend could not place in the purchase being reconciled.
+class UnresolvedReceiptLine {
+  const UnresolvedReceiptLine({
+    required this.index,
+    required this.itemName,
+    required this.amount,
+    required this.unit,
+    this.lineTotal,
+    this.suggestedPurchaseLineId,
+  });
+
+  /// Position in the confirmed request's `lines` (= the draft's included lines).
+  final int index;
+  final String itemName;
+  final double amount;
+  final String unit;
+  final double? lineTotal;
+
+  /// A related line of the purchase - shown preselected, applied only by the
+  /// user's own confirmation.
+  final String? suggestedPurchaseLineId;
+}
+
+/// A line of the existing purchase no receipt line was paired with yet.
+class OpenPurchaseLine {
+  const OpenPurchaseLine({
+    required this.purchaseLineId,
+    required this.itemName,
+    required this.amount,
+    required this.unit,
+  });
+
+  final String purchaseLineId;
+  final String itemName;
+  final double amount;
+  final String unit;
+}
+
+/// What the backend needs the USER to decide before a receipt is confirmed.
+/// Nothing was written when one of these comes back.
+sealed class ReconciliationQuestion {
+  const ReconciliationQuestion();
+
+  /// Parses FastAPI's structured 409 `detail`; `null` for any other error.
+  static ReconciliationQuestion? fromDetail(Map<String, dynamic>? detail) {
+    if (detail == null) return null;
+    switch (detail['code']) {
+      case 'reconciliation_choice_required':
+        final raw = detail['candidates'];
+        if (raw is! List || raw.isEmpty) return null;
+        return PurchaseChoiceQuestion([
+          for (final c in raw)
+            if (c is Map<String, dynamic>) ReconciliationCandidate.fromJson(c),
+        ]);
+      case 'reconciliation_lines_unresolved':
+        final purchaseId = detail['purchase_id'];
+        final unresolved = detail['unresolved_receipt_lines'];
+        final open = detail['open_purchase_lines'];
+        if (purchaseId is! String || unresolved is! List || open is! List) {
+          return null;
+        }
+        return LineMappingQuestion(
+          purchaseId: purchaseId,
+          unresolved: [
+            for (final u in unresolved)
+              if (u is Map<String, dynamic>)
+                UnresolvedReceiptLine(
+                  index: (u['index'] as num).toInt(),
+                  itemName: u['item_name'] as String? ?? '',
+                  amount: (u['amount'] as num?)?.toDouble() ?? 0,
+                  unit: u['unit'] as String? ?? '',
+                  lineTotal: (u['line_total'] as num?)?.toDouble(),
+                  suggestedPurchaseLineId:
+                      u['suggested_purchase_line_id'] as String?,
+                ),
+          ],
+          openLines: [
+            for (final o in open)
+              if (o is Map<String, dynamic>)
+                OpenPurchaseLine(
+                  purchaseLineId: o['purchase_line_id'] as String,
+                  itemName: o['item_name'] as String? ?? '',
+                  amount: (o['amount'] as num?)?.toDouble() ?? 0,
+                  unit: o['unit'] as String? ?? '',
+                ),
+          ],
+        );
+    }
+    return null;
+  }
+}
+
+/// "Does this receipt belong to one of these purchases - or is it a new one?"
+class PurchaseChoiceQuestion extends ReconciliationQuestion {
+  const PurchaseChoiceQuestion(this.candidates);
+  final List<ReconciliationCandidate> candidates;
+}
+
+/// "Which line of your purchase is this receipt line - or was it bought in
+/// addition?"
+class LineMappingQuestion extends ReconciliationQuestion {
+  const LineMappingQuestion({
+    required this.purchaseId,
+    required this.unresolved,
+    required this.openLines,
+  });
+
+  final String purchaseId;
+  final List<UnresolvedReceiptLine> unresolved;
+  final List<OpenPurchaseLine> openLines;
 }
 
 /// One line of the read-only `receipt-memory/lookup` answer: what this
@@ -290,16 +486,46 @@ class ReceiptMemoryMatch {
   final String? packageSizeUnit;
 }
 
+/// One candidate of a CONFLICTED shared mapping (users confirmed different
+/// products for the same receipt text).
+class ReceiptMemorySuggestion {
+  const ReceiptMemorySuggestion({
+    required this.displayName,
+    required this.confirmationCount,
+  });
+
+  final String displayName;
+  final int confirmationCount;
+}
+
 class ReceiptMemoryHit {
-  const ReceiptMemoryHit({this.match, this.expirySuggestion});
+  const ReceiptMemoryHit({
+    this.match,
+    this.expirySuggestion,
+    this.conflictingSuggestions = const [],
+  });
 
   final ReceiptMemoryMatch? match;
   final DateTime? expirySuggestion;
 
+  /// Non-empty only when the shared mapping is conflicted: the backend chose
+  /// no winner ([match] is then `null`) and these are offered for picking.
+  final List<ReceiptMemorySuggestion> conflictingSuggestions;
+
   factory ReceiptMemoryHit.fromJson(Map<String, dynamic> json) {
     final m = json['match'] as Map<String, dynamic>?;
     final e = json['expiry_suggestion'] as Map<String, dynamic>?;
+    final conflicts = json['conflicting_suggestions'] as List<dynamic>?;
     return ReceiptMemoryHit(
+      conflictingSuggestions: [
+        for (final c in conflicts ?? const <dynamic>[])
+          if (c is Map<String, dynamic> &&
+              (c['display_name'] as String? ?? '').trim().isNotEmpty)
+            ReceiptMemorySuggestion(
+              displayName: (c['display_name'] as String).trim(),
+              confirmationCount: (c['confirmation_count'] as num?)?.toInt() ?? 0,
+            ),
+      ],
       match: m == null
           ? null
           : ReceiptMemoryMatch(
@@ -327,6 +553,16 @@ PurchaseDraftLine applyReceiptMemory(PurchaseDraftLine line, ReceiptMemoryHit? h
   if (hit == null) return line;
   var out = line;
   final match = hit.match;
+  if (match == null && hit.conflictingSuggestions.isNotEmpty) {
+    // Other users disagreed about this receipt text: nothing is applied. The
+    // line keeps what the receipt / the draft said and only CARRIES the
+    // candidates for the review.
+    out = out.copyWith(
+      nameSuggestions: [
+        for (final s in hit.conflictingSuggestions) s.displayName,
+      ],
+    );
+  }
   if (match != null && match.displayName.trim().isNotEmpty) {
     out = out.copyWith(
       itemName: match.displayName.trim(),
@@ -495,12 +731,28 @@ class PurchaseConfirmedLine {
     required this.itemName,
     required this.inventoryItemId,
     required this.fulfilledShoppingListItemId,
+    this.quantityReconciliation,
   });
 
   final String id;
   final String itemName;
   final int? inventoryItemId;
   final int? fulfilledShoppingListItemId;
+
+  /// Only on a line a receipt was reconciled with - what the receipt meant
+  /// for the line's QUANTITY, exactly as the backend decided it: `same`,
+  /// `corrected`, `established`, `stock_gone` or `unresolved`. `null` on any
+  /// other line (and from a backend older than quantity reconciliation).
+  final String? quantityReconciliation;
+
+  /// The stock was changed to the quantity the receipt confirmed.
+  bool get quantityCorrected =>
+      quantityReconciliation == 'corrected' ||
+      quantityReconciliation == 'established';
+
+  /// The receipt's unit cannot be compared with the booked one (g vs ml,
+  /// pieces vs g): the backend converted nothing and left the stock alone.
+  bool get quantityUnresolved => quantityReconciliation == 'unresolved';
 
   factory PurchaseConfirmedLine.fromJson(Map<String, dynamic> json) =>
       PurchaseConfirmedLine(
@@ -509,6 +761,7 @@ class PurchaseConfirmedLine {
         inventoryItemId: (json['inventory_item_id'] as num?)?.toInt(),
         fulfilledShoppingListItemId:
             (json['fulfilled_shopping_list_item_id'] as num?)?.toInt(),
+        quantityReconciliation: json['quantity_reconciliation'] as String?,
       );
 }
 
@@ -524,7 +777,27 @@ class PurchaseConfirmResult {
     this.foodExpenseId,
     this.foodExpenseAmount,
     required this.replayed,
+    this.reconciled = false,
+    this.financeSuppressed = false,
   });
+
+  /// Build 3 closure: no purchase was created - the confirmed receipt was
+  /// attached to the purchase that already existed ([id] is that purchase).
+  /// Nothing was acquired or booked a second time.
+  final bool reconciled;
+
+  /// The user deleted this purchase's expense earlier, so the backend did
+  /// NOT book it again for the receipt. Backend truth - never client state.
+  final bool financeSuppressed;
+
+  /// Lines whose stock the backend changed to the receipt's quantity.
+  int get quantityCorrectedCount =>
+      lines.where((l) => l.quantityCorrected).length;
+
+  /// Lines whose quantity the backend could not reconcile (see
+  /// [PurchaseConfirmedLine.quantityUnresolved]).
+  int get quantityUnresolvedCount =>
+      lines.where((l) => l.quantityUnresolved).length;
 
   final String id;
   final String workspaceId;
@@ -553,6 +826,8 @@ class PurchaseConfirmResult {
         foodExpenseId: json['food_expense_id'] as String?,
         foodExpenseAmount: _asDoubleOrNull(json['food_expense_amount']),
         replayed: json['replayed'] as bool? ?? false,
+        reconciled: json['reconciled'] as bool? ?? false,
+        financeSuppressed: json['finance_suppressed'] as bool? ?? false,
       );
 }
 
@@ -567,7 +842,18 @@ class PurchaseDraft {
     this.financeSplit,
     this.financePayerMemberId,
     required this.idempotencyKey,
+    this.reconcileWithPurchaseId,
+    this.reconcileAsNew = false,
   });
+
+  /// Build 3 closure - one real shopping trip is ONE purchase. Set when it is
+  /// KNOWN which existing purchase this capture belongs to: carried over from a
+  /// just finished shopping trip, or the user's answer to the backend's
+  /// question. Never derived by the app.
+  final String? reconcileWithPurchaseId;
+
+  /// The user's explicit answer "this is its own, new purchase".
+  final bool reconcileAsNew;
 
   final List<PurchaseDraftLine> lines;
   final String? merchant;
@@ -610,6 +896,9 @@ class PurchaseDraft {
     String? financePayerMemberId,
     bool clearFinancePayerMemberId = false,
     String? idempotencyKey,
+    String? reconcileWithPurchaseId,
+    bool? reconcileAsNew,
+    bool clearReconciliation = false,
   }) =>
       PurchaseDraft(
         lines: lines ?? this.lines,
@@ -621,11 +910,37 @@ class PurchaseDraft {
             ? null
             : (financePayerMemberId ?? this.financePayerMemberId),
         idempotencyKey: idempotencyKey ?? this.idempotencyKey,
+        // `clearReconciliation` drops the PREVIOUS answer; a new one given in
+        // the same call is what remains.
+        reconcileWithPurchaseId:
+            reconcileWithPurchaseId ??
+            (clearReconciliation ? null : this.reconcileWithPurchaseId),
+        reconcileAsNew:
+            reconcileAsNew ??
+            (clearReconciliation ? false : this.reconcileAsNew),
       );
+
+  /// How this purchase was captured, for the backend's provenance column:
+  /// `receipt` as soon as one confirmed line came from a receipt photo,
+  /// `barcode` when every line was scanned, otherwise `manual`. A plain fact
+  /// about the lines - `null` only for an empty purchase.
+  String? get origin {
+    final sources = {for (final l in includedLines) l.source};
+    if (sources.isEmpty) return null;
+    if (sources.contains(PurchaseLineSource.receipt)) return 'receipt';
+    if (sources.length == 1 && sources.single == PurchaseLineSource.barcode) {
+      return 'barcode';
+    }
+    return 'manual';
+  }
 
   /// The exact `PurchaseCreate` wire body for `POST /purchases/{ws}`.
   Map<String, dynamic> toConfirmRequestJson() => {
         'idempotency_key': idempotencyKey,
+        if (origin != null) 'origin': origin,
+        if (reconcileWithPurchaseId != null)
+          'reconcile_with_purchase_id': reconcileWithPurchaseId,
+        if (reconcileAsNew) 'reconcile_as_new': true,
         if (merchant != null && merchant!.trim().isNotEmpty) 'merchant': merchant!.trim(),
         'lines': [for (final l in includedLines) l.toConfirmedLineJson()],
         if (financeOptIn)

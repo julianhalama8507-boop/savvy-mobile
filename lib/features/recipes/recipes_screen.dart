@@ -352,20 +352,69 @@ class _RecipeCard extends ConsumerWidget {
                       style: Theme.of(context).textTheme.titleMedium),
                 ),
                 PopupMenuButton<String>(
+                  key: Key('recipe-menu-${recipe.id}'),
                   onSelected: (action) {
                     if (action == 'edit') {
                       _openRecipeEditor(context, ref, recipe: recipe);
                     } else if (action == 'delete') {
                       _confirmDelete(context, ref, recipe);
+                    } else if (action == 'reset') {
+                      _confirmReset(context, ref, recipe);
                     }
                   },
-                  itemBuilder: (context) => const [
-                    PopupMenuItem(value: 'edit', child: Text('Bearbeiten')),
-                    PopupMenuItem(value: 'delete', child: Text('Löschen')),
+                  // A POLAWARE recipe is never deleted or changed for everyone:
+                  // editing it creates the user's own version, which can be
+                  // reset to the original.
+                  itemBuilder: (context) => [
+                    PopupMenuItem(
+                      value: 'edit',
+                      child: Text(
+                        recipe.isGlobal && !recipe.isUserVariant
+                            ? 'Für mich anpassen'
+                            : 'Bearbeiten',
+                      ),
+                    ),
+                    if (recipe.isUserVariant)
+                      const PopupMenuItem(
+                        value: 'reset',
+                        child: Text('Original wiederherstellen'),
+                      ),
+                    if (recipe.canDelete)
+                      const PopupMenuItem(
+                        value: 'delete',
+                        child: Text('Löschen'),
+                      ),
                   ],
                 ),
               ],
             ),
+            if (recipe.isUserVariant || recipe.isGlobal)
+              Padding(
+                padding: const EdgeInsets.only(bottom: Spacing.xs),
+                child: Row(
+                  key: Key('recipe-origin-${recipe.id}'),
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      recipe.isUserVariant
+                          ? Icons.person_rounded
+                          : Icons.verified_rounded,
+                      size: 14,
+                      color: AppColors.textMuted,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      recipe.isUserVariant
+                          ? 'Deine Version'
+                          : 'POLAWARE Rezept',
+                      style: const TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             const SizedBox(height: Spacing.xs),
             if (recipe.ingredients.isEmpty)
               const Text('Keine Zutaten hinterlegt.',
@@ -377,8 +426,11 @@ class _RecipeCard extends ConsumerWidget {
                 children: [
                   for (final i in recipe.ingredients)
                     Chip(
+                      // A spice is listed by name only (backend decision).
                       label: Text(
-                        '${i.displayName} · ${_formatQty(i.quantity)} ${i.unit}',
+                        i.showQuantity
+                            ? '${i.displayName} · ${_formatQty(i.quantity)} ${i.unit}'
+                            : i.displayName,
                       ),
                       visualDensity: VisualDensity.compact,
                     ),
@@ -418,6 +470,37 @@ class _RecipeCard extends ConsumerWidget {
 
   static String _formatQty(double v) =>
       v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
+
+  Future<void> _confirmReset(
+      BuildContext context, WidgetRef ref, Recipe recipe) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Original wiederherstellen?'),
+        content: Text(
+          'Deine Änderungen an "${recipe.name}" werden verworfen. Du siehst '
+          'danach wieder das POLAWARE Rezept.',
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Abbrechen')),
+          FilledButton(
+              key: const Key('recipe-reset-confirm'),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Wiederherstellen')),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    try {
+      await ref
+          .read(recipesControllerProvider.notifier)
+          .resetRecipeVariant(recipe);
+    } catch (e) {
+      if (context.mounted) _showError(context, e);
+    }
+  }
 
   Future<void> _confirmDelete(
       BuildContext context, WidgetRef ref, Recipe recipe) async {

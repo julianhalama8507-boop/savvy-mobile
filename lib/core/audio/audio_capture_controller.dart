@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'audio_recorder_backend.dart';
@@ -29,6 +30,57 @@ class RecordedAudio {
   String toString() => 'RecordedAudio(${bytes.length} bytes, $duration)';
 }
 
+/// WHY a recording could not be started or used. A closed vocabulary for the
+/// UI and for diagnostics - it never carries audio or any spoken content.
+enum AudioCaptureFailure {
+  /// The platform recorder could not be created / started.
+  recorderInit,
+
+  /// The operating system refused the audio session (the microphone is held
+  /// by a call or another app, or the session could not be configured).
+  audioSession,
+
+  /// The recorder delivered a stream error while recording.
+  streamFailed,
+
+  /// Nothing usable was captured (released too early, or no audio arrived).
+  emptyRecording,
+}
+
+/// Result of asking for the microphone before a recording.
+enum MicrophonePermission {
+  /// Already granted earlier - no system dialog was shown.
+  granted,
+
+  /// Granted just now through the system dialog. The dialog took the touch
+  /// that started the request, so a hold-to-talk gesture is over.
+  grantedAfterPrompt,
+  denied,
+  unsupported,
+}
+
+/// Classifies a recorder start error without reading anything but the
+/// platform's own error text (which names the failed audio-session call).
+AudioCaptureFailure classifyRecorderStartError(Object error) {
+  final text =
+      error is PlatformException
+          ? '${error.code} ${error.message ?? ''} ${error.details ?? ''}'
+          : error.toString();
+  const sessionMarkers = [
+    'AVAudioSession',
+    'setCategory',
+    'setActive',
+    'setPreferredSampleRate',
+    'setPreferredInput',
+    'setPrefersNoInterruptions',
+    'setAllowHaptics',
+    'AudioFocus',
+  ];
+  return sessionMarkers.any(text.contains)
+      ? AudioCaptureFailure.audioSession
+      : AudioCaptureFailure.recorderInit;
+}
+
 enum AudioCaptureStatus {
   idle,
   requestingPermission,
@@ -49,12 +101,16 @@ class AudioCaptureState {
     required this.status,
     this.elapsed = Duration.zero,
     this.errorMessage,
+    this.failure,
     this.audio,
   });
 
   final AudioCaptureStatus status;
   final Duration elapsed;
   final String? errorMessage;
+
+  /// Set together with [AudioCaptureStatus.error]: what exactly failed.
+  final AudioCaptureFailure? failure;
   final RecordedAudio? audio;
 
   bool get isRecording => status == AudioCaptureStatus.recording;
@@ -144,6 +200,22 @@ class AudioCaptureController extends AutoDisposeNotifier<AudioCaptureState> {
           state.status == AudioCaptureStatus.permissionDenied ||
           state.status == AudioCaptureStatus.error);
 
+  /// Asks for the microphone WITHOUT starting a recording, and reports whether
+  /// the system dialog had to be shown. Only ever called from an explicit user
+  /// action on the mic. A hold-to-talk caller needs the distinction: the
+  /// dialog swallows the gesture, so recording right behind it would capture
+  /// with no finger on the button.
+  Future<MicrophonePermission> ensurePermission() async {
+    if (!_backend.isSupported) return MicrophonePermission.unsupported;
+    if (await _backend.hasPermission(request: false)) {
+      return MicrophonePermission.granted;
+    }
+    final granted = await _backend.hasPermission(request: true);
+    return granted
+        ? MicrophonePermission.grantedAfterPrompt
+        : MicrophonePermission.denied;
+  }
+
   /// Explicit user tap on the mic. Ignores re-entrant calls (double tap).
   Future<void> start() async {
     if (!_canStart) return;
@@ -179,12 +251,19 @@ class AudioCaptureController extends AutoDisposeNotifier<AudioCaptureState> {
       _ticks = 0;
       _ticker = Timer.periodic(_tickInterval, _onTick);
       state = const AudioCaptureState(status: AudioCaptureStatus.recording);
-    } catch (_) {
+    } catch (error) {
       await _teardown(cancelBackend: true);
       if (_disposed) return;
-      state = const AudioCaptureState(
+      final failure = classifyRecorderStartError(error);
+      state = AudioCaptureState(
         status: AudioCaptureStatus.error,
-        errorMessage: 'Die Aufnahme konnte nicht gestartet werden.',
+        failure: failure,
+        errorMessage:
+            failure == AudioCaptureFailure.audioSession
+                ? 'Das Mikrofon ist gerade belegt (zum Beispiel durch einen '
+                    'Anruf oder eine andere App). Bitte versuche es gleich '
+                    'noch einmal.'
+                : 'Die Aufnahme konnte nicht gestartet werden.',
       );
     } finally {
       _busy = false;
@@ -231,6 +310,7 @@ class AudioCaptureController extends AutoDisposeNotifier<AudioCaptureState> {
       if (failed) {
         state = const AudioCaptureState(
           status: AudioCaptureStatus.error,
+          failure: AudioCaptureFailure.streamFailed,
           errorMessage:
               'Die Aufnahme ist fehlgeschlagen. Bitte versuche es '
               'erneut.',
@@ -246,6 +326,7 @@ class AudioCaptureController extends AutoDisposeNotifier<AudioCaptureState> {
       if (pcm.length < minBytes) {
         state = const AudioCaptureState(
           status: AudioCaptureStatus.error,
+          failure: AudioCaptureFailure.emptyRecording,
           errorMessage:
               'Die Aufnahme war zu kurz. Halte die Aufnahme '
               'während du sprichst.',
@@ -279,6 +360,7 @@ class AudioCaptureController extends AutoDisposeNotifier<AudioCaptureState> {
       if (_disposed) return null;
       state = const AudioCaptureState(
         status: AudioCaptureStatus.error,
+        failure: AudioCaptureFailure.streamFailed,
         errorMessage:
             'Die Aufnahme ist fehlgeschlagen. Bitte versuche es '
             'erneut.',

@@ -64,6 +64,11 @@ class RecipesRepository {
   Future<void> deleteRecipe(String workspaceId, String recipeId) =>
       _client.delete('/recipes/$workspaceId/$recipeId');
 
+  /// Discards the user's own version of a recipe (the backend keeps it as
+  /// history and serves the canonical recipe again). Idempotent.
+  Future<void> resetRecipeVariant(String workspaceId, String recipeId) =>
+      _client.delete('/recipes/$workspaceId/$recipeId/variant');
+
   /// Creates a planned meal linked to [recipeId] — the minimum write path
   /// (`POST /meals/{ws}`) that makes "select/link a Recipe when planning a
   /// meal" reachable from the app.
@@ -144,9 +149,10 @@ class RecipesRepository {
     return revision;
   }
 
-  /// Turns one starter-catalog entry into a real, household-owned Recipe.
-  /// Idempotent server-side: importing the same [catalogKey] twice returns
-  /// the same Recipe rather than creating a duplicate.
+  /// The Recipe this workspace uses for one catalog entry. Since Build 3 the
+  /// backend copies nothing: it answers with the ONE global POLAWARE recipe of
+  /// [catalogKey] (`is_global`), or with the workspace's own copy if it made
+  /// one before Build 3. Idempotent server-side.
   Future<Recipe> importStarterRecipe(
     String workspaceId,
     String catalogKey,

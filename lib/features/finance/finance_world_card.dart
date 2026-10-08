@@ -31,7 +31,6 @@ class FinanceWorldCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final finance = ref.watch(financeControllerProvider);
     final accent = SavvyWorld.finance.accent;
-    final theme = Theme.of(context);
     final overview = finance.valueOrNull;
 
     final Widget body;
@@ -58,12 +57,8 @@ class FinanceWorldCard extends ConsumerWidget {
             builder:
                 (headerContext) => WorldCardHeader(
                   title: 'Finanzen',
-                  accent: accent,
                   expanded: false,
                   toggleKey: const Key('finance-fullscreen-button'),
-                  titleStyle: theme.textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
                   onToggle: () => openFinanceFullscreen(headerContext),
                 ),
           ),

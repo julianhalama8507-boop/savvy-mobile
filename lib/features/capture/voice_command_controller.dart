@@ -160,9 +160,30 @@ String describeCommand(CommandIntent intent) {
       '${intent.preferenceSentiment == CommandSentiment.dislike ? 'Nicht mehr gewünscht' : 'Gemerkt'}'
           '${intent.preferenceSubject == null ? '' : ': ${intent.preferenceSubject}'}',
     CommandIntentType.markMealDone => 'Mahlzeit als erledigt markieren',
+    CommandIntentType.markPantryMissing =>
+      intent.inventoryOperation == CommandInventoryOperation.remove
+          ? '${name ?? 'Artikel'} ist leer – steht auf dem Einkauf'
+          : '${name ?? 'Artikel'} steht auf dem Einkauf',
     CommandIntentType.unsupported => 'Nicht unterstützt',
   };
 }
+
+/// What the user is told when the BACKEND could not transcribe - by the
+/// backend's own error code, so "the server has no speech-to-text access" is
+/// not presented as "try again" and a slow provider is not presented as a
+/// broken microphone. Unknown codes stay generic.
+String explainTranscriptionUnavailable(String? errorCode) => switch (errorCode) {
+  'ai_timeout' =>
+    'Die Spracherkennung hat zu lange gebraucht. Bitte versuche es noch einmal.',
+  'ai_disabled' || 'ai_provider_auth' || 'ai_model_unavailable' =>
+    'Die Spracherkennung ist auf dem Server gerade nicht eingerichtet. '
+        'Das liegt nicht an deinem Gerät.',
+  'ai_audio_rejected' =>
+    'Die Aufnahme konnte nicht verarbeitet werden. Bitte sprich noch einmal.',
+  'ai_provider_rate_limited' =>
+    'Die Spracherkennung ist gerade überlastet. Bitte kurz warten.',
+  _ => 'Die Spracherkennung ist gerade nicht erreichbar. Bitte gleich noch einmal.',
+};
 
 /// Plain-language reason a command could not be applied. The backend owns the
 /// decision; this only explains it. Unknown reasons stay generic.
@@ -190,6 +211,8 @@ String explainResolution(String? reason) => switch (reason) {
   'missing_amount' || 'missing_unit' =>
     'Wie viel genau? Sag zum Beispiel „2 Liter Hafermilch auf die Einkaufsliste“.',
   'missing_item_name' => 'Was soll auf die Liste? Bitte nenne den Artikel.',
+  'not_a_pantry_product' =>
+    'Wie viel brauchst du? Sag zum Beispiel „500 Gramm Reis auf die Einkaufsliste“.',
   _ => 'Das habe ich nicht eindeutig verstanden. Es wurde nichts geändert.',
 };
 
@@ -319,10 +342,63 @@ class VoiceCommandController extends Notifier<VoiceState> {
 
   Future<void> _beginRecording() async {
     final capture = ref.read(audioCaptureControllerProvider.notifier);
+
+    // 1) Permission first, on its own. If the system dialog had to be shown it
+    //    took the touch that started this gesture: nothing is recorded behind
+    //    it - the user is told to hold again. (Before, the recording started
+    //    and was silently aborted, which looked like a dead microphone.)
+    final MicrophonePermission permission;
+    try {
+      permission = await capture.ensurePermission();
+    } catch (error) {
+      if (_disposed) return;
+      _fail(
+        'Die Aufnahme konnte nicht gestartet werden.',
+        failure: VoiceFailureCode.recorderInitFailed,
+      );
+      return;
+    }
+    if (_disposed) return;
+    switch (permission) {
+      case MicrophonePermission.unsupported:
+        _fail(
+          'Spracheingabe wird auf diesem Gerät nicht unterstützt.',
+          failure: VoiceFailureCode.unsupportedPlatform,
+        );
+        return;
+      case MicrophonePermission.denied:
+        _fail(
+          'Ohne Mikrofon-Zugriff kann ich dich nicht hören. '
+          'Erlaube ihn in den Einstellungen.',
+          followUp: const VoiceOpenAppSettings(),
+          failure: VoiceFailureCode.permissionDenied,
+        );
+        return;
+      case MicrophonePermission.grantedAfterPrompt:
+        _holdTimer?.cancel();
+        _holdTimer = null;
+        state = const VoiceState(
+          phase: VoicePhase.done,
+          message:
+              'Mikrofon ist jetzt erlaubt. Halte es noch einmal gedrückt '
+              'und sprich.',
+          kind: VoiceFeedbackKind.info,
+        );
+        _scheduleClear();
+        return;
+      case MicrophonePermission.granted:
+        break;
+    }
+    if (_abortRequested) {
+      state = const VoiceState();
+      return;
+    }
+
+    // 2) The recorder.
     await capture.start();
     if (_disposed) return;
-    final status = ref.read(audioCaptureControllerProvider).status;
-    switch (status) {
+    final captured = ref.read(audioCaptureControllerProvider);
+    switch (captured.status) {
       case AudioCaptureStatus.recording:
         if (_abortRequested) {
           await _abortRecording();
@@ -337,17 +413,31 @@ class VoiceCommandController extends Notifier<VoiceState> {
           'Ohne Mikrofon-Zugriff kann ich dich nicht hören. '
           'Erlaube ihn in den Einstellungen.',
           followUp: const VoiceOpenAppSettings(),
+          failure: VoiceFailureCode.permissionDenied,
         );
       case AudioCaptureStatus.unsupported:
-        _fail('Spracheingabe wird auf diesem Gerät nicht unterstützt.');
+        _fail(
+          'Spracheingabe wird auf diesem Gerät nicht unterstützt.',
+          failure: VoiceFailureCode.unsupportedPlatform,
+        );
       default:
         final message =
-            ref.read(audioCaptureControllerProvider).errorMessage ??
+            captured.errorMessage ??
             'Die Aufnahme konnte nicht gestartet werden.';
+        final failure = _captureFailure(captured.failure);
         capture.dismissMessage();
-        _fail(message);
+        _fail(message, failure: failure);
     }
   }
+
+  VoiceFailureCode _captureFailure(AudioCaptureFailure? failure) =>
+      switch (failure) {
+        AudioCaptureFailure.audioSession => VoiceFailureCode.audioSessionFailed,
+        AudioCaptureFailure.emptyRecording ||
+        AudioCaptureFailure.streamFailed => VoiceFailureCode.emptyRecording,
+        AudioCaptureFailure.recorderInit ||
+        null => VoiceFailureCode.recorderInitFailed,
+      };
 
   Future<void> _abortRecording() async {
     await ref.read(audioCaptureControllerProvider.notifier).cancel();
@@ -368,11 +458,20 @@ class VoiceCommandController extends Notifier<VoiceState> {
     final audio = await capture.stop();
     if (_disposed) return;
     if (audio == null) {
+      final captured = ref.read(audioCaptureControllerProvider);
       final message =
-          ref.read(audioCaptureControllerProvider).errorMessage ??
+          captured.errorMessage ??
           'Die Aufnahme war zu kurz. Halte das Mikrofon gedrückt, während du sprichst.';
       capture.dismissMessage();
-      _fail(message, outcome: VoiceCommandOutcome.cancelled, timings: timings);
+      _fail(
+        message,
+        outcome: VoiceCommandOutcome.cancelled,
+        timings: timings,
+        failure:
+            captured.failure == null
+                ? VoiceFailureCode.emptyRecording
+                : _captureFailure(captured.failure),
+      );
       return;
     }
     await _transcribeAndRun(audio, timings);
@@ -389,17 +488,28 @@ class VoiceCommandController extends Notifier<VoiceState> {
           .transcribe(workspaceId, audio);
     } catch (error) {
       if (_disposed) return;
-      _fail(_friendly(error), timings: timings);
+      timings.transcribeMs = sw.elapsedMilliseconds;
+      _failFromError(
+        error,
+        timings: timings,
+        fallback: VoiceFailureCode.transcriptionBackendFailed,
+        duringUpload: true,
+      );
       return;
     }
     timings.transcribeMs = sw.elapsedMilliseconds;
     if (_disposed) return;
     if (transcription.isUnavailable) {
       _fail(
-        'Sprachbefehle sind gerade nicht verfügbar.',
+        explainTranscriptionUnavailable(transcription.errorCode),
         kind: VoiceFeedbackKind.info,
         outcome: VoiceCommandOutcome.unavailable,
         timings: timings,
+        failure:
+            transcription.errorCode == 'ai_timeout'
+                ? VoiceFailureCode.timeout
+                : VoiceFailureCode.transcriptionBackendFailed,
+        backendCode: transcription.errorCode,
       );
       return;
     }
@@ -449,10 +559,12 @@ class VoiceCommandController extends Notifier<VoiceState> {
         timings.resolveMs = sw.elapsedMilliseconds;
         if (!extraction.available) {
           _fail(
-            'Sprachbefehle sind gerade nicht verfügbar.',
+            'Ich konnte den Befehl gerade nicht auswerten. Bitte versuche es '
+            'noch einmal.',
             kind: VoiceFeedbackKind.info,
             outcome: VoiceCommandOutcome.unavailable,
             timings: timings,
+            failure: VoiceFailureCode.aiParseFailed,
           );
           return;
         }
@@ -465,7 +577,11 @@ class VoiceCommandController extends Notifier<VoiceState> {
       } catch (error) {
         if (_disposed) return;
         timings.resolveMs = sw.elapsedMilliseconds;
-        _fail(_friendly(error), timings: timings);
+        _failFromError(
+          error,
+          timings: timings,
+          fallback: VoiceFailureCode.aiParseFailed,
+        );
         return;
       }
     }
@@ -612,7 +728,12 @@ class VoiceCommandController extends Notifier<VoiceState> {
             .read(resolutionCacheProvider)
             .invalidateIntent(context.surface, transcript);
       }
-      _fail(_friendly(error), timings: timings, path: path);
+      _failFromError(
+        error,
+        timings: timings,
+        path: path,
+        fallback: VoiceFailureCode.persistenceFailed,
+      );
       return;
     }
     timings.executeMs = sw.elapsedMilliseconds;
@@ -697,7 +818,8 @@ class VoiceCommandController extends Notifier<VoiceState> {
       await Future.wait([
         refreshAfterCommand(ref, type),
         if ((type == CommandIntentType.addShoppingItem ||
-                type == CommandIntentType.removeShoppingItem) &&
+                type == CommandIntentType.removeShoppingItem ||
+                type == CommandIntentType.markPantryMissing) &&
             ref.exists(northstarShoppingControllerProvider))
           ref.read(northstarShoppingControllerProvider.notifier).refresh(),
       ]);
@@ -716,9 +838,14 @@ class VoiceCommandController extends Notifier<VoiceState> {
     final undo = ref.read(undoControllerProvider.notifier);
     final workspaceId = ref.read(activeWorkspaceIdProvider);
 
-    if (intent.intentType == CommandIntentType.addShoppingItem &&
-        result.shoppingNeedId != null &&
-        !result.replayed) {
+    // A pantry item that was only ASKED for is undone like any added item. One
+    // that was declared empty also used up stock - removing the need would
+    // not restore it, so no (half) Undo is offered for that.
+    final addedToShopping =
+        intent.intentType == CommandIntentType.addShoppingItem ||
+        (intent.intentType == CommandIntentType.markPantryMissing &&
+            intent.inventoryOperation != CommandInventoryOperation.remove);
+    if (addedToShopping && result.shoppingNeedId != null && !result.replayed) {
       final needId = result.shoppingNeedId!;
       undo.register(
         label: describeCommand(intent),
@@ -832,6 +959,9 @@ class VoiceCommandController extends Notifier<VoiceState> {
     VoiceCommandOutcome outcome = VoiceCommandOutcome.failed,
     VoiceResolutionPath path = VoiceResolutionPath.none,
     _Timings? timings,
+    VoiceFailureCode? failure,
+    String? backendCode,
+    int? httpStatus,
   }) {
     _holdTimer?.cancel();
     _holdTimer = null;
@@ -843,6 +973,64 @@ class VoiceCommandController extends Notifier<VoiceState> {
     );
     if (followUp == null) _scheduleClear();
     if (timings != null) _report(path, outcome, timings);
+    if (failure != null) {
+      // WHERE it failed - a closed code, never audio, transcript or a message.
+      analytics.capture(
+        VoiceCommandFailed(
+          code: failure,
+          backendCode: backendCode,
+          httpStatus: httpStatus,
+        ),
+      );
+    }
+  }
+
+  /// Turns a thrown error into the right user sentence AND the right
+  /// diagnostic stage. [fallback] is the stage that was running; a timeout,
+  /// a lost connection and an unreadable answer are recognised on their own.
+  void _failFromError(
+    Object error, {
+    required _Timings timings,
+    required VoiceFailureCode fallback,
+    VoiceResolutionPath path = VoiceResolutionPath.none,
+    bool duringUpload = false,
+  }) {
+    var failure = fallback;
+    String? backendCode;
+    int? httpStatus;
+    var text = _friendly(error);
+    if (error is ApiException) {
+      backendCode = error.errorCode;
+      httpStatus = error.statusCode;
+      if (error.isCancelled) {
+        _fail(text, timings: timings, path: path);
+        return;
+      }
+      if (error.isTimeout) {
+        failure = VoiceFailureCode.timeout;
+        text =
+            'Der Server hat zu lange gebraucht. Es wurde nichts geändert – '
+            'bitte versuche es noch einmal.';
+      } else if (error.isConnectionError) {
+        failure = VoiceFailureCode.uploadFailed;
+      } else if (duringUpload &&
+          const {413, 415, 422}.contains(error.statusCode)) {
+        failure = VoiceFailureCode.uploadFailed;
+        text =
+            'Die Aufnahme konnte nicht verarbeitet werden. Bitte sprich noch '
+            'einmal.';
+      }
+    } else if (error is FormatException) {
+      failure = VoiceFailureCode.aiParseFailed;
+    }
+    _fail(
+      text,
+      timings: timings,
+      path: path,
+      failure: failure,
+      backendCode: backendCode,
+      httpStatus: httpStatus,
+    );
   }
 
   void _scheduleClear() {

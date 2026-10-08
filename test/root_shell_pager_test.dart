@@ -18,6 +18,7 @@ import 'package:savvy/features/finance/state/finance_controller.dart';
 import 'package:savvy/features/meals/northstar/data/northstar_meal_repository.dart';
 import 'package:savvy/features/meals/northstar/state/northstar_meal_controller.dart';
 import 'package:savvy/features/meals/northstar/widgets/food_world_card.dart';
+import 'package:savvy/features/meals/northstar/widgets/meal_date_strip.dart';
 import 'package:savvy/features/profile/state/profile_controller.dart';
 import 'package:savvy/features/settings/settings_screen.dart';
 import 'package:savvy/features/shopping/data/northstar_shopping_repository.dart';
@@ -167,10 +168,14 @@ void main() {
         expect(find.byType(GlobalHeader), findsOneWidget);
         expect(find.byType(WorldCardPager), findsOneWidget);
         expect(find.byType(AppBar), findsNothing);
-        // The old bottom-navigation destinations do not exist.
-        for (final label in ['Heute', 'Ernährung', 'Küche']) {
+        // The old bottom-navigation destinations do not exist. ("Heute" is
+        // no longer in this list: Build 3's date selector legitimately labels
+        // today's pill "Heute" - the navigation bar assertions above are what
+        // prove there is no bottom navigation.)
+        for (final label in ['Ernährung', 'Küche']) {
           expect(find.text(label), findsNothing, reason: label);
         }
+        expect(find.byType(MealDateStrip), findsOneWidget);
         await _unmount(tester);
       },
     );
@@ -330,7 +335,7 @@ void main() {
       expect(container.read(selectedTabProvider), SavvyTab.dashboard);
       expect(_page(tester), 0);
       expect(find.byType(FoodWorldCard), findsOneWidget);
-      expect(find.text('DEIN ESSEN'), findsOneWidget);
+      expect(find.text('Dein Essen'), findsOneWidget);
       await _unmount(tester);
     });
 
