@@ -122,3 +122,7 @@ app.*.symbols
 # reproducible CI build resolves from a COMMITTED lockfile, never a fresh
 # unconstrained resolution (see .github/workflows/mobile-ci.yml).
 !/pubspec.lock
+
+# Same reasoning for the iOS build: the Mac build machine must resolve the
+# exact CocoaPods graph that was last built and tested, never a fresh one.
+!ios/Podfile.lock

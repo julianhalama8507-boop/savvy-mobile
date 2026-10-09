@@ -25,7 +25,14 @@ class PurchaseDraftState {
     this.isSubmitting = false,
     this.submitError,
     this.confirmResult,
+    this.reconciliationQuestion,
   });
+
+  /// Build 3 closure: the backend could not tell on its own whether (or how)
+  /// this receipt belongs to a purchase that already exists, and wrote
+  /// NOTHING. The review asks the user; the answer is sent with the same
+  /// confirmation. `null` = nothing to ask.
+  final ReconciliationQuestion? reconciliationQuestion;
 
   final PurchaseDraft draft;
   final ReceiptExtractionStatus receiptStatus;
@@ -50,16 +57,21 @@ class PurchaseDraftState {
     String? submitError,
     bool clearSubmitError = false,
     PurchaseConfirmResult? confirmResult,
-  }) =>
-      PurchaseDraftState(
-        draft: draft ?? this.draft,
-        receiptStatus: receiptStatus ?? this.receiptStatus,
-        receiptMessage:
-            clearReceiptMessage ? null : (receiptMessage ?? this.receiptMessage),
-        isSubmitting: isSubmitting ?? this.isSubmitting,
-        submitError: clearSubmitError ? null : (submitError ?? this.submitError),
-        confirmResult: confirmResult ?? this.confirmResult,
-      );
+    ReconciliationQuestion? reconciliationQuestion,
+    bool clearReconciliationQuestion = false,
+  }) => PurchaseDraftState(
+    draft: draft ?? this.draft,
+    receiptStatus: receiptStatus ?? this.receiptStatus,
+    receiptMessage:
+        clearReceiptMessage ? null : (receiptMessage ?? this.receiptMessage),
+    isSubmitting: isSubmitting ?? this.isSubmitting,
+    submitError: clearSubmitError ? null : (submitError ?? this.submitError),
+    confirmResult: confirmResult ?? this.confirmResult,
+    reconciliationQuestion:
+        clearReconciliationQuestion
+            ? null
+            : (reconciliationQuestion ?? this.reconciliationQuestion),
+  );
 }
 
 /// Owns the ONE in-progress Purchase Draft — receipt photo, barcode scan,
@@ -73,8 +85,11 @@ class PurchaseDraftState {
 class PurchaseDraftController extends AutoDisposeNotifier<PurchaseDraftState> {
   @override
   PurchaseDraftState build() => PurchaseDraftState(
-        draft: PurchaseDraft(lines: const [], idempotencyKey: generateIdempotencyKey()),
-      );
+    draft: PurchaseDraft(
+      lines: const [],
+      idempotencyKey: generateIdempotencyKey(),
+    ),
+  );
 
   /// Any mutation that changes what a confirmation would actually submit
   /// must invalidate the current idempotency key — a stale key reused
@@ -101,22 +116,33 @@ class PurchaseDraftController extends AutoDisposeNotifier<PurchaseDraftState> {
     required String filename,
     required String contentType,
   }) async {
+    // A duplicate submission while one extraction is in flight is ignored
+    // (never a second provider call for the same user action).
+    if (state.receiptStatus == ReceiptExtractionStatus.loading) return;
     state = state.copyWith(
       receiptStatus: ReceiptExtractionStatus.loading,
       clearReceiptMessage: true,
     );
     try {
       final workspaceId = ref.read(activeWorkspaceIdProvider);
-      final result = await ref.read(purchasesRepositoryProvider).extractReceiptDraft(
+      final result = await ref
+          .read(purchasesRepositoryProvider)
+          .extractReceiptDraft(
             workspaceId,
             bytes: bytes,
             filename: filename,
             contentType: contentType,
           );
 
-      final newLines = [
-        for (final candidate in result.lines) candidate.toDraftLine(generateIdempotencyKey()),
+      var newLines = [
+        for (final candidate in result.lines)
+          candidate.toDraftLine(generateIdempotencyKey()),
       ];
+      newLines = await _prefillFromMemory(
+        workspaceId,
+        state.draft.merchant ?? result.merchant,
+        newLines,
+      );
 
       final next = state.draft.copyWith(
         lines: [...state.draft.lines, ...newLines],
@@ -128,15 +154,24 @@ class PurchaseDraftController extends AutoDisposeNotifier<PurchaseDraftState> {
       state = state.copyWith(
         draft: next,
         receiptStatus:
-            result.isUnavailable ? ReceiptExtractionStatus.unavailable : ReceiptExtractionStatus.ok,
-        receiptMessage: result.isUnavailable ? _messageForGatewayCode(result.errorCode) : null,
+            result.isUnavailable
+                ? ReceiptExtractionStatus.unavailable
+                : ReceiptExtractionStatus.ok,
+        receiptMessage:
+            result.isUnavailable
+                ? _messageForGatewayCode(result.errorCode)
+                : null,
         clearReceiptMessage: !result.isUnavailable,
       );
       if (result.isUnavailable) {
         // SPEC-028 hardening: a degraded gateway response is a real
         // receipt-extraction failure — undercounting it against
         // purchase_capture_started was the original metric bug this fixes.
-        analytics.capture(CaptureFailed.forReceiptExtraction(gatewayErrorCode: result.errorCode));
+        analytics.capture(
+          CaptureFailed.forReceiptExtraction(
+            gatewayErrorCode: result.errorCode,
+          ),
+        );
       } else if (newLines.isNotEmpty) {
         // Only when extraction actually produced at least one reviewable
         // line does a draft become "ready".
@@ -144,10 +179,14 @@ class PurchaseDraftController extends AutoDisposeNotifier<PurchaseDraftState> {
       }
     } on ApiException catch (e) {
       state = state.copyWith(
-        receiptStatus: e.isConflict || e.isRateLimited
-            ? ReceiptExtractionStatus.unavailable
-            : ReceiptExtractionStatus.error,
-        receiptMessage: e.errorCode != null ? _messageForGatewayCode(e.errorCode) : e.message,
+        receiptStatus:
+            e.isConflict || e.isRateLimited
+                ? ReceiptExtractionStatus.unavailable
+                : ReceiptExtractionStatus.error,
+        receiptMessage:
+            e.errorCode != null
+                ? _messageForGatewayCode(e.errorCode)
+                : e.message,
       );
       analytics.capture(CaptureFailed.forReceiptExtraction(error: e));
     } catch (e) {
@@ -159,15 +198,50 @@ class PurchaseDraftController extends AutoDisposeNotifier<PurchaseDraftState> {
     }
   }
 
+  /// Best-effort prefill from the workspace's confirmed receipt memory and
+  /// the expiry estimator. It only ever PRE-FILLS editable review fields: if
+  /// the lookup fails the receipt is still fully reviewable (unprefilled),
+  /// so this deliberately never blocks or fails the extraction.
+  Future<List<PurchaseDraftLine>> _prefillFromMemory(
+    String workspaceId,
+    String? merchant,
+    List<PurchaseDraftLine> lines,
+  ) async {
+    final eligible = [
+      for (var i = 0; i < lines.length; i++)
+        if (lines[i].kind != PurchaseLineKind.excluded &&
+            (lines[i].receiptLabel?.isNotEmpty ?? false))
+          i,
+    ];
+    if (eligible.isEmpty) return lines;
+    try {
+      final hits = await ref
+          .read(purchasesRepositoryProvider)
+          .lookupReceiptMemory(
+            workspaceId,
+            merchant: merchant,
+            lines: [for (final i in eligible) lines[i]],
+          );
+      if (hits.length != eligible.length) return lines;
+      final out = [...lines];
+      for (var k = 0; k < eligible.length; k++) {
+        out[eligible[k]] = applyReceiptMemory(lines[eligible[k]], hits[k]);
+      }
+      return out;
+    } on ApiException {
+      return lines;
+    }
+  }
+
   String _messageForGatewayCode(String? code) => switch (code) {
-        'ai_disabled' => 'Beleg-Erkennung ist derzeit nicht verfügbar.',
-        'ai_timeout' => 'Beleg-Erkennung hat zu lange gedauert.',
-        'ai_provider_error' => 'Beleg-Erkennung ist gerade nicht erreichbar.',
-        'ai_busy' => 'Eine Erkennung läuft bereits — bitte kurz warten.',
-        'ai_debounced' => 'Zu schnell hintereinander — bitte kurz warten.',
-        'ai_rate_limited' => 'Limit für Beleg-Erkennungen erreicht.',
-        _ => 'Beleg-Erkennung ist gerade nicht verfügbar.',
-      };
+    'ai_disabled' => 'Beleg-Erkennung ist derzeit nicht verfügbar.',
+    'ai_timeout' => 'Beleg-Erkennung hat zu lange gedauert.',
+    'ai_provider_error' => 'Beleg-Erkennung ist gerade nicht erreichbar.',
+    'ai_busy' => 'Eine Erkennung läuft bereits — bitte kurz warten.',
+    'ai_debounced' => 'Zu schnell hintereinander — bitte kurz warten.',
+    'ai_rate_limited' => 'Limit für Beleg-Erkennungen erreicht.',
+    _ => 'Beleg-Erkennung ist gerade nicht verfügbar.',
+  };
 
   // ---------------------------------------------------------------------
   // Barcode
@@ -189,21 +263,23 @@ class PurchaseDraftController extends AutoDisposeNotifier<PurchaseDraftState> {
     ItemOwnership ownership = const ItemOwnership(),
   }) {
     final lines = [...state.draft.lines];
-    final idx = barcode == null
-        ? -1
-        : lines.indexWhere(
-            (l) =>
-                l.source == PurchaseLineSource.barcode &&
-                l.barcode == barcode &&
-                l.unit == unit &&
-                !l.isExcluded,
-          );
+    final idx =
+        barcode == null
+            ? -1
+            : lines.indexWhere(
+              (l) =>
+                  l.source == PurchaseLineSource.barcode &&
+                  l.barcode == barcode &&
+                  l.unit == unit &&
+                  !l.isExcluded,
+            );
 
     if (idx != -1) {
       final existing = lines[idx];
-      final combinedTotal = existing.lineTotal != null && lineTotal != null
-          ? existing.lineTotal! + lineTotal
-          : null;
+      final combinedTotal =
+          existing.lineTotal != null && lineTotal != null
+              ? existing.lineTotal! + lineTotal
+              : null;
       lines[idx] = existing.copyWith(
         amount: (existing.amount ?? 0) + amount,
         lineTotal: combinedTotal,
@@ -244,6 +320,10 @@ class PurchaseDraftController extends AutoDisposeNotifier<PurchaseDraftState> {
     bool? isMealPrep,
     ItemOwnership ownership = const ItemOwnership(),
     int? fulfillsShoppingListItemId,
+    int? packageCount,
+    double? packageSizeAmount,
+    String? packageSizeUnit,
+    DateTime? expirationDate,
   }) {
     final line = PurchaseDraftLine(
       id: generateIdempotencyKey(),
@@ -251,6 +331,9 @@ class PurchaseDraftController extends AutoDisposeNotifier<PurchaseDraftState> {
       itemName: itemName,
       amount: amount,
       unit: unit,
+      packageCount: packageCount,
+      packageSizeAmount: packageSizeAmount,
+      packageSizeUnit: packageSizeUnit,
       lineTotal: lineTotal,
       barcode: barcode,
       isFood: isFood,
@@ -258,6 +341,7 @@ class PurchaseDraftController extends AutoDisposeNotifier<PurchaseDraftState> {
       isMealPrep: isMealPrep,
       ownership: ownership,
       fulfillsShoppingListItemId: fulfillsShoppingListItemId,
+      expirationDate: expirationDate,
       kind: PurchaseLineKind.product,
       confidence: PurchaseLineConfidence.unknown,
     );
@@ -270,7 +354,10 @@ class PurchaseDraftController extends AutoDisposeNotifier<PurchaseDraftState> {
   // needs-review line uses the exact same path as editing a manual one).
   // ---------------------------------------------------------------------
 
-  void updateLine(String id, PurchaseDraftLine Function(PurchaseDraftLine) update) {
+  void updateLine(
+    String id,
+    PurchaseDraftLine Function(PurchaseDraftLine) update,
+  ) {
     final lines = [
       for (final l in state.draft.lines) l.id == id ? update(l) : l,
     ];
@@ -285,7 +372,9 @@ class PurchaseDraftController extends AutoDisposeNotifier<PurchaseDraftState> {
 
   void removeLine(String id) {
     _touchAfterEdit(
-      state.draft.copyWith(lines: state.draft.lines.where((l) => l.id != id).toList()),
+      state.draft.copyWith(
+        lines: state.draft.lines.where((l) => l.id != id).toList(),
+      ),
     );
   }
 
@@ -323,13 +412,93 @@ class PurchaseDraftController extends AutoDisposeNotifier<PurchaseDraftState> {
   // invokes the canonical `POST /purchases/{workspace_id}`.
   // ---------------------------------------------------------------------
 
+  /// This capture belongs to a purchase that already exists - set right after a
+  /// finished shopping trip ("Bon scannen"), before anything is captured. The
+  /// receipt then enriches THAT purchase instead of becoming a second one.
+  void reconcileWithPurchase(String purchaseId) {
+    state = state.copyWith(
+      draft: state.draft.copyWith(
+        reconcileWithPurchaseId: purchaseId,
+        reconcileAsNew: false,
+      ),
+    );
+  }
+
+  /// The user's answer to "which purchase does this receipt belong to?":
+  /// a candidate's id, or `null` for "a new purchase". Confirms right away.
+  Future<PurchaseConfirmResult?> answerPurchaseChoice(String? purchaseId) {
+    state = state.copyWith(
+      clearReconciliationQuestion: true,
+      draft:
+          purchaseId == null
+              ? state.draft.copyWith(
+                clearReconciliation: true,
+                reconcileAsNew: true,
+              )
+              : state.draft.copyWith(
+                reconcileWithPurchaseId: purchaseId,
+                reconcileAsNew: false,
+              ),
+    );
+    return confirm();
+  }
+
+  /// The user's answer to "which line is which?": for every unresolved receipt
+  /// line (by its index in the confirmed request) the purchase line it IS, or
+  /// `null` for "bought in addition". Confirms right away.
+  Future<PurchaseConfirmResult?> answerLineMapping(
+    LineMappingQuestion question,
+    Map<int, String?> answers,
+  ) {
+    final included = state.draft.includedLines;
+    final byLineId = <String, String?>{};
+    for (final entry in answers.entries) {
+      if (entry.key < 0 || entry.key >= included.length) continue;
+      byLineId[included[entry.key].id] = entry.value;
+    }
+    state = state.copyWith(
+      clearReconciliationQuestion: true,
+      draft: state.draft.copyWith(
+        reconcileWithPurchaseId: question.purchaseId,
+        reconcileAsNew: false,
+        lines: [
+          for (final line in state.draft.lines)
+            if (!byLineId.containsKey(line.id))
+              line
+            else if (byLineId[line.id] == null)
+              line.copyWith(
+                clearReconciliationAnswer: true,
+                boughtInAddition: true,
+              )
+            else
+              line.copyWith(
+                clearReconciliationAnswer: true,
+                reconcilesPurchaseLineId: byLineId[line.id],
+              ),
+        ],
+      ),
+    );
+    return confirm();
+  }
+
+  /// The user closed the question without answering: nothing was confirmed and
+  /// nothing was written; the review stays as it is.
+  void dismissReconciliationQuestion() {
+    state = state.copyWith(clearReconciliationQuestion: true);
+  }
+
   Future<PurchaseConfirmResult?> confirm() async {
     if (!state.draft.canConfirm || state.isSubmitting) return null;
-    state = state.copyWith(isSubmitting: true, clearSubmitError: true);
+    state = state.copyWith(
+      isSubmitting: true,
+      clearSubmitError: true,
+      clearReconciliationQuestion: true,
+    );
     try {
       final workspaceId = ref.read(activeWorkspaceIdProvider);
-      final result =
-          await ref.read(purchasesRepositoryProvider).confirmPurchase(workspaceId, state.draft);
+      final result = await ref
+          .read(purchasesRepositoryProvider)
+          .confirmPurchase(workspaceId, state.draft);
       // SPEC-028: fired only now — the canonical backend PurchaseTransaction
       // has already been created above. Non-authoritative mirror; that row
       // remains the metric-of-record (see analytics_events.dart).
@@ -340,7 +509,18 @@ class PurchaseDraftController extends AutoDisposeNotifier<PurchaseDraftState> {
       state = state.copyWith(isSubmitting: false, confirmResult: result);
       return result;
     } on ApiException catch (e) {
-      // A 409 here means the fingerprint genuinely changed underneath an
+      // Build 3 closure: "I cannot tell which purchase / which line" is not a
+      // failure - nothing was written and the user is asked. The same draft
+      // (same key) is confirmed again with the answer.
+      final question = ReconciliationQuestion.fromDetail(e.detail);
+      if (question != null) {
+        state = state.copyWith(
+          isSubmitting: false,
+          reconciliationQuestion: question,
+        );
+        return null;
+      }
+      // Any other 409 means the fingerprint genuinely changed underneath an
       // unchanged key (should not happen given _touchAfterEdit, but is
       // reported honestly rather than silently retried automatically —
       // no hidden retry loop, matching the AI gateway's own philosophy).
@@ -367,5 +547,5 @@ class PurchaseDraftController extends AutoDisposeNotifier<PurchaseDraftState> {
 
 final purchaseDraftControllerProvider =
     AutoDisposeNotifierProvider<PurchaseDraftController, PurchaseDraftState>(
-  PurchaseDraftController.new,
-);
+      PurchaseDraftController.new,
+    );

@@ -1,12 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/nested_navigation.dart';
 import '../../core/design/spacing.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/async_view.dart';
+import '../meals/widgets/weekly_planner_sheet.dart';
+import 'models/protein_resolution.dart';
 import 'models/recipe_models.dart';
+import 'models/recipe_search.dart';
 import 'state/recipes_controller.dart';
+import 'widgets/protein_gap_panel.dart';
+import 'widgets/recipe_import_sheet.dart';
+import 'widgets/starter_catalog_sheet.dart';
 
 /// SPEC-012A · The minimum usable Recipe UI: create a recipe with
 /// ingredients, edit/delete it, and plan a meal from it (linking
@@ -20,10 +27,17 @@ import 'state/recipes_controller.dart';
 /// a "help the user find it" affordance. It never auto-opens the plan
 /// sheet and never mutates anything; the user still taps the card
 /// themselves, same as browsing here directly.
+///
+/// POL-57 protein-gap resolution: [proteinGap], when given (the Today
+/// "NÄHRWERT" card's "Passendes Meal finden" CTA passes the backend's own
+/// `remaining_protein_g`), puts a [ProteinGapPanel] on top — one concrete,
+/// deterministically chosen meal from real nutrition snapshots. Purely
+/// navigation-level: it never imports, plans or logs anything by itself.
 class RecipesScreen extends ConsumerStatefulWidget {
-  const RecipesScreen({super.key, this.highlightRecipeId});
+  const RecipesScreen({super.key, this.highlightRecipeId, this.proteinGap});
 
   final String? highlightRecipeId;
+  final ProteinGapContext? proteinGap;
 
   @override
   ConsumerState<RecipesScreen> createState() => _RecipesScreenState();
@@ -31,7 +45,20 @@ class RecipesScreen extends ConsumerStatefulWidget {
 
 class _RecipesScreenState extends ConsumerState<RecipesScreen> {
   final GlobalKey _highlightedCardKey = GlobalKey();
+  final TextEditingController _searchController = TextEditingController();
   bool _didScrollToHighlight = false;
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    setState(() => _query = '');
+  }
 
   /// Schedules a post-frame check rather than acting mid-build: the
   /// highlighted card's [GlobalKey] only has a `currentContext` once
@@ -61,7 +88,16 @@ class _RecipesScreenState extends ConsumerState<RecipesScreen> {
     final recipes = ref.watch(recipesControllerProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Rezepte')),
+      appBar: AppBar(
+        title: const Text('Rezepte'),
+        actions: [
+          IconButton(
+            tooltip: 'Rezept-Katalog',
+            icon: const Icon(Icons.menu_book_rounded),
+            onPressed: () => showStarterCatalogSheet(context),
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton(
         onPressed: () => _openRecipeEditor(context, ref),
         child: const Icon(Icons.add_rounded),
@@ -70,37 +106,219 @@ class _RecipesScreenState extends ConsumerState<RecipesScreen> {
         value: recipes,
         onRetry: () => ref.read(recipesControllerProvider.notifier).refresh(),
         builder: (context, data) {
-          if (data.isEmpty) {
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(Spacing.xxl),
-                child: Text(
-                  'Noch keine Rezepte. Mit + ein Rezept mit Zutaten anlegen.',
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            );
-          }
-          _maybeScrollToHighlight();
+          final filtered = filterRecipes(data, _query);
+          final gap = widget.proteinGap;
+          if (filtered.isNotEmpty) _maybeScrollToHighlight();
+          // One scrolling list (the protein-gap panel, when present, scrolls
+          // with the content rather than squeezing it on small phones).
           return RefreshIndicator(
             onRefresh: () =>
                 ref.read(recipesControllerProvider.notifier).refresh(),
-            child: ListView.builder(
-              padding: const EdgeInsets.fromLTRB(
-                  Spacing.pageGutter, Spacing.md, Spacing.pageGutter, 96),
-              itemCount: data.length,
-              itemBuilder: (context, index) {
-                final recipe = data[index];
-                final isHighlighted = recipe.id == widget.highlightRecipeId;
-                return _RecipeCard(
-                  key: isHighlighted ? _highlightedCardKey : null,
-                  recipe: recipe,
-                  highlighted: isHighlighted,
-                );
-              },
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.only(bottom: 96),
+              children: [
+                if (gap != null)
+                  ProteinGapPanel(
+                    gap: gap,
+                    saved: data,
+                    onPlanSaved: (recipe) =>
+                        _openPlanMealSheet(context, ref, recipe),
+                    onImportStarter: _importAndPlan,
+                    onLogMeal: _logMeal,
+                    onPlanWeek: () => showWeeklyPlannerSheet(context),
+                    onBackToToday: () => Navigator.of(context).maybePop(),
+                  ),
+                _RecipesHeader(
+                  controller: _searchController,
+                  onQueryChanged: (value) => setState(() => _query = value),
+                  onClear: _clearSearch,
+                  onCatalog: () => showStarterCatalogSheet(context),
+                  onImport: () => showRecipeImportSheet(
+                    context,
+                    onManual: () => _openRecipeEditor(context, ref),
+                  ),
+                ),
+                ..._listChildren(context, data, filtered),
+              ],
             ),
           );
         },
+      ),
+    );
+  }
+
+  /// "Übernehmen & einplanen": an explicit tap that imports the starter
+  /// entry through the existing idempotent import and then opens the
+  /// existing plan-a-meal sheet — where planning still needs its own
+  /// explicit "Einplanen".
+  Future<void> _importAndPlan(StarterRecipe starter) async {
+    try {
+      final recipe = await ref
+          .read(recipesControllerProvider.notifier)
+          .importStarterRecipe(starter.key);
+      if (!mounted) return;
+      if (recipe.hasNutrition) {
+        await _openPlanMealSheet(context, ref, recipe);
+      } else {
+        await _openRecipeEditor(context, ref, recipe: recipe);
+      }
+    } catch (e) {
+      if (mounted) _showError(context, e);
+    }
+  }
+
+  /// Swap this route for the nested Nutrition screen to log what was eaten;
+  /// Back from there returns to the Dashboard.
+  void _logMeal() {
+    replaceWithNutritionScreen<void, void>(context);
+  }
+
+  List<Widget> _listChildren(
+    BuildContext context,
+    List<Recipe> all,
+    List<Recipe> filtered,
+  ) {
+    if (all.isEmpty) {
+      return const [
+        Padding(
+          padding: EdgeInsets.all(Spacing.xxl),
+          child: Text(
+            'Noch keine Rezepte. Mit + ein Rezept mit Zutaten anlegen, '
+            'ein Rezept importieren oder eins aus dem Rezept-Katalog '
+            'übernehmen.',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      ];
+    }
+    if (filtered.isEmpty) {
+      // An explicit "nothing matched" state — never a blank list that
+      // could be mistaken for a failed load.
+      return [
+        Padding(
+          key: const ValueKey('recipes-search-empty'),
+          padding: const EdgeInsets.all(Spacing.xxl),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.search_off_rounded,
+                  size: 36, color: AppColors.textMuted),
+              const SizedBox(height: Spacing.sm),
+              Text(
+                'Keines deiner Rezepte passt zu „${_query.trim()}“.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: Spacing.sm),
+              TextButton(
+                onPressed: _clearSearch,
+                child: const Text('Suche zurücksetzen'),
+              ),
+              TextButton(
+                onPressed: () => showStarterCatalogSheet(context),
+                child: const Text('Im Rezept-Katalog suchen'),
+              ),
+            ],
+          ),
+        ),
+      ];
+    }
+    final searching = _query.trim().isNotEmpty;
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(
+            Spacing.pageGutter, Spacing.xs, Spacing.pageGutter, Spacing.sm),
+        child: Text(
+          searching
+              ? 'MEINE REZEPTE · ${filtered.length} von ${all.length}'
+              : 'MEINE REZEPTE · ${all.length}',
+          key: const ValueKey('recipes-section-mine'),
+          style: Theme.of(context)
+              .textTheme
+              .labelMedium
+              ?.copyWith(color: AppColors.textMuted),
+        ),
+      ),
+      for (final recipe in filtered)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Spacing.pageGutter),
+          child: _RecipeCard(
+            key: recipe.id == widget.highlightRecipeId
+                ? _highlightedCardKey
+                : null,
+            recipe: recipe,
+            highlighted: recipe.id == widget.highlightRecipeId,
+          ),
+        ),
+    ];
+  }
+}
+
+/// Search field plus the two clearly separate ways to get more recipes: the
+/// first-party "Rezept-Katalog" and importing pasted text.
+class _RecipesHeader extends StatelessWidget {
+  const _RecipesHeader({
+    required this.controller,
+    required this.onQueryChanged,
+    required this.onClear,
+    required this.onCatalog,
+    required this.onImport,
+  });
+
+  final TextEditingController controller;
+  final ValueChanged<String> onQueryChanged;
+  final VoidCallback onClear;
+  final VoidCallback onCatalog;
+  final VoidCallback onImport;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+          Spacing.pageGutter, Spacing.md, Spacing.pageGutter, Spacing.xs),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            key: const ValueKey('recipes-search-field'),
+            controller: controller,
+            onChanged: onQueryChanged,
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              hintText: 'Meine Rezepte durchsuchen (Name oder Zutat)',
+              prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: controller.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Suche zurücksetzen',
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: onClear,
+                    ),
+            ),
+          ),
+          const SizedBox(height: Spacing.sm),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const ValueKey('recipes-open-catalog'),
+                  onPressed: onCatalog,
+                  icon: const Icon(Icons.menu_book_rounded, size: 18),
+                  label: const Text('Rezept-Katalog'),
+                ),
+              ),
+              const SizedBox(width: Spacing.sm),
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const ValueKey('recipes-open-import'),
+                  onPressed: onImport,
+                  icon: const Icon(Icons.content_paste_rounded, size: 18),
+                  label: const Text('Rezept importieren'),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -134,20 +352,69 @@ class _RecipeCard extends ConsumerWidget {
                       style: Theme.of(context).textTheme.titleMedium),
                 ),
                 PopupMenuButton<String>(
+                  key: Key('recipe-menu-${recipe.id}'),
                   onSelected: (action) {
                     if (action == 'edit') {
                       _openRecipeEditor(context, ref, recipe: recipe);
                     } else if (action == 'delete') {
                       _confirmDelete(context, ref, recipe);
+                    } else if (action == 'reset') {
+                      _confirmReset(context, ref, recipe);
                     }
                   },
-                  itemBuilder: (context) => const [
-                    PopupMenuItem(value: 'edit', child: Text('Bearbeiten')),
-                    PopupMenuItem(value: 'delete', child: Text('Löschen')),
+                  // A POLAWARE recipe is never deleted or changed for everyone:
+                  // editing it creates the user's own version, which can be
+                  // reset to the original.
+                  itemBuilder: (context) => [
+                    PopupMenuItem(
+                      value: 'edit',
+                      child: Text(
+                        recipe.isGlobal && !recipe.isUserVariant
+                            ? 'Für mich anpassen'
+                            : 'Bearbeiten',
+                      ),
+                    ),
+                    if (recipe.isUserVariant)
+                      const PopupMenuItem(
+                        value: 'reset',
+                        child: Text('Original wiederherstellen'),
+                      ),
+                    if (recipe.canDelete)
+                      const PopupMenuItem(
+                        value: 'delete',
+                        child: Text('Löschen'),
+                      ),
                   ],
                 ),
               ],
             ),
+            if (recipe.isUserVariant || recipe.isGlobal)
+              Padding(
+                padding: const EdgeInsets.only(bottom: Spacing.xs),
+                child: Row(
+                  key: Key('recipe-origin-${recipe.id}'),
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      recipe.isUserVariant
+                          ? Icons.person_rounded
+                          : Icons.verified_rounded,
+                      size: 14,
+                      color: AppColors.textMuted,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      recipe.isUserVariant
+                          ? 'Deine Version'
+                          : 'POLAWARE Rezept',
+                      style: const TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             const SizedBox(height: Spacing.xs),
             if (recipe.ingredients.isEmpty)
               const Text('Keine Zutaten hinterlegt.',
@@ -159,8 +426,11 @@ class _RecipeCard extends ConsumerWidget {
                 children: [
                   for (final i in recipe.ingredients)
                     Chip(
+                      // A spice is listed by name only (backend decision).
                       label: Text(
-                        '${i.displayName} · ${_formatQty(i.quantity)} ${i.unit}',
+                        i.showQuantity
+                            ? '${i.displayName} · ${_formatQty(i.quantity)} ${i.unit}'
+                            : i.displayName,
                       ),
                       visualDensity: VisualDensity.compact,
                     ),
@@ -200,6 +470,37 @@ class _RecipeCard extends ConsumerWidget {
 
   static String _formatQty(double v) =>
       v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
+
+  Future<void> _confirmReset(
+      BuildContext context, WidgetRef ref, Recipe recipe) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Original wiederherstellen?'),
+        content: Text(
+          'Deine Änderungen an "${recipe.name}" werden verworfen. Du siehst '
+          'danach wieder das POLAWARE Rezept.',
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Abbrechen')),
+          FilledButton(
+              key: const Key('recipe-reset-confirm'),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Wiederherstellen')),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    try {
+      await ref
+          .read(recipesControllerProvider.notifier)
+          .resetRecipeVariant(recipe);
+    } catch (e) {
+      if (context.mounted) _showError(context, e);
+    }
+  }
 
   Future<void> _confirmDelete(
       BuildContext context, WidgetRef ref, Recipe recipe) async {

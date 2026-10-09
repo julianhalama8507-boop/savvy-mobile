@@ -27,7 +27,12 @@ class MacroDonutCard extends StatefulWidget {
     required this.macros,
     required this.plan,
     required this.recipeNameFor,
+    this.onOpenNutrition,
   });
+
+  /// Opens the nested Nutrition screen. When null the explicit "Ernährung"
+  /// affordance is not shown.
+  final VoidCallback? onOpenNutrition;
 
   final MacroSummary macros;
   final List<MealPlanItem> plan;
@@ -69,25 +74,52 @@ class _MacroDonutCardState extends State<MacroDonutCard> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
+              // Wrap (not Row): at narrow widths / large text the label and the
+              // trailing controls flow onto two lines instead of overflowing.
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text('KALORIEN & MAKROS',
                       style: theme.textTheme.labelMedium
                           ?.copyWith(color: SavvyWorld.nutrition.accent)),
-                  const Spacer(),
-                  AnimatedRotation(
-                    turns: _expanded ? 0.5 : 0,
-                    duration: const Duration(milliseconds: 260),
-                    curve: Curves.easeOutCubic,
-                    child: const Icon(Icons.expand_more_rounded,
-                        size: 20, color: AppColors.textMuted),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (widget.onOpenNutrition != null)
+                        Flexible(
+                          child: TextButton(
+                            key: const Key('open-nutrition-button'),
+                            onPressed: widget.onOpenNutrition,
+                            style: TextButton.styleFrom(
+                              foregroundColor: SavvyWorld.nutrition.accent,
+                              minimumSize: const Size(48, 40),
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                            ),
+                            child: const Text('Ernährung ›'),
+                          ),
+                        ),
+                      AnimatedRotation(
+                        turns: _expanded ? 0.5 : 0,
+                        duration: const Duration(milliseconds: 260),
+                        curve: Curves.easeOutCubic,
+                        child: const Icon(Icons.expand_more_rounded,
+                            size: 20, color: AppColors.textMuted),
+                      ),
+                    ],
                   ),
                 ],
               ),
               const SizedBox(height: 16),
-              Row(
-                children: [
-                  _AnimatedDonut(
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  // Narrow width and/or large text: stack the donut above the
+                  // macro bars instead of squeezing them side by side.
+                  final textFactor =
+                      (MediaQuery.textScalerOf(context).scale(14) / 14)
+                          .clamp(1.0, 2.0);
+                  final stacked = constraints.maxWidth < 290 * textFactor;
+                  final donut = _AnimatedDonut(
                     // Re-keying on the value restarts the sweep animation
                     // after every state change (Magic Tap, quick add, …).
                     key: ValueKey<double>(macros.total),
@@ -95,35 +127,52 @@ class _MacroDonutCardState extends State<MacroDonutCard> {
                     over: macros.over,
                     centerTop: macros.total.toStringAsFixed(0),
                     centerBottom: '/ ${macros.goal} kcal',
-                  ),
-                  const SizedBox(width: 18),
-                  Expanded(
-                    child: Column(
+                  );
+                  final indicators = Column(
+                    children: [
+                      _MacroIndicator(
+                        label: 'Protein',
+                        value: macros.protein,
+                        goal: macros.proteinGoal,
+                        color: AppColors.success,
+                        stacked: stacked,
+                      ),
+                      const SizedBox(height: 10),
+                      _MacroIndicator(
+                        label: 'Carbs',
+                        value: macros.carbs,
+                        goal: macros.carbsGoal,
+                        color: AppColors.secondaryAccent,
+                        stacked: stacked,
+                      ),
+                      const SizedBox(height: 10),
+                      _MacroIndicator(
+                        label: 'Fett',
+                        value: macros.fat,
+                        goal: macros.fatGoal,
+                        color: AppColors.warning,
+                        stacked: stacked,
+                      ),
+                    ],
+                  );
+                  if (stacked) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _MacroIndicator(
-                          label: 'Protein',
-                          value: macros.protein,
-                          goal: macros.proteinGoal,
-                          color: AppColors.success,
-                        ),
-                        const SizedBox(height: 10),
-                        _MacroIndicator(
-                          label: 'Carbs',
-                          value: macros.carbs,
-                          goal: macros.carbsGoal,
-                          color: AppColors.secondaryAccent,
-                        ),
-                        const SizedBox(height: 10),
-                        _MacroIndicator(
-                          label: 'Fett',
-                          value: macros.fat,
-                          goal: macros.fatGoal,
-                          color: AppColors.warning,
-                        ),
+                        Center(child: donut),
+                        const SizedBox(height: 16),
+                        indicators,
                       ],
-                    ),
-                  ),
-                ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      donut,
+                      const SizedBox(width: 18),
+                      Expanded(child: indicators),
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: 8),
               Text(
@@ -182,10 +231,13 @@ class _AnimatedDonut extends StatelessWidget {
         curve: Curves.easeOutCubic,
         builder: (context, animated, _) => CustomPaint(
           painter: _DonutPainter(fraction: animated, over: over),
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
                 Text(
                   centerTop,
                   style: theme.textTheme.titleLarge?.copyWith(
@@ -198,7 +250,8 @@ class _AnimatedDonut extends StatelessWidget {
                   style: theme.textTheme.bodySmall
                       ?.copyWith(color: AppColors.textMuted, fontSize: 11),
                 ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -272,6 +325,7 @@ class _MacroIndicator extends StatelessWidget {
     required this.value,
     required this.goal,
     required this.color,
+    this.stacked = false,
   });
 
   final String label;
@@ -279,10 +333,55 @@ class _MacroIndicator extends StatelessWidget {
   final int goal;
   final Color color;
 
+  /// Label and value above the bar (narrow width / large text).
+  final bool stacked;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final fraction = goal <= 0 ? 0.0 : (value / goal).clamp(0.0, 1.0);
+    if (stacked) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(color: AppColors.textMuted, fontSize: 11),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '${value.toStringAsFixed(0)}/${goal}g',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 11,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: fraction.toDouble()),
+              duration: const Duration(milliseconds: 900),
+              curve: Curves.easeOutCubic,
+              builder: (context, animated, _) => LinearProgressIndicator(
+                value: animated,
+                minHeight: 6,
+                color: color,
+                backgroundColor: AppColors.surfaceElevated,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
     return Row(
       children: [
         SizedBox(

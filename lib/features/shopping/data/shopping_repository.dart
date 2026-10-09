@@ -178,11 +178,8 @@ class ShoppingRepository {
     return ShoppingItem.fromJson(json);
   }
 
-  /// SPEC-017B: the workspace's configured minimum-stock targets. Not
-  /// currently rendered anywhere in the UI (the edit sheet reads a row's
-  /// own `reserveTarget` directly) — provided for completeness/testability,
-  /// mirroring how `procurement-profiles`' own list endpoint has no mobile
-  /// caller today either.
+  /// SPEC-017B/C: the workspace's configured minimum-stock targets — read
+  /// by [ReserveProfilesScreen] (SPEC-017C) as its canonical list.
   Future<List<ReserveProfile>> fetchReserveProfiles(String workspaceId) async {
     final json = await _client.getList('/shopping/$workspaceId/reserve-profiles');
     return json
@@ -215,6 +212,19 @@ class ShoppingRepository {
 
   Future<void> deleteReserveProfile(String workspaceId, int profileId) =>
       _client.delete('/shopping/$workspaceId/reserve-profiles/$profileId');
+
+  /// POL-57 P0D: resolves free-text product search into the canonical
+  /// identity `upsertReserveProfile` needs — the real search step of
+  /// "Was soll nie ausgehen?" (`ReserveProfilesScreen`'s create flow).
+  /// Always resolvable (see the backend's `lookup_product` docstring): no
+  /// "not found" response, only a more/less specific category/unit guess.
+  Future<ProductLookup> lookupProduct(String workspaceId, String query) async {
+    final json = await _client.getObject(
+      '/shopping/$workspaceId/product-lookup',
+      query: {'q': query},
+    );
+    return ProductLookup.fromJson(json);
+  }
 
   /// SPEC-018A: scan -> user-confirmed purchase -> one atomic backend
   /// mutation (`POST /shopping/{ws}/barcode-purchase`). No separate

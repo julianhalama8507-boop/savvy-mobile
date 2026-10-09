@@ -2,11 +2,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:savvy/core/config/local_storage.dart';
+import 'package:savvy/features/auth/models/auth_models.dart';
 import 'package:savvy/features/onboarding/data/onboarding_local_cache.dart';
 import 'package:savvy/features/onboarding/data/onboarding_repository.dart';
 import 'package:savvy/features/onboarding/models/onboarding_models.dart';
 import 'package:savvy/features/onboarding/state/onboarding_flow_controller.dart';
 import 'package:savvy/features/onboarding/state/onboarding_status_controller.dart';
+import 'package:savvy/features/profile/data/profile_repository.dart';
+import 'package:savvy/features/profile/models/profile_models.dart';
 import 'package:savvy/features/auth/state/session_controller.dart';
 
 import 'support/fake_session_controller.dart';
@@ -52,6 +55,81 @@ class FakeOnboardingRepository implements OnboardingRepository {
   Future<void> resetDevState(String workspaceId) async {
     resetCallCount++;
   }
+
+  int setActiveWorkspaceCallCount = 0;
+
+  @override
+  Future<OnboardingStatus> setActiveWorkspace(String workspaceId) async {
+    setActiveWorkspaceCallCount++;
+    return const OnboardingStatus(hasCompletedOnboarding: false);
+  }
+}
+
+/// POL-57: `OnboardingFlowController.build()` now automatically schedules
+/// `syncExperienceProfileFromServer()`, which reads `profileRepositoryProvider`
+/// — every real (non-seeded) `onboardingFlowProvider` built anywhere in this
+/// file therefore needs this provider overridden, or it would fall through
+/// to the real `apiClientProvider` and attempt a genuine network call in a
+/// unit test. Nothing in this file exercises the experience profile itself
+/// (see `onboarding_flow_controller_pol57_test.dart` for that), so a
+/// truthful "nothing set yet" (404 -> null) stand-in is all that's needed
+/// here.
+class NoExperienceProfileRepository implements ProfileRepository {
+  @override
+  Future<UserExperienceProfile?> getExperienceProfile() async => null;
+
+  @override
+  Future<UserExperienceProfile> patchExperienceProfile({
+    CharacterVariant? characterVariant,
+    PrimaryGoal? primaryGoal,
+    bool? nutritionPersonalizationEnabled,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<AuthUser> getCurrentUser() => throw UnimplementedError();
+
+  @override
+  Future<AuthUser> updateDisplayName(String displayName) =>
+      throw UnimplementedError();
+
+  @override
+  Future<BodyProfile?> getBodyProfile() => throw UnimplementedError();
+
+  @override
+  Future<BodyProfile> putBodyProfile({
+    required int age,
+    required double heightCm,
+    required double weightKg,
+    required ActivityLevel activityLevel,
+    required CalculationSex calculationSex,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<DietaryProfile?> getDietaryProfile() => throw UnimplementedError();
+
+  @override
+  Future<DietaryProfile> putDietaryProfile({
+    required DietaryPreference dietaryPreference,
+    required List<String> restrictions,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<NutritionBaseline?> getNutritionBaseline() =>
+      throw UnimplementedError();
+
+  @override
+  Future<NutritionBaselinePreview> calculateNutritionBaseline({
+    required GoalType goalType,
+    double? weightChangeRateKgPerWeek,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<NutritionBaseline> confirmNutritionBaseline({
+    required NutritionBaselinePreview preview,
+    required GoalType goalType,
+    double? weightChangeRateKgPerWeek,
+    int calorieAdjustmentKcal = 0,
+  }) => throw UnimplementedError();
 }
 
 Future<ProviderContainer> makeContainer(FakeOnboardingRepository repo) async {
@@ -61,6 +139,9 @@ Future<ProviderContainer> makeContainer(FakeOnboardingRepository repo) async {
     overrides: [
       sharedPreferencesProvider.overrideWithValue(prefs),
       onboardingRepositoryProvider.overrideWithValue(repo),
+      profileRepositoryProvider.overrideWithValue(
+        NoExperienceProfileRepository(),
+      ),
       fakeSessionOverride,
     ],
   );
@@ -114,6 +195,9 @@ void main() {
             sharedPreferencesProvider.overrideWithValue(prefs),
             onboardingRepositoryProvider.overrideWithValue(
               FakeOnboardingRepository(),
+            ),
+            profileRepositoryProvider.overrideWithValue(
+              NoExperienceProfileRepository(),
             ),
             fakeSessionOverride,
           ],
@@ -258,6 +342,9 @@ void main() {
               onboardingRepositoryProvider.overrideWithValue(
                 FakeOnboardingRepository(),
               ),
+              profileRepositoryProvider.overrideWithValue(
+                NoExperienceProfileRepository(),
+              ),
               fakeSessionOverride,
             ],
           );
@@ -278,6 +365,9 @@ void main() {
               sharedPreferencesProvider.overrideWithValue(prefs),
               onboardingRepositoryProvider.overrideWithValue(
                 FakeOnboardingRepository(),
+              ),
+              profileRepositoryProvider.overrideWithValue(
+                NoExperienceProfileRepository(),
               ),
               fakeSessionOverride,
             ],

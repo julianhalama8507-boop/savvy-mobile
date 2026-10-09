@@ -1,5 +1,4 @@
-import 'dart:io' show Platform;
-
+import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../config/app_config.dart';
@@ -31,8 +30,8 @@ class ReleaseMetadata {
   /// `dev` / `beta` / `production` — [AppConfig.environment].
   final String environment;
 
-  /// `android` / `ios` / `unknown` (the last only on platforms this app
-  /// does not ship on, e.g. a future web/desktop test target).
+  /// `android` / `ios` / `web` / `unknown` (the last only on platforms this
+  /// app does not ship on, e.g. a future desktop test target).
   final String platform;
 
   /// Git commit SHA if CI supplied one, else `'unknown'` — never fabricated
@@ -54,9 +53,15 @@ class ReleaseMetadata {
   }
 
   static String _platformName() {
-    if (Platform.isAndroid) return 'android';
-    if (Platform.isIOS) return 'ios';
-    return 'unknown';
+    if (kIsWeb) return 'web';
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.android:
+        return 'android';
+      case TargetPlatform.iOS:
+        return 'ios';
+      default:
+        return 'unknown';
+    }
   }
 
   /// The `release` string vendors expect: `<version>+<build>`, matching the

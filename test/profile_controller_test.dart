@@ -48,12 +48,14 @@ class FakeProfileRepository implements ProfileRepository {
     required double heightCm,
     required double weightKg,
     required ActivityLevel activityLevel,
+    required CalculationSex calculationSex,
   }) async {
     bodyProfile = BodyProfile(
       age: age,
       heightCm: heightCm,
       weightKg: weightKg,
       activityLevel: activityLevel,
+      calculationSex: calculationSex,
       updatedAt: DateTime.now().toUtc().toIso8601String(),
     );
     return bodyProfile!;
@@ -90,8 +92,31 @@ class FakeProfileRepository implements ProfileRepository {
     required NutritionBaselinePreview preview,
     required GoalType goalType,
     double? weightChangeRateKgPerWeek,
+    int calorieAdjustmentKcal = 0,
   }) =>
       throw UnimplementedError();
+
+  UserExperienceProfile? experienceProfile;
+
+  @override
+  Future<UserExperienceProfile?> getExperienceProfile() async => experienceProfile;
+
+  @override
+  Future<UserExperienceProfile> patchExperienceProfile({
+    CharacterVariant? characterVariant,
+    PrimaryGoal? primaryGoal,
+    bool? nutritionPersonalizationEnabled,
+  }) async {
+    final current = experienceProfile;
+    experienceProfile = UserExperienceProfile(
+      characterVariant: characterVariant ?? current?.characterVariant,
+      primaryGoal: primaryGoal ?? current?.primaryGoal,
+      nutritionPersonalizationEnabled:
+          nutritionPersonalizationEnabled ?? current?.nutritionPersonalizationEnabled,
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    return experienceProfile!;
+  }
 }
 
 ProviderContainer _makeContainer(FakeProfileRepository repo) {
@@ -138,6 +163,7 @@ void main() {
         heightCm: 175,
         weightKg: 75,
         activityLevel: ActivityLevel.moderate,
+        calculationSex: CalculationSex.male,
         updatedAt: '2026-01-01T00:00:00+00:00',
       );
       await container.read(profileControllerProvider.notifier).refresh();
@@ -156,6 +182,7 @@ void main() {
           heightCm: 175,
           weightKg: 80,
           activityLevel: ActivityLevel.moderate,
+          calculationSex: CalculationSex.male,
           updatedAt: '2026-02-01T00:00:00+00:00',
         )
         ..nutritionBaseline = const NutritionBaseline(
@@ -182,6 +209,7 @@ void main() {
           heightCm: 175,
           weightKg: 80,
           activityLevel: ActivityLevel.moderate,
+          calculationSex: CalculationSex.male,
           updatedAt: '2026-01-01T00:00:00+00:00',
         )
         ..nutritionBaseline = const NutritionBaseline(
@@ -208,6 +236,7 @@ void main() {
           heightCm: 175,
           weightKg: 80,
           activityLevel: ActivityLevel.moderate,
+          calculationSex: CalculationSex.male,
           updatedAt: '2026-01-01T00:00:00+00:00',
         );
       final container = _makeContainer(repo);

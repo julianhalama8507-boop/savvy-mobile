@@ -63,16 +63,32 @@ class InventoryRepository {
   /// exactly that much (the item is removed once its quantity reaches
   /// zero). Returns the item snapshot with the updated residual amount.
   ///
-  /// This does not currently debit any budget or write to any Finance
-  /// table — no canonical table for that exists in the active backend
-  /// schema yet. It is a pure inventory-quantity mutation.
-  Future<InventoryItem> consume(
+  /// Consuming another member's item with a confirmed price also creates a
+  /// real household obligation server-side (same transaction); the result
+  /// carries it in [ConsumeResult.obligation]. It never debits a budget
+  /// and creates nothing for own/household items or unknown prices.
+  Future<ConsumeResult> consume(
       String workspaceId, int itemId, double amount) async {
     final json = await _client.postObject(
       '/inventory/$workspaceId/$itemId/consume',
       body: {'amount': amount},
     );
-    return InventoryItem.fromJson(json);
+    return ConsumeResult.fromJson(json);
+  }
+
+  /// Corrects a mistaken consumption (`POST
+  /// /inventory/{ws}/consumptions/{eventId}/reverse`) with compensating
+  /// events — the original consumption and any debt stay in the history.
+  /// The backend restores the stock and, only if the consumption had created
+  /// a real debt, reverses it; it answers 409 when that is no longer safe
+  /// (e.g. the debt was already settled) and 403 for anyone but the member
+  /// who consumed.
+  Future<ConsumptionReversalResult> reverseConsumption(
+      String workspaceId, int eventId) async {
+    final json = await _client.postObject(
+      '/inventory/$workspaceId/consumptions/$eventId/reverse',
+    );
+    return ConsumptionReversalResult.fromJson(json);
   }
 
   /// Discards an item's entire remaining quantity, removing the row.
@@ -109,31 +125,48 @@ class InventoryRepository {
   /// therefore nullable and OMITTED from the request when `null` — sending
   /// a compatibility default (e.g. `storage_location: "fridge"`) would
   /// falsely mark that fact as confirmed even though the caller never
-  /// actually asked the user to confirm it. [pricePerUnit] stays
-  /// non-nullable/always-sent because the current Quick-Add form does
-  /// explicitly collect a price.
+  /// actually asked the user to confirm it.
+  ///
+  /// POL-57 pre-beta pass — [expirationDate]/[pricePerUnit] are now ALSO
+  /// nullable, for the same epistemic-truth reason: the AI Kitchen Audit
+  /// bootstrap flow ([InventoryController.confirmKitchenAuditCandidates])
+  /// genuinely does not know a price or expiry for an extracted candidate,
+  /// and inventing one (a fake "0.00 €" or a fake date) is exactly the
+  /// fabrication the approved contract forbids. `expiration_date` is
+  /// simply omitted when unknown (its own nullability already models
+  /// "unknown" — see `InventoryItemCreate`'s docstring on the backend).
+  /// `price_per_unit` is a non-nullable backend column with a `0.0`
+  /// default — sending `null` would fail validation, so it must be
+  /// OMITTED ENTIRELY (not sent as `0.0`) so the backend's own
+  /// `price_per_unit_known` derivation (from whether the key was present
+  /// at all) correctly records "unknown", not "confirmed zero". The
+  /// existing Quick-Add form is unaffected — it still always collects and
+  /// passes a real price/expiry, so it always sends both keys exactly as
+  /// before.
   Future<InventoryItem> addItem(
     String workspaceId, {
     required String itemName,
     required String category,
-    required DateTime expirationDate,
+    DateTime? expirationDate,
     required double amount,
     required String unit,
-    required double pricePerUnit,
+    double? pricePerUnit,
     ItemOwnership ownership = const ItemOwnership(),
     StorageLocation? location,
     bool? isMealPrep,
+    String source = 'manual',
   }) async {
     final json = await _client.postObject(
       '/inventory/$workspaceId',
       body: {
         'item_name': itemName,
         'category': category,
-        'expiration_date': expirationDate.toIso8601String().split('T').first,
+        if (expirationDate != null)
+          'expiration_date': expirationDate.toIso8601String().split('T').first,
         'amount': amount,
         'unit': unit,
-        'price_per_unit': pricePerUnit,
-        'source': 'manual',
+        if (pricePerUnit != null) 'price_per_unit': pricePerUnit,
+        'source': source,
         if (location != null) 'storage_location': location.apiValue,
         if (isMealPrep != null) 'is_meal_prep': isMealPrep,
         ...ownership.toRequestJson(),

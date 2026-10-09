@@ -65,8 +65,26 @@ class ApiClient {
     );
 
     if (kDebugMode) {
+      // POL-57 Phase 5 security fix: `LogInterceptor`'s `requestHeader`/
+      // `responseHeader` default to `true` — the previous configuration
+      // here only disabled `requestBody`/`responseBody`, so every
+      // request's headers, including `Authorization: Bearer <token>`,
+      // were still printed to the console in every debug build. Confirmed
+      // on a physical Android device. Every header is disabled here, not
+      // just `Authorization` specifically — this client also carries
+      // cookies on some platforms and an `Idempotency-Key` header (see
+      // `FinanceRepository.createExpense`), neither of which belongs in a
+      // console log either. `request`/`requestUrl`/`responseUrl`/`error`
+      // stay at their defaults so the endpoint, method and status of
+      // every call remains visible for debugging — none of those carry
+      // any credential or secret.
       _dio.interceptors.add(
-        LogInterceptor(requestBody: false, responseBody: false),
+        LogInterceptor(
+          requestHeader: false,
+          responseHeader: false,
+          requestBody: false,
+          responseBody: false,
+        ),
       );
     }
   }
@@ -161,6 +179,7 @@ class ApiClient {
     required String filename,
     required String contentType,
     CancelToken? cancelToken,
+    Duration? receiveTimeout,
   }) async {
     final formData = FormData.fromMap({
       'file': MultipartFile.fromBytes(
@@ -174,6 +193,11 @@ class ApiClient {
         path,
         data: formData,
         cancelToken: cancelToken,
+        // A per-call budget for slow uploads (e.g. receipt vision
+        // extraction); everything else keeps the app-wide timeout.
+        options: receiveTimeout == null
+            ? null
+            : Options(receiveTimeout: receiveTimeout),
       ),
     );
     return response ?? const <String, dynamic>{};

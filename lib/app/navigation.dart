@@ -1,14 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// The five root tabs of the Savvy shell.
+/// The three root worlds of the POLAWARE shell.
 ///
-/// SPEC-011B Phase 1: `nutrition` was promoted from a Dashboard-only hero
-/// section to a real world, inserted between `today` and `kitchen`. Every
-/// other tab's *relative* order is unchanged, but every ordinal (`.index`)
-/// after `today` shifted by one — see [SavvyWorld.pager] and
-/// [SelectedTabNotifier.selectForTileKey] for the call sites that depended
-/// on the previous four-value layout.
-enum SavvyTab { today, nutrition, kitchen, shopping, finance }
+/// Nutrition and Kitchen are no longer root worlds: they are nested screens
+/// opened from the Dashboard (see `nested_navigation.dart`).
+enum SavvyTab { dashboard, shopping, finance }
 
 /// Currently selected bottom-navigation tab — the single source of truth for
 /// *which world is settled*.
@@ -23,24 +19,20 @@ final selectedTabProvider =
 
 class SelectedTabNotifier extends Notifier<SavvyTab> {
   @override
-  SavvyTab build() => SavvyTab.today;
+  SavvyTab build() => SavvyTab.dashboard;
 
   void select(SavvyTab tab) => state = tab;
 
   /// Maps a backend tile key (`budget`, `calories`, `expiry`, `shopping`)
   /// to its domain tab.
   ///
-  /// SPEC-011B Phase 1: `calories` now routes to the real Nutrition world
-  /// instead of staying on Today — the macro donut still lives on Today too
-  /// (both read the same canonical `MacroSummary`), but the status tile's
-  /// job is to jump somewhere more specific than "you're already here".
+  /// `calories` and `expiry` live inside the Dashboard world now, so they
+  /// resolve to [SavvyTab.dashboard].
   void selectForTileKey(String key) {
     state = switch (key) {
-      'calories' => SavvyTab.nutrition,
-      'expiry' => SavvyTab.kitchen,
       'shopping' => SavvyTab.shopping,
       'budget' => SavvyTab.finance,
-      _ => SavvyTab.today,
+      _ => SavvyTab.dashboard,
     };
   }
 }

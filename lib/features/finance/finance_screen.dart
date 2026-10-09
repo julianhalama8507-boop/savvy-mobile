@@ -1,7 +1,8 @@
-import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/world_card_chrome.dart';
 import '../../app/world_shell.dart';
 import '../../core/design/animation_system.dart';
 import '../../core/design/spacing.dart';
@@ -10,171 +11,122 @@ import '../../core/network/api_exception.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/async_view.dart';
 import '../../core/widgets/world_hero.dart';
-import '../auth/state/session_controller.dart';
-import '../dev/dev_settings_screen.dart';
-import '../household/household_screen.dart';
-import '../profile/profile_screen.dart';
+import '../../core/widgets/world_surface_card.dart';
 import 'models/finance_models.dart';
 import 'state/finance_controller.dart';
 import 'widgets/add_expense_sheet.dart';
+import 'widgets/expense_history_card.dart';
 import 'widgets/waste_efficiency_meter.dart';
 import 'widgets/wg_ledger_card.dart';
 
-/// Finance (SPEC-003 / SPEC-005, refreshed for SPEC-010).
+/// Opens the fullscreen form of the Finance World Card.
+Future<void> openFinanceFullscreen(BuildContext context) =>
+    openWorldCardFullscreen<void>(
+      context,
+      routeName: 'nested/finance-fullscreen',
+      world: SavvyWorld.finance,
+      builder: (_) => const FinanceScreen(),
+    );
+
+/// The fullscreen form of the Finance World Card (SPEC-003 / SPEC-005,
+/// refreshed for SPEC-010): budget hero, WG ledger, efficiency, stats, the full
+/// expense history (with delete/reversal) and Add Expense. It reads the same
+/// controllers as the compact card.
 ///
-/// SPEC-010 gives Finance the red world identity and its Budget Hero anchor.
-/// Per Objective 1 this is also the *only* place the administrative controls
-/// live: the Household / WG entry point, session logout, and — in debug
-/// builds only — the dev Test-Reset that used to float over every world
-/// (including the Dashboard).
+/// It is no longer a root screen and has no AppBar: Settings, Profile,
+/// Household and Logout live behind the global Settings gear (the debug-only
+/// Test-Reset moved there too).
 class FinanceScreen extends ConsumerWidget {
   const FinanceScreen({super.key});
-
-  Future<void> _confirmLogout(BuildContext context, WidgetRef ref) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder:
-          (context) => AlertDialog(
-            title: const Text('Abmelden?'),
-            content: const Text('Du wirst von diesem Gerät abgemeldet.'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(false),
-                child: const Text('Abbrechen'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(context).pop(true),
-                child: const Text('Abmelden'),
-              ),
-            ],
-          ),
-    );
-    // AppGate reacts to sessionControllerProvider becoming null and swaps
-    // straight to LoginScreen — no manual navigation needed here.
-    if (confirmed ?? false) {
-      await ref.read(sessionControllerProvider.notifier).logout();
-    }
-  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final finance = ref.watch(financeControllerProvider);
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        title: const Text('Finanzen'),
-        actions: [
-          // SPEC-015A: the entry point to personal account configuration
-          // (display name, body/dietary profile, nutrition target). Profile
-          // is not a sixth bottom-nav world — it lives here, next to the
-          // other administrative controls.
-          IconButton(
-            tooltip: 'Profil',
-            icon: const Icon(Icons.person_rounded),
-            onPressed:
-                () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const ProfileScreen(),
-                  ),
-                ),
-          ),
-          // SPEC-005: the entry point to the WG. Membership belongs next to
-          // the ledger, because the ledger is what a household is *for*.
-          IconButton(
-            tooltip: 'Haushalt / WG verwalten',
-            icon: const Icon(Icons.groups_rounded),
-            onPressed:
-                () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const HouseholdScreen(),
-                  ),
-                ),
-          ),
-          // The one production-visible way to end a session — see the
-          // class doc above for why this lives here rather than a
-          // dedicated settings screen (none exists yet).
-          IconButton(
-            tooltip: 'Abmelden',
-            icon: const Icon(Icons.logout_rounded),
-            onPressed: () => _confirmLogout(context, ref),
-          ),
-          // SPEC-010 Objective 1: the dev Test-Reset now lives only inside the
-          // Finance world, and only in debug builds. `kDebugMode` is a
-          // compile-time constant, so this button and the screen behind it are
-          // tree-shaken out of every release build.
-          if (kDebugMode)
-            IconButton(
-              tooltip: 'Test-Reset (nur Debug)',
-              icon: const Icon(Icons.science_outlined),
-              onPressed:
-                  () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const DevSettingsScreen(),
-                    ),
-                  ),
-            ),
-          const SizedBox(width: Spacing.xs),
-        ],
-      ),
+    return WorldCardFullscreenPage(
+      accent: SavvyWorld.finance.accent,
+      framePadding: EdgeInsets.zero,
       floatingActionButton: const _AddExpenseFab(),
-      body: SafeArea(
-        top: false,
-        child: AsyncView<FinanceOverview>(
-          value: finance,
-          onRetry: () => ref.read(financeControllerProvider.notifier).refresh(),
-          builder:
-              (context, overview) => WorldRefresh(
-                world: SavvyWorld.finance,
-                onRefresh:
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(WorldCardFrame.radius),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 18, 18, 4),
+              child: WorldCardHeader(
+                title: 'Finanzen',
+                expanded: true,
+                toggleKey: const Key('finance-collapse-button'),
+                onToggle: () => Navigator.of(context).maybePop(),
+              ),
+            ),
+            Expanded(
+              child: AsyncView<FinanceOverview>(
+                value: finance,
+                onRetry:
                     () =>
                         ref.read(financeControllerProvider.notifier).refresh(),
-                child: ListView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(
-                    Spacing.pageGutter,
-                    Spacing.sm,
-                    Spacing.pageGutter,
-                    Spacing.xxl,
-                  ),
-                  children: [
-                    // SPEC-010: the Budget Hero is the Finance world's anchor.
-                    _BudgetHero(status: overview.status),
-                    const SizedBox(height: Spacing.md),
-                    WgLedgerCard(
-                      openEntries: overview.myOpenSettlements,
-                      currentMemberId: overview.ledgerStatus.currentMemberId,
-                      onSettle: (entry) => _settle(context, ref, entry),
-                    ),
-                    const SizedBox(height: Spacing.md),
-                    WasteEfficiencyMeter(efficiency: overview.efficiency),
-                    const SizedBox(height: Spacing.md),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _FinanceStatCard(
-                            icon: Icons.calendar_today_rounded,
-                            label: 'Pro Tag übrig',
-                            value:
-                                '${overview.status.dailyAllowance.toStringAsFixed(2)} €',
-                            accent: AppColors.primaryAccent,
-                          ),
+                builder:
+                    (context, overview) => WorldRefresh(
+                      world: SavvyWorld.finance,
+                      onRefresh:
+                          () =>
+                              ref
+                                  .read(financeControllerProvider.notifier)
+                                  .refresh(),
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(
+                          Spacing.pageGutter,
+                          Spacing.sm,
+                          Spacing.pageGutter,
+                          Spacing.xxl + 56,
                         ),
-                        const SizedBox(width: Spacing.md),
-                        Expanded(
-                          child: _FinanceStatCard(
-                            icon: Icons.receipt_long_rounded,
-                            label: 'Ausgegeben (Monat)',
-                            value:
-                                '${overview.status.spent.toStringAsFixed(2)} €',
-                            accent: AppColors.success,
+                        children: [
+                          // SPEC-010: the Budget Hero is the Finance anchor.
+                          _BudgetHero(status: overview.status),
+                          const SizedBox(height: Spacing.md),
+                          WgLedgerCard(
+                            openEntries: overview.myOpenSettlements,
+                            currentMemberId:
+                                overview.ledgerStatus.currentMemberId,
+                            onSettle: (entry) => _settle(context, ref, entry),
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: Spacing.md),
+                          WasteEfficiencyMeter(efficiency: overview.efficiency),
+                          const SizedBox(height: Spacing.md),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _FinanceStatCard(
+                                  icon: Icons.calendar_today_rounded,
+                                  label: 'Pro Tag übrig',
+                                  value:
+                                      '${overview.status.dailyAllowance.toStringAsFixed(2)} €',
+                                  accent: SavvyWorld.finance.accent,
+                                ),
+                              ),
+                              const SizedBox(width: Spacing.md),
+                              Expanded(
+                                child: _FinanceStatCard(
+                                  icon: Icons.receipt_long_rounded,
+                                  label: 'Ausgegeben (Monat)',
+                                  value:
+                                      '${overview.status.spent.toStringAsFixed(2)} €',
+                                  accent: AppColors.success,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: Spacing.md),
+                          const ExpenseHistoryCard(),
+                        ],
+                      ),
                     ),
-                  ],
-                ),
               ),
+            ),
+          ],
         ),
       ),
     );
@@ -291,15 +243,23 @@ class _AddExpenseFab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Phase 6: framed in the Finance (red) world accent, not brand purple.
+    final accent = SavvyWorld.finance.accent;
     return Container(
+      key: const Key('finance-add-expense-fab'),
       decoration: BoxDecoration(
-        gradient: AppColors.accentGradient,
+        gradient: LinearGradient(
+          colors: [accent, Color.lerp(accent, Colors.black, 0.25)!],
+        ),
         borderRadius: Corners.cardRadius,
-        boxShadow: Elevations.soft(AppColors.primaryAccent),
+        boxShadow: Elevations.soft(accent),
       ),
       child: FloatingActionButton.extended(
         heroTag: 'quick-add-finance',
-        onPressed: () => showAddExpenseSheet(context),
+        onPressed: () {
+          HapticFeedback.selectionClick();
+          showAddExpenseSheet(context);
+        },
         backgroundColor: Colors.transparent,
         elevation: 0,
         icon: const Icon(Icons.add_rounded, color: Colors.white),
@@ -325,29 +285,28 @@ class _FinanceStatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(Spacing.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, size: 22, color: accent),
-            const SizedBox(height: Spacing.sm),
-            Text(
-              value,
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w800,
-              ),
+    return WorldSurfaceCard(
+      accent: SavvyWorld.finance.accent,
+      padding: const EdgeInsets.all(Spacing.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 22, color: accent),
+          const SizedBox(height: Spacing.sm),
+          Text(
+            value,
+            style: theme.textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.w800,
             ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: AppColors.textMuted,
-              ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: AppColors.textMuted,
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

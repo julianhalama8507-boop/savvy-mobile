@@ -1,3 +1,4 @@
+import '../../../core/design/product_glyph.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/design/animation_system.dart';
@@ -39,7 +40,11 @@ class ShoppingGridCard extends StatelessWidget {
     final accent = SavvyWorld.shopping.accent;
 
     return ResponsiveItemCard(
-      icon: _categoryGlyph(item.category),
+      icon: resolveProductGlyph(
+        name: item.itemName,
+        category: item.category,
+        fallback: '🛒',
+      ),
       accent: accent,
       dimmed: item.checked,
       title: item.itemName,
@@ -55,11 +60,16 @@ class ShoppingGridCard extends StatelessWidget {
               color: AppColors.textMuted, fontWeight: FontWeight.w700),
         ),
       ),
-      badge: (item.isNeededToday && !item.checked) || household.isShared
+      badge: !item.checked || household.isShared
           ? Wrap(
               spacing: Spacing.xs,
               runSpacing: Spacing.xs,
               children: [
+                if (!item.checked)
+                  _Pill(
+                    label: _sourceLabel(item),
+                    color: _sourceColor(item),
+                  ),
                 if (item.isNeededToday && !item.checked)
                   const _Pill(label: 'HEUTE', color: AppColors.error),
                 if (household.isShared)
@@ -140,19 +150,19 @@ class ShoppingGridCard extends StatelessWidget {
     return null;
   }
 
-  /// A small, safe category → glyph map with a neutral cart fallback.
-  static String _categoryGlyph(String category) {
-    final c = category.toLowerCase();
-    if (c.contains('obst') || c.contains('gemüse')) return '🥦';
-    if (c.contains('fleisch') || c.contains('fisch')) return '🍖';
-    if (c.contains('käse') || c.contains('milch') || c.contains('molker')) {
-      return '🧀';
-    }
-    if (c.contains('back') || c.contains('brot')) return '🥖';
-    if (c.contains('getränk') || c.contains('wasser')) return '🥤';
-    if (c.contains('tiefkühl') || c.contains('frost')) return '🧊';
-    return '🛒';
-  }
+  /// POL-57 P2B: "why is this on my list?" — see `ShoppingItem.source`'s
+  /// doc comment for how the underlying classification is derived.
+  static String _sourceLabel(ShoppingItem item) => switch (item.source) {
+        ShoppingItemSource.plannedMeal => 'PLAN',
+        ShoppingItemSource.reserve => 'VORRAT',
+        ShoppingItemSource.manual => 'MANUELL',
+      };
+
+  static Color _sourceColor(ShoppingItem item) => switch (item.source) {
+        ShoppingItemSource.plannedMeal => AppColors.info,
+        ShoppingItemSource.reserve => AppColors.warning,
+        ShoppingItemSource.manual => AppColors.textMuted,
+      };
 }
 
 class _ToggleCircle extends StatelessWidget {

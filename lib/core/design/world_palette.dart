@@ -5,16 +5,18 @@ import '../theme/app_colors.dart';
 
 /// SPEC-010 · World Identity System (Objective 2 + 9).
 ///
-/// Savvy is one dark application made of five clearly distinguishable worlds.
+/// Savvy is one dark application made of three root worlds (Dashboard,
+/// Shopping, Finance) plus the nested Nutrition and Kitchen identities.
 /// The neutral foundation is shared by every world (a Very-Dark-Black →
 /// Dark-Gray → Gray ramp, owned by [AppColors]); each world then layers on
 /// exactly **one** signature accent:
 ///
-/// * Dashboard — Purple
-/// * Nutrition — Green
-/// * Kitchen — Blue
-/// * Shopping — Yellow
-/// * Finance — Red
+/// * Dashboard / Meals — Green (root)
+/// * Shopping — Yellow (root)
+/// * Finance — Red (root)
+/// * Nutrition — Green, Kitchen — Blue (nested screens, not pager pages)
+///
+/// Brand purple is a token ([AppColors.purple]), not a root-world identity.
 ///
 /// Nothing in the app should hard-code an accent hex value: worlds pull their
 /// colour from here, and cross-world transitions interpolate between these
@@ -22,7 +24,7 @@ import '../theme/app_colors.dart';
 enum SavvyWorld {
   dashboard(
     label: 'Dashboard',
-    accent: Color(0xFF8B5CF6), // Purple
+    accent: AppColors.green, // Dashboard / Meals
   ),
   nutrition(
     label: 'Ernährung',
@@ -34,11 +36,11 @@ enum SavvyWorld {
   ),
   shopping(
     label: 'Einkauf',
-    accent: Color(0xFFFBBF24), // Yellow
+    accent: AppColors.yellow,
   ),
   finance(
     label: 'Finanzen',
-    accent: Color(0xFFF25555), // Red
+    accent: AppColors.red,
   );
 
   const SavvyWorld({required this.label, required this.accent});
@@ -56,17 +58,13 @@ enum SavvyWorld {
   /// its own accent (green) reserved here in anticipation of this move.
   static const List<SavvyWorld> pager = [
     SavvyWorld.dashboard,
-    SavvyWorld.nutrition,
-    SavvyWorld.kitchen,
     SavvyWorld.shopping,
     SavvyWorld.finance,
   ];
 
   /// Maps a navigation tab to its world.
   static SavvyWorld forTab(SavvyTab tab) => switch (tab) {
-        SavvyTab.today => SavvyWorld.dashboard,
-        SavvyTab.nutrition => SavvyWorld.nutrition,
-        SavvyTab.kitchen => SavvyWorld.kitchen,
+        SavvyTab.dashboard => SavvyWorld.dashboard,
         SavvyTab.shopping => SavvyWorld.shopping,
         SavvyTab.finance => SavvyWorld.finance,
       };

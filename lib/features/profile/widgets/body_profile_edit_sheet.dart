@@ -2,11 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/theme/app_colors.dart';
-import '../../onboarding/models/onboarding_models.dart' show ActivityLevel, BodyProfileBounds;
+import '../../onboarding/models/onboarding_models.dart'
+    show ActivityLevel, BodyProfileBounds, CalculationSex;
 import '../../onboarding/widgets/spring_selection_tile.dart';
 import '../models/profile_models.dart';
 
-/// The four fields `PUT /users/me/body-profile` requires. A plain value
+/// The five fields `PUT /users/me/body-profile` requires. A plain value
 /// holder for the sheet's return value — persisting it is the caller's job.
 class BodyProfileDraft {
   const BodyProfileDraft({
@@ -14,12 +15,14 @@ class BodyProfileDraft {
     required this.heightCm,
     required this.weightKg,
     required this.activityLevel,
+    required this.calculationSex,
   });
 
   final int age;
   final double heightCm;
   final double weightKg;
   final ActivityLevel activityLevel;
+  final CalculationSex calculationSex;
 }
 
 /// Edit sheet for age / height / weight / activity level (SPEC-015A).
@@ -61,12 +64,17 @@ class _BodyProfileEditSheetState extends State<_BodyProfileEditSheet> {
   late final TextEditingController _weightKg =
       TextEditingController(text: widget.current?.weightKg.toStringAsFixed(1));
   ActivityLevel? _activityLevel;
+  CalculationSex? _calculationSex;
   String? _error;
 
   @override
   void initState() {
     super.initState();
     _activityLevel = widget.current?.activityLevel;
+    // `null` for a body profile written before this field existed — never
+    // guessed; the user must make an explicit choice, same as a fresh
+    // onboarding user (see BodyProfile.calculationSex's doc comment).
+    _calculationSex = widget.current?.calculationSex;
   }
 
   @override
@@ -108,12 +116,18 @@ class _BodyProfileEditSheetState extends State<_BodyProfileEditSheet> {
       setState(() => _error = 'Bitte ein Aktivitätslevel auswählen.');
       return;
     }
+    final calculationSex = _calculationSex;
+    if (calculationSex == null) {
+      setState(() => _error = 'Bitte eine Angabe für die Kalorienberechnung auswählen.');
+      return;
+    }
 
     Navigator.of(context).pop(BodyProfileDraft(
       age: age,
       heightCm: heightCm,
       weightKg: weightKg,
       activityLevel: activityLevel,
+      calculationSex: calculationSex,
     ));
   }
 
@@ -183,6 +197,24 @@ class _BodyProfileEditSheetState extends State<_BodyProfileEditSheet> {
                   subtitle: level.subtitle,
                   selected: _activityLevel == level,
                   onTap: () => setState(() => _activityLevel = level),
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            Text('Für die Kalorienberechnung', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 4),
+            Text(
+              'Wird nur für deine Kalorienberechnung verwendet.',
+              style: theme.textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
+            ),
+            const SizedBox(height: 10),
+            ...CalculationSex.values.map(
+              (sex) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: SpringSelectionTile(
+                  label: sex.label,
+                  selected: _calculationSex == sex,
+                  onTap: () => setState(() => _calculationSex = sex),
                 ),
               ),
             ),

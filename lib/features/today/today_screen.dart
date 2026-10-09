@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/nested_navigation.dart';
 import '../../app/world_shell.dart';
 import '../../core/design/animation_system.dart';
 import '../../core/design/spacing.dart';
@@ -9,12 +10,14 @@ import '../../core/observability/analytics.dart';
 import '../../core/observability/analytics_events.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/async_view.dart';
+import '../meals/northstar/widgets/meal_surface_card.dart';
 import 'models/today_models.dart';
 import 'state/today_controller.dart';
 import 'widgets/budget_inventory_chart.dart';
 import 'widgets/live_dashboard_tiles.dart';
 import 'widgets/macro_donut_card.dart';
 import 'widgets/next_best_action_card.dart';
+import 'widgets/weekly_planner_entry_card.dart';
 
 /// The Today Experience — Savvy's Dashboard world (SPEC-003.1, refined by
 /// SPEC-010, SPEC-016A).
@@ -82,21 +85,31 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                   const _BusyBanner(),
                   const SizedBox(height: Spacing.sm),
                 ],
-                // Dashboard Hero — SPEC-016A's Next Best Action.
-                AppearFadeSlide(
-                  child: NextBestActionCard(
-                    action: data.nextBestAction,
-                    dayState: data.dayState,
-                    alternatives: data.alternatives,
-                  ),
-                ),
+                // Northstar: the concrete meal decision of the day leads —
+                // Breakfast / Lunch / Dinner in one card, with the concrete
+                // variant, its quantities, instructions and Edit/Refresh/Done.
+                const AppearFadeSlide(child: MealSurfaceCard()),
                 const SizedBox(height: Spacing.md),
+                // Dashboard Hero — SPEC-016A's Next Best Action. Skipped
+                // only when it is the very same planned meal the focus card
+                // above already presents (never two cards for one meal).
+                if (!_focusCoversAction(data)) ...[
+                  AppearFadeSlide(
+                    child: NextBestActionCard(
+                      action: data.nextBestAction,
+                      dayState: data.dayState,
+                      alternatives: data.alternatives,
+                    ),
+                  ),
+                  const SizedBox(height: Spacing.md),
+                ],
                 // Nutrition Hero — calories / health, carrying the green accent.
                 AppearFadeSlide(
                   delay: const Duration(milliseconds: 60),
                   child: MacroDonutCard(
                     macros: data.macros,
                     plan: data.plan,
+                    onOpenNutrition: () => openNutritionScreen<void>(context),
                     // SPEC-012A: MealPlanItem.recipeId is now the real
                     // (UUID string) savvy.domain.recipes.Recipe id; the
                     // recommendation's own `Recipe.id` is a separate,
@@ -114,22 +127,42 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                   ),
                 ),
                 const SizedBox(height: Spacing.md),
-                const Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: LiveExpiryTile()),
-                    SizedBox(width: Spacing.md),
-                    Expanded(child: LiveShoppingTile()),
-                  ],
+                // Supporting intelligence: a short, one-shot entrance (max
+                // 140 ms total stagger; none under reduced motion).
+                const AppearFadeSlide(
+                  delay: Duration(milliseconds: 100),
+                  child: WeeklyPlannerEntryCard(),
                 ),
                 const SizedBox(height: Spacing.md),
-                const BudgetInventoryChartCard(),
+                const AppearFadeSlide(
+                  delay: Duration(milliseconds: 120),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: LiveExpiryTile()),
+                      SizedBox(width: Spacing.md),
+                      Expanded(child: LiveShoppingTile()),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: Spacing.md),
+                const AppearFadeSlide(
+                  delay: Duration(milliseconds: 140),
+                  child: BudgetInventoryChartCard(),
+                ),
               ],
             ),
           ),
         ),
       ),
     );
+  }
+
+  /// A `planned_meal` action is the same meal the Meal Surface above already
+  /// presents concretely - never two cards for one meal.
+  static bool _focusCoversAction(TodayResponse data) {
+    final action = data.nextBestAction;
+    return action != null && action.type == NextBestActionType.plannedMeal;
   }
 
   // SPEC-016A: the Magic Tap ("Eaten") / skip / reroll handlers that used
@@ -156,11 +189,50 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
 /// `TodayController.toggleContext`). Deliberately NOT persisted anywhere
 /// on this client — a fresh `ConsumerState`/provider instance (leaving and
 /// reopening Today) always starts with both off.
-class _ContextChipRow extends ConsumerWidget {
+class _ContextChipRow extends ConsumerStatefulWidget {
   const _ContextChipRow();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_ContextChipRow> createState() => _ContextChipRowState();
+}
+
+class _ContextChipRowState extends ConsumerState<_ContextChipRow> {
+  // POL-57 P1B — which chip's toggle is currently in flight, if any (the
+  // real loading feedback that was previously entirely missing: a tap
+  // silently waited on the full Today re-fetch with no visible sign
+  // anything was happening). Also used to block a second toggle from
+  // firing mid-request.
+  TodayContext? _pending;
+
+  Future<void> _handleToggle(TodayContext ctx) async {
+    if (_pending != null) return;
+    setState(() => _pending = ctx);
+    try {
+      final unchanged = await ref
+          .read(todayControllerProvider.notifier)
+          .toggleContext(ctx);
+      if (!mounted) return;
+      // POL-57 P1B: a real fingerprint change is already visible via
+      // NextBestActionCard's own AnimatedSwitcher — this message only
+      // fires for the OTHER honest case: the toggle was received and
+      // applied, but today's top recommendation genuinely didn't need to
+      // change because of it. Never shown when there's no recommendation
+      // to have considered at all (see toggleContext's docstring).
+      if (unchanged) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Berücksichtigt für deine Empfehlung.'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _pending = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     // Rebuild trigger only — `activeContext` itself lives on the notifier
     // instance (never persisted, see its own docstring), and the notifier
     // reassigns `state` at the end of `toggleContext`, so watching the
@@ -176,9 +248,8 @@ class _ContextChipRow extends ConsumerWidget {
             (ctx) => _ContextPill(
               label: ctx.label,
               selected: active.contains(ctx),
-              onTap: () => ref
-                  .read(todayControllerProvider.notifier)
-                  .toggleContext(ctx),
+              loading: _pending == ctx,
+              onTap: _pending == null ? () => _handleToggle(ctx) : null,
             ),
           )
           .toList(growable: false),
@@ -190,12 +261,14 @@ class _ContextPill extends StatelessWidget {
   const _ContextPill({
     required this.label,
     required this.selected,
+    required this.loading,
     required this.onTap,
   });
 
   final String label;
   final bool selected;
-  final VoidCallback onTap;
+  final bool loading;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -210,6 +283,10 @@ class _ContextPill extends StatelessWidget {
           curve: Curves.easeOut,
           padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
           decoration: BoxDecoration(
+            // POL-57 P1B: an "unmistakable" selected state — the tint/
+            // border alone (unchanged below) could still read as ambiguous
+            // at a glance, so a selected chip now also always shows a
+            // leading check mark (below), never relying on color alone.
             color: selected
                 ? AppColors.primaryAccent.withValues(alpha: 0.18)
                 : AppColors.surfaceElevated,
@@ -218,13 +295,34 @@ class _ContextPill extends StatelessWidget {
               color: selected ? AppColors.primaryAccent : AppColors.border,
             ),
           ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              color: selected ? AppColors.primaryAccent : AppColors.textPrimary,
-            ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (loading) ...[
+                const SizedBox(
+                  width: 12,
+                  height: 12,
+                  child: CircularProgressIndicator(strokeWidth: 1.8),
+                ),
+                const SizedBox(width: 6),
+              ] else if (selected) ...[
+                const Icon(Icons.check_rounded,
+                    size: 14, color: AppColors.primaryAccent),
+                const SizedBox(width: 4),
+              ],
+              // Flexible: at large text sizes on narrow screens the label wraps
+              // inside the pill instead of overflowing the Row (nothing hidden).
+              Flexible(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: selected ? AppColors.primaryAccent : AppColors.textPrimary,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

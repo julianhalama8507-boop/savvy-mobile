@@ -154,8 +154,10 @@ class KitchenScreen extends ConsumerWidget {
   /// expiring items, so we jump straight to the Today decision.
   void _useInTodaysRecipe(
       BuildContext context, WidgetRef ref, ExpiryRadarItem entry) {
-    ref.read(selectedTabProvider.notifier).select(SavvyTab.today);
-    ScaffoldMessenger.of(context).showSnackBar(
+    ref.read(selectedTabProvider.notifier).select(SavvyTab.dashboard);
+    final messenger = ScaffoldMessenger.of(context);
+    Navigator.of(context).maybePop();
+    messenger.showSnackBar(
       SnackBar(
         content:
             Text('„${entry.name}“ fließt in die heutige Empfehlung ein.'),
@@ -219,10 +221,24 @@ class KitchenScreen extends ConsumerWidget {
   Future<bool> _consume(
       BuildContext context, WidgetRef ref, InventoryItem item) async {
     try {
-      await ref.read(inventoryControllerProvider.notifier).consume(item);
+      final result =
+          await ref.read(inventoryControllerProvider.notifier).consume(item);
       if (context.mounted) {
+        final eventId = result.eventId;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(consumeMessage(item.itemName))),
+          SnackBar(
+            content: Text(
+              consumeMessage(item.itemName, obligation: result.obligation),
+            ),
+            // The natural place to fix a slip: right where it happened.
+            duration: const Duration(seconds: 12),
+            action: eventId == null
+                ? null
+                : SnackBarAction(
+                    label: 'Rückgängig',
+                    onPressed: () => _confirmReverse(context, ref, eventId),
+                  ),
+          ),
         );
       }
       return true;
@@ -230,6 +246,39 @@ class KitchenScreen extends ConsumerWidget {
       if (!context.mounted) return false;
       _showError(context, e);
       return false;
+    }
+  }
+
+  Future<void> _confirmReverse(
+      BuildContext context, WidgetRef ref, int eventId) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text(reverseConsumptionConfirmTitle),
+        content: const Text(reverseConsumptionConfirmBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Abbrechen'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Verbrauch rückgängig machen'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    try {
+      final result = await ref
+          .read(inventoryControllerProvider.notifier)
+          .reverseConsumption(eventId);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(reversalMessage(result))));
+    } catch (e) {
+      if (!context.mounted) return;
+      _showError(context, e);
     }
   }
 
@@ -460,12 +509,19 @@ class _KitchenAuditEntryCard extends StatelessWidget {
                 ],
               ),
             ),
-            padding: const EdgeInsets.all(Spacing.lg),
+            // POL-57 pre-beta pass: the long value-prop description moved
+            // to the long-press Tooltip above (still reachable, just no
+            // longer forced onto the card) — a vertically compact single
+            // row communicates the action just as clearly.
+            padding: const EdgeInsets.symmetric(
+              horizontal: Spacing.lg,
+              vertical: Spacing.sm,
+            ),
             child: Row(
               children: [
                 Container(
-                  width: 44,
-                  height: 44,
+                  width: 36,
+                  height: 36,
                   decoration: BoxDecoration(
                     gradient: AppColors.accentGradient,
                     borderRadius: BorderRadius.circular(Corners.sm),
@@ -478,23 +534,12 @@ class _KitchenAuditEntryCard extends StatelessWidget {
                     ],
                   ),
                   child: const Icon(Icons.auto_awesome_rounded,
-                      color: Colors.white, size: 22),
+                      color: Colors.white, size: 18),
                 ),
                 const SizedBox(width: Spacing.md),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Bestand mit KI erfassen',
-                          style: theme.textTheme.titleMedium),
-                      const SizedBox(height: 2),
-                      Text(
-                        _valueProp,
-                        style: theme.textTheme.bodySmall
-                            ?.copyWith(color: AppColors.textMuted),
-                      ),
-                    ],
-                  ),
+                  child: Text('Bestand mit KI erfassen',
+                      style: theme.textTheme.titleMedium),
                 ),
                 const SizedBox(width: Spacing.sm),
                 const Icon(Icons.chevron_right_rounded,

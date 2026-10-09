@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:savvy/core/models/fact_knowledge.dart';
 import 'package:savvy/core/network/api_client.dart';
 import 'package:savvy/core/network/api_exception.dart';
 import 'package:savvy/features/auth/state/session_controller.dart';
@@ -13,11 +14,13 @@ import 'package:savvy/features/kitchen/models/inventory_models.dart';
 import 'package:savvy/features/kitchen/state/inventory_controller.dart';
 import 'package:savvy/features/kitchen/widgets/kitchen_audit_sheet.dart';
 
-/// SPEC-021A focused tests for the repaired, READ-ONLY Kitchen Audit flow:
-/// the structured extraction model, the repository's real wire contract
-/// (`POST /ai/{ws}/kitchen-audit/extract` with `{"transcript": ...}`, NOT
-/// `/chat`), the controller's now-sync-free behavior, and the sheet's
-/// honest, read-only rendering.
+/// SPEC-021A + POL-57 pre-beta pass focused tests for the Kitchen Audit
+/// flow: the structured extraction model, the repository's real wire
+/// contract (`POST /ai/{ws}/kitchen-audit/extract` with
+/// `{"transcript": ...}`, NOT `/chat`), the extraction controller's
+/// sync-free behavior, and — new in this pass — the review/confirm step
+/// that actually persists reviewed candidates to Inventory without ever
+/// fabricating a price/expiry/storage location.
 
 class FakeInventoryRepository implements InventoryRepository {
   int fetchInventoryCallCount = 0;
@@ -29,6 +32,9 @@ class FakeInventoryRepository implements InventoryRepository {
   /// Completes manually when set — lets a test hold a request "in flight"
   /// deterministically (no sleeps, no timers).
   Completer<void>? gate;
+
+  final List<Map<String, dynamic>> addItemCalls = [];
+  final Set<String> failAddItemForNames = {};
 
   @override
   Future<List<InventoryItem>> fetchInventory(String workspaceId,
@@ -43,8 +49,13 @@ class FakeInventoryRepository implements InventoryRepository {
       const [];
 
   @override
-  Future<InventoryItem> consume(
+  Future<ConsumeResult> consume(
           String workspaceId, int itemId, double amount) async =>
+      throw UnimplementedError();
+
+  @override
+  Future<ConsumptionReversalResult> reverseConsumption(
+          String workspaceId, int eventId) async =>
       throw UnimplementedError();
 
   @override
@@ -57,15 +68,49 @@ class FakeInventoryRepository implements InventoryRepository {
     String workspaceId, {
     required String itemName,
     required String category,
-    required DateTime expirationDate,
+    DateTime? expirationDate,
     required double amount,
     required String unit,
-    required double pricePerUnit,
+    double? pricePerUnit,
     ItemOwnership ownership = const ItemOwnership(),
     StorageLocation? location,
     bool? isMealPrep,
-  }) async =>
-      throw UnimplementedError();
+    String source = 'manual',
+  }) async {
+    addItemCalls.add({
+      'workspaceId': workspaceId,
+      'itemName': itemName,
+      'category': category,
+      'expirationDate': expirationDate,
+      'amount': amount,
+      'unit': unit,
+      'pricePerUnit': pricePerUnit,
+      'location': location,
+      'source': source,
+    });
+    if (failAddItemForNames.contains(itemName)) {
+      throw const ApiException(message: 'Konnte nicht gespeichert werden.', statusCode: 500);
+    }
+    return InventoryItem(
+      id: addItemCalls.length,
+      workspaceId: workspaceId,
+      userId: 1,
+      itemName: itemName,
+      category: category,
+      expirationDate: expirationDate,
+      amount: amount,
+      pricePerUnit: pricePerUnit ?? 0,
+      icon: '📦',
+      unit: unit,
+      source: source,
+      location: location ?? StorageLocation.fridge,
+      isPreparedMeal: false,
+      ownership: ownership,
+      priceKnowledge: pricePerUnit == null ? FactKnowledge.unknown : FactKnowledge.known,
+      storageKnowledge: location == null ? FactKnowledge.unknown : FactKnowledge.known,
+      mealPrepKnowledge: FactKnowledge.unknown,
+    );
+  }
 
   @override
   Future<InventoryItem> updateItem(
@@ -121,8 +166,6 @@ void main() {
       expect(candidate.quantity, isNull);
       expect(candidate.unit, isNull);
       expect(candidate.ownershipHint, isNull);
-      expect(candidate.quantity, isNot(1.0));
-      expect(candidate.unit, isNot('Stk'));
     });
 
     test('an unrecognized ownership_hint value stays null, never coerced '
@@ -245,6 +288,74 @@ void main() {
     });
   });
 
+  group('InventoryRepository.addItem — nullable price/expiry wire contract '
+      '(POL-57 pre-beta pass)', () {
+    test('omits price_per_unit and expiration_date entirely when null, '
+        'never sends 0.0 or a fabricated date', () async {
+      Map<String, dynamic>? capturedBody;
+      final dio = Dio();
+      dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+        capturedBody = (options.data as Map).cast<String, dynamic>();
+        handler.resolve(Response(
+          requestOptions: options,
+          statusCode: 201,
+          data: {
+            'id': 1, 'workspace_id': 'ws-1', 'user_id': 1, 'item_name': 'Nudeln',
+            'category': '📦 Sonstiges', 'expiration_date': null, 'amount': 1.0,
+            'price_per_unit': 0.0, 'icon': '📦', 'unit': 'Stk', 'source': 'manual',
+            'storage_location': 'fridge', 'is_meal_prep': false,
+          },
+        ));
+      }));
+      final repo = InventoryRepository(ApiClient(dio: dio));
+
+      await repo.addItem(
+        'ws-1',
+        itemName: 'Nudeln',
+        category: '📦 Sonstiges',
+        amount: 1,
+        unit: 'Stk',
+      );
+
+      expect(capturedBody!.containsKey('price_per_unit'), isFalse);
+      expect(capturedBody!.containsKey('expiration_date'), isFalse);
+      expect(capturedBody!.containsKey('storage_location'), isFalse);
+    });
+
+    test('still sends price_per_unit/expiration_date when explicitly provided '
+        '(existing Quick-Add form behavior unaffected)', () async {
+      Map<String, dynamic>? capturedBody;
+      final dio = Dio();
+      dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+        capturedBody = (options.data as Map).cast<String, dynamic>();
+        handler.resolve(Response(
+          requestOptions: options,
+          statusCode: 201,
+          data: {
+            'id': 1, 'workspace_id': 'ws-1', 'user_id': 1, 'item_name': 'Nudeln',
+            'category': '📦 Sonstiges', 'expiration_date': '2026-01-01', 'amount': 1.0,
+            'price_per_unit': 2.5, 'icon': '📦', 'unit': 'Stk', 'source': 'manual',
+            'storage_location': 'fridge', 'is_meal_prep': false,
+          },
+        ));
+      }));
+      final repo = InventoryRepository(ApiClient(dio: dio));
+
+      await repo.addItem(
+        'ws-1',
+        itemName: 'Nudeln',
+        category: '📦 Sonstiges',
+        amount: 1,
+        unit: 'Stk',
+        expirationDate: DateTime(2026, 1, 1),
+        pricePerUnit: 2.5,
+      );
+
+      expect(capturedBody!['price_per_unit'], 2.5);
+      expect(capturedBody!['expiration_date'], '2026-01-01');
+    });
+  });
+
   group('InventoryController.runAudit — read-only (SPEC-021A)', () {
     ProviderContainer buildContainer(FakeInventoryRepository repo) =>
         ProviderContainer(overrides: [
@@ -285,7 +396,80 @@ void main() {
     });
   });
 
-  group('KitchenAuditSheet — honest, read-only UI (SPEC-021A)', () {
+  group('InventoryController.confirmKitchenAuditCandidates — POL-57 pre-beta '
+      'pass: extraction becomes real inventory', () {
+    ProviderContainer buildContainer(FakeInventoryRepository repo) =>
+        ProviderContainer(overrides: [
+          inventoryRepositoryProvider.overrideWithValue(repo),
+          activeWorkspaceIdProvider.overrideWithValue('ws-audit-test'),
+          activeUserIdProvider.overrideWithValue(1),
+        ]);
+
+    test('persists every confirmed item and refreshes inventory afterward', () async {
+      final repo = FakeInventoryRepository();
+      final container = buildContainer(repo);
+      addTearDown(container.dispose);
+      await container.read(inventoryControllerProvider.future);
+      expect(repo.fetchInventoryCallCount, 1);
+
+      final result = await container
+          .read(inventoryControllerProvider.notifier)
+          .confirmKitchenAuditCandidates(const [
+        ConfirmedKitchenAuditItem(itemName: 'Nudeln', amount: 500, unit: 'g'),
+        ConfirmedKitchenAuditItem(itemName: 'Eier', amount: 6, unit: 'Stk'),
+      ]);
+
+      expect(result.allSucceeded, isTrue);
+      expect(result.succeededCount, 2);
+      expect(repo.addItemCalls, hasLength(2));
+      expect(repo.addItemCalls[0]['itemName'], 'Nudeln');
+      expect(repo.addItemCalls[0]['amount'], 500.0);
+      expect(repo.addItemCalls[0]['unit'], 'g');
+      // Never a fabricated price/expiry/storage.
+      expect(repo.addItemCalls[0]['pricePerUnit'], isNull);
+      expect(repo.addItemCalls[0]['expirationDate'], isNull);
+      expect(repo.addItemCalls[0]['location'], isNull);
+      // Inventory refreshed after real persistence -- the empty->populated
+      // transition the Kitchen hero depends on.
+      expect(repo.fetchInventoryCallCount, 2);
+    });
+
+    test('a partial failure never presents everything as saved', () async {
+      final repo = FakeInventoryRepository()..failAddItemForNames.add('Eier');
+      final container = buildContainer(repo);
+      addTearDown(container.dispose);
+      await container.read(inventoryControllerProvider.future);
+
+      final result = await container
+          .read(inventoryControllerProvider.notifier)
+          .confirmKitchenAuditCandidates(const [
+        ConfirmedKitchenAuditItem(itemName: 'Nudeln', amount: 500, unit: 'g'),
+        ConfirmedKitchenAuditItem(itemName: 'Eier', amount: 6, unit: 'Stk'),
+      ]);
+
+      expect(result.allSucceeded, isFalse);
+      expect(result.succeededCount, 1);
+      expect(result.failedItemNames, ['Eier']);
+    });
+
+    test('an empty confirmed list persists nothing and never refreshes', () async {
+      final repo = FakeInventoryRepository();
+      final container = buildContainer(repo);
+      addTearDown(container.dispose);
+      await container.read(inventoryControllerProvider.future);
+      final fetchCountBefore = repo.fetchInventoryCallCount;
+
+      final result = await container
+          .read(inventoryControllerProvider.notifier)
+          .confirmKitchenAuditCandidates(const []);
+
+      expect(result.succeededCount, 0);
+      expect(repo.addItemCalls, isEmpty);
+      expect(repo.fetchInventoryCallCount, fetchCountBefore);
+    });
+  });
+
+  group('KitchenAuditSheet — review + confirm UI (POL-57 pre-beta pass)', () {
     Widget buildTestApp(FakeInventoryRepository repo) {
       return ProviderScope(
         overrides: [
@@ -306,8 +490,7 @@ void main() {
       );
     }
 
-    testWidgets('shows the honest title/copy, never the old recipe-generator '
-        'wording', (tester) async {
+    testWidgets('shows the honest title/copy', (tester) async {
       await tester.pumpWidget(buildTestApp(FakeInventoryRepository()));
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
@@ -318,8 +501,8 @@ void main() {
       expect(find.textContaining('Recipe'), findsNothing);
     });
 
-    testWidgets('renders a fully-known candidate with its real quantity/unit',
-        (tester) async {
+    testWidgets('renders a fully-known candidate pre-filled with its real '
+        'quantity/unit, editable', (tester) async {
       final repo = FakeInventoryRepository()
         ..nextResult = const KitchenAuditExtractionResult(
           items: [KitchenAuditCandidate(itemName: 'Nudeln', quantity: 500, unit: 'g')],
@@ -331,42 +514,183 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
 
-      await tester.enterText(find.byType(TextField), '500 g Nudeln');
+      await tester.enterText(find.byType(TextField).first, '500 g Nudeln');
       await tester.tap(find.text('Bestand analysieren'));
       await tester.pumpAndSettle();
 
       expect(find.text('Nudeln'), findsOneWidget);
-      expect(find.textContaining('Menge: 500 g'), findsOneWidget);
+      expect(find.text('500'), findsOneWidget);
+      expect(find.text('g'), findsOneWidget);
+      expect(find.text('Alles übernehmen'), findsOneWidget);
     });
 
-    testWidgets('renders unknown quantity/unit and unknown ownership truthfully, '
-        'never as a fabricated 1 Stk / Haushalt', (tester) async {
-      final repo = FakeInventoryRepository()
-        ..nextResult = const KitchenAuditExtractionResult(
-          items: [KitchenAuditCandidate(itemName: 'Milch')],
-          provider: 'local',
+    KitchenAuditExtractionResult unknownAmountResult() =>
+        const KitchenAuditExtractionResult(
+          items: [
+            KitchenAuditCandidate(itemName: 'Reis'),
+            KitchenAuditCandidate(itemName: 'Bananen', quantity: 4, unit: 'Stk'),
+            KitchenAuditCandidate(itemName: 'Milch'),
+            KitchenAuditCandidate(itemName: 'Hähnchen', quantity: 500, unit: 'g'),
+          ],
+          provider: 'openai',
           degraded: false,
           requestId: 'req-2',
         );
+
+    Future<void> analyze(WidgetTester tester, FakeInventoryRepository repo) async {
       await tester.pumpWidget(buildTestApp(repo));
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
-
-      await tester.enterText(find.byType(TextField), 'etwas Milch');
+      await tester.enterText(find.byType(TextField).first, 'Reis, Bananen, Milch');
       await tester.tap(find.text('Bestand analysieren'));
       await tester.pumpAndSettle();
+    }
 
-      expect(find.textContaining('Menge nicht sicher erkannt'), findsOneWidget);
-      expect(find.textContaining('Zuordnung offen'), findsOneWidget);
-      expect(find.textContaining('1 Stk'), findsNothing);
-      expect(find.text('Haushalt'), findsNothing);
+    Finder amountField(int row) => find.byType(TextField).at(1 + row * 3 + 1);
+    Finder unitField(int row) => find.byType(TextField).at(1 + row * 3 + 2);
+
+    testWidgets('unknown quantity/unit stays EMPTY and visibly "Menge fehlt" — '
+        'never a guessed 1 / Stk', (tester) async {
+      final repo = FakeInventoryRepository()..nextResult = unknownAmountResult();
+      await analyze(tester, repo);
+
+      expect(find.text('Reis'), findsOneWidget);
+      expect(find.text('Milch'), findsOneWidget);
+      // Known rows keep exactly their real values; the unknown ones show
+      // NO number and NO unit (only the hint placeholders).
+      expect(find.text('4'), findsOneWidget);
+      expect(find.text('500'), findsOneWidget);
+      expect(find.text('1'), findsNothing);
+      expect(find.text('Stk'), findsOneWidget); // only Bananen's real unit
+      String amountText(int row) =>
+          tester.widget<TextField>(amountField(row)).controller!.text;
+      String unitText(int row) =>
+          tester.widget<TextField>(unitField(row)).controller!.text;
+      // Reis (0) and Milch (2): empty controllers, "Menge fehlt" hint.
+      for (final row in [0, 2]) {
+        expect(amountText(row), isEmpty);
+        expect(unitText(row), isEmpty);
+        expect(tester.widget<TextField>(amountField(row)).decoration!.hintText,
+            'Menge fehlt');
+      }
+      expect((amountText(1), unitText(1)), ('4', 'Stk'));
+      expect((amountText(3), unitText(3)), ('500', 'g'));
     });
 
-    testWidgets('shows the read-only notice and offers no save/confirm/'
-        'add-to-Inventory action', (tester) async {
+    testWidgets('a selected unknown candidate cannot silently persist: inline '
+        'errors, nothing saved, nothing dropped', (tester) async {
+      final repo = FakeInventoryRepository()..nextResult = unknownAmountResult();
+      await analyze(tester, repo);
+
+      await tester.ensureVisible(find.text('Alles übernehmen'));
+      await tester.tap(find.text('Alles übernehmen'));
+      await tester.pumpAndSettle();
+
+      expect(repo.addItemCalls, isEmpty);
+      expect(
+        find.text('Bitte Menge und Einheit ergänzen oder den Artikel abwählen.'),
+        findsOneWidget,
+      );
+      // Inline: Reis (0) + Milch (2) show the errors; complete rows don't.
+      String? amountError(int row) =>
+          tester.widget<TextField>(amountField(row)).decoration!.errorText;
+      String? unitError(int row) =>
+          tester.widget<TextField>(unitField(row)).decoration!.errorText;
+      for (final row in [0, 2]) {
+        expect(amountError(row), 'Menge fehlt');
+        expect(unitError(row), 'Einheit fehlt');
+      }
+      for (final row in [1, 3]) {
+        expect(amountError(row), isNull);
+        expect(unitError(row), isNull);
+      }
+      // All four candidates are still in review.
+      expect(find.byType(Checkbox), findsNWidgets(4));
+    });
+
+    testWidgets('entering a real amount + unit for the unknown rows lets '
+        'everything persist exactly as reviewed', (tester) async {
+      final repo = FakeInventoryRepository()..nextResult = unknownAmountResult();
+      await analyze(tester, repo);
+
+      await tester.enterText(amountField(0), '500');
+      await tester.enterText(unitField(0), 'g');
+      // Deselect Milch instead of guessing an amount for it.
+      await tester.tap(find.byType(Checkbox).at(2));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Alles übernehmen'));
+      await tester.tap(find.text('Alles übernehmen'));
+      await tester.pumpAndSettle();
+
+      final saved = {
+        for (final c in repo.addItemCalls)
+          c['itemName']: (c['amount'], c['unit']),
+      };
+      expect(saved, {
+        'Reis': (500.0, 'g'),
+        'Bananen': (4.0, 'Stk'),
+        'Hähnchen': (500.0, 'g'),
+      });
+      expect(saved.containsKey('Milch'), isFalse);
+    });
+
+    testWidgets('deselecting every unknown candidate lets the valid ones '
+        'persist without any edit', (tester) async {
+      final repo = FakeInventoryRepository()..nextResult = unknownAmountResult();
+      await analyze(tester, repo);
+
+      await tester.tap(find.byType(Checkbox).at(0));
+      await tester.tap(find.byType(Checkbox).at(2));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Alles übernehmen'));
+      await tester.tap(find.text('Alles übernehmen'));
+      await tester.pumpAndSettle();
+
+      expect(repo.addItemCalls.map((c) => c['itemName']), ['Bananen', 'Hähnchen']);
+    });
+
+    testWidgets('a non-positive amount is rejected like a missing one', (
+      tester,
+    ) async {
+      final repo = FakeInventoryRepository()..nextResult = unknownAmountResult();
+      await analyze(tester, repo);
+
+      await tester.enterText(amountField(0), '0');
+      await tester.enterText(unitField(0), 'g');
+      await tester.tap(find.byType(Checkbox).at(2));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Alles übernehmen'));
+      await tester.tap(find.text('Alles übernehmen'));
+      await tester.pumpAndSettle();
+
+      expect(repo.addItemCalls, isEmpty);
+      expect(find.text('Ungültig'), findsOneWidget);
+    });
+
+    testWidgets('old fully-valid payloads still work with no extra step', (
+      tester,
+    ) async {
       final repo = FakeInventoryRepository()
         ..nextResult = const KitchenAuditExtractionResult(
-          items: [KitchenAuditCandidate(itemName: 'Eier', quantity: 2)],
+          items: [KitchenAuditCandidate(itemName: 'Eier', quantity: 6, unit: 'Stk')],
+          provider: 'local',
+          degraded: false,
+          requestId: 'req-old',
+        );
+      await analyze(tester, repo);
+      await tester.ensureVisible(find.text('Alles übernehmen'));
+      await tester.tap(find.text('Alles übernehmen'));
+      await tester.pumpAndSettle();
+      expect(repo.addItemCalls.single['amount'], 6.0);
+      expect(repo.addItemCalls.single['unit'], 'Stk');
+    });
+
+    testWidgets('confirming persists the candidate and clears the review list',
+        (tester) async {
+      final repo = FakeInventoryRepository()
+        ..nextResult = const KitchenAuditExtractionResult(
+          items: [KitchenAuditCandidate(itemName: 'Eier', quantity: 6, unit: 'Stk')],
           provider: 'local',
           degraded: false,
           requestId: 'req-3',
@@ -375,14 +699,51 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
 
-      await tester.enterText(find.byType(TextField), '2 Eier');
+      await tester.enterText(find.byType(TextField).first, '6 Eier');
       await tester.tap(find.text('Bestand analysieren'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Nur Vorschläge – noch nicht gespeichert.'), findsOneWidget);
-      expect(find.textContaining('Speichern'), findsNothing);
-      expect(find.textContaining('Bestätigen'), findsNothing);
-      expect(find.textContaining('Hinzufügen'), findsNothing);
+      await tester.ensureVisible(find.text('Alles übernehmen'));
+      await tester.tap(find.text('Alles übernehmen'));
+      await tester.pumpAndSettle();
+
+      expect(repo.addItemCalls, hasLength(1));
+      expect(repo.addItemCalls.single['itemName'], 'Eier');
+      expect(find.text('1 Artikel gespeichert.'), findsOneWidget);
+      // The review list is gone — nothing left presented as "not yet saved".
+      expect(find.text('Alles übernehmen'), findsNothing);
+    });
+
+    testWidgets('deselecting a candidate excludes it from the confirm call',
+        (tester) async {
+      final repo = FakeInventoryRepository()
+        ..nextResult = const KitchenAuditExtractionResult(
+          items: [
+            KitchenAuditCandidate(itemName: 'Eier', quantity: 6, unit: 'Stk'),
+            KitchenAuditCandidate(itemName: 'Nudeln', quantity: 500, unit: 'g'),
+          ],
+          provider: 'local',
+          degraded: false,
+          requestId: 'req-4',
+        );
+      await tester.pumpWidget(buildTestApp(repo));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField).first, '6 Eier, 500g Nudeln');
+      await tester.tap(find.text('Bestand analysieren'));
+      await tester.pumpAndSettle();
+
+      // Deselect the first candidate row (Eier).
+      await tester.tap(find.byType(Checkbox).first);
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Alles übernehmen'));
+      await tester.tap(find.text('Alles übernehmen'));
+      await tester.pumpAndSettle();
+
+      expect(repo.addItemCalls, hasLength(1));
+      expect(repo.addItemCalls.single['itemName'], 'Nudeln');
     });
 
     testWidgets('an empty candidate list renders a calm empty state, not an error',
@@ -392,17 +753,18 @@ void main() {
           items: [],
           provider: 'local',
           degraded: false,
-          requestId: 'req-4',
+          requestId: 'req-5',
         );
       await tester.pumpWidget(buildTestApp(repo));
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
 
-      await tester.enterText(find.byType(TextField), 'asdkjfh');
+      await tester.enterText(find.byType(TextField).first, 'asdkjfh');
       await tester.tap(find.text('Bestand analysieren'));
       await tester.pumpAndSettle();
 
       expect(find.text('Keine sicheren Lebensmittel erkannt.'), findsOneWidget);
+      expect(find.text('Alles übernehmen'), findsNothing);
     });
 
     testWidgets('an ApiException renders its safe user message', (tester) async {
@@ -412,7 +774,7 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
 
-      await tester.enterText(find.byType(TextField), 'Eier');
+      await tester.enterText(find.byType(TextField).first, 'Eier');
       await tester.tap(find.text('Bestand analysieren'));
       await tester.pumpAndSettle();
 
@@ -426,7 +788,7 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
 
-      await tester.enterText(find.byType(TextField), 'Eier');
+      await tester.enterText(find.byType(TextField).first, 'Eier');
       await tester.tap(find.text('Bestand analysieren'));
       // No pump in between: the widget tree has not rebuilt (and thus not
       // disabled the button) yet, but the internal `_sending` guard is

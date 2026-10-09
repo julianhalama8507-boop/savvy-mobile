@@ -37,6 +37,10 @@ enum ShoppingPriority {
   bool get isToday => this == ShoppingPriority.today;
 }
 
+/// POL-57 P2B: purely a display concept — never a new server field, never
+/// persisted. See `ShoppingItem.source` for how it's derived.
+enum ShoppingItemSource { plannedMeal, reserve, manual }
+
 /// SPEC-013: distinguishes an auto-generated row's buy quantity from a
 /// user's explicit correction — see `ShoppingItem.procurementMode`.
 /// `manual` = a plain row with no automatic procurement concept.
@@ -187,6 +191,19 @@ class ShoppingItem {
   /// ("Diese Woche benötigt"); everything else ("Vorrat", "manual", …)
   /// belongs to "Vorrat & Langfristig".
   bool get isNeededThisWeek => reason.toLowerCase().startsWith('rezept');
+
+  /// POL-57 P2B: "why is this on my list?" — reuses the exact two signals
+  /// already established above, never a new server concept. A row can be
+  /// both plan-driven AND reserve-topped-up at once (see
+  /// `ShoppingGridCard._quantityLabel`'s "Pläne … · Mindestbestand +…"
+  /// case); [plannedMeal] wins in that case as the more actionable fact —
+  /// a concrete meal needs this — matching [isNeededThisWeek]'s own
+  /// urgency-first framing.
+  ShoppingItemSource get source {
+    if (isNeededThisWeek) return ShoppingItemSource.plannedMeal;
+    if (hasReserveContribution) return ShoppingItemSource.reserve;
+    return ShoppingItemSource.manual;
+  }
 
   ShoppingItem copyWith({
     String? itemName,
@@ -546,6 +563,40 @@ class ReserveProfile {
         dimension: json['dimension'] as String? ?? '',
         reserveAmount: _asDouble(json['reserve_amount']),
         displayName: json['display_name'] as String? ?? '',
+      );
+}
+
+/// POL-57 P0D: a resolved canonical product identity — mirrors
+/// `ProductLookupOut`, the response of `GET /shopping/{ws}/product-lookup`.
+/// This is the real search step behind "Was soll nie ausgehen?": it never
+/// invents a catalog match, only exposes the SAME deterministic resolution
+/// (`product_key`/`dimension`) the backend already uses for every other
+/// Shopping/Inventory write, so a brand-new Reserve Profile can be created
+/// for a product with no existing Shopping/Inventory row at all.
+class ProductLookup {
+  const ProductLookup({
+    required this.productKey,
+    required this.dimension,
+    required this.canonicalUnit,
+    required this.displayName,
+    required this.category,
+    required this.icon,
+  });
+
+  final String productKey;
+  final String dimension;
+  final String canonicalUnit;
+  final String displayName;
+  final String category;
+  final String icon;
+
+  factory ProductLookup.fromJson(Map<String, dynamic> json) => ProductLookup(
+        productKey: json['product_key'] as String? ?? '',
+        dimension: json['dimension'] as String? ?? '',
+        canonicalUnit: json['canonical_unit'] as String? ?? '',
+        displayName: json['display_name'] as String? ?? '',
+        category: json['category'] as String? ?? '',
+        icon: json['icon'] as String? ?? '',
       );
 }
 

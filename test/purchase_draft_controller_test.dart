@@ -10,6 +10,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:savvy/core/network/api_exception.dart';
 import 'package:savvy/features/auth/state/session_controller.dart';
 import 'package:savvy/features/finance/models/finance_models.dart';
 import 'package:savvy/features/purchases/data/purchases_repository.dart';
@@ -25,6 +26,24 @@ class _RecordingPurchasesRepository implements PurchasesRepository {
 
   PurchaseConfirmResult? nextConfirmResult;
   Object? nextConfirmError;
+
+  final List<Map<String, dynamic>> lookupCalls = [];
+  List<ReceiptMemoryHit> nextMemoryHits = const [];
+  Object? nextMemoryError;
+
+  @override
+  Future<List<ReceiptMemoryHit>> lookupReceiptMemory(
+    String workspaceId, {
+    String? merchant,
+    required List<PurchaseDraftLine> lines,
+  }) async {
+    lookupCalls.add({
+      'merchant': merchant,
+      'labels': [for (final l in lines) l.receiptLabel],
+    });
+    if (nextMemoryError != null) throw nextMemoryError!;
+    return nextMemoryHits;
+  }
 
   @override
   Future<ReceiptDraftResult> extractReceiptDraft(
@@ -99,7 +118,162 @@ ReceiptDraftLineCandidate _candidate({
       confidence: confidence,
     );
 
+ReceiptMemoryHit _hit({
+  String name = 'Vly Joghurt',
+  double? size = 400,
+  String? sizeUnit = 'g',
+  DateTime? expiry,
+}) =>
+    ReceiptMemoryHit(
+      match: ReceiptMemoryMatch(
+        source: 'workspace_alias',
+        displayName: name,
+        packageSizeAmount: size,
+        packageSizeUnit: sizeUnit,
+      ),
+      expirySuggestion: expiry,
+    );
+
+ReceiptDraftResult _receipt(List<ReceiptDraftLineCandidate> lines) => ReceiptDraftResult(
+      lines: lines,
+      merchant: 'REWE',
+      status: 'ok',
+      provider: 'openai',
+      degraded: false,
+      requestId: 'r1',
+    );
+
 void main() {
+  group('receipt memory prefill', () {
+    test('remembered name, size and expiry are prefilled but stay editable', () async {
+      final repo = _RecordingPurchasesRepository()
+        ..nextReceiptResult = _receipt([
+          _candidate(rawText: 'ERBSENPROTEIN 2,49', itemName: 'ERBSENPROTEIN', quantity: 1),
+        ])
+        ..nextMemoryHits = [_hit(expiry: DateTime(2026, 10, 11))];
+      final container = _buildContainer(repo);
+      await container
+          .read(purchaseDraftControllerProvider.notifier)
+          .startReceiptExtraction(bytes: [1], filename: 'r.jpg', contentType: 'image/jpeg');
+
+      expect(repo.lookupCalls.single['merchant'], 'REWE');
+      expect(repo.lookupCalls.single['labels'], ['ERBSENPROTEIN']);
+      final line = container.read(purchaseDraftControllerProvider).draft.lines.single;
+      expect(line.itemName, 'Vly Joghurt');
+      expect(line.receiptLabel, 'ERBSENPROTEIN'); // never overwritten by the correction
+      expect(line.packageSizeAmount, 400);
+      expect(line.packageCount, 1); // the receipt stated quantity 1
+      expect(line.amount, 400);
+      expect(line.expirationDate, DateTime(2026, 10, 11));
+      expect(line.expirationIsEstimate, isTrue);
+      expect(line.memorySource, 'workspace_alias');
+      expect(line.needsReview, isFalse); // complete, still user-confirmable
+    });
+
+    test('confirm body carries receipt_label and an estimated expiry source', () {
+      final line = applyReceiptMemory(
+        ReceiptDraftLineCandidate(
+          rawText: 'ERBSENPROTEIN',
+          itemName: 'ERBSENPROTEIN',
+          quantity: 1,
+          lineTotal: 2.49,
+          kind: 'product',
+          confidence: 'high',
+        ).toDraftLine('l1'),
+        _hit(expiry: DateTime(2026, 10, 11)),
+      );
+      final json = line.toConfirmedLineJson();
+      expect(json['item_name'], 'Vly Joghurt');
+      expect(json['receipt_label'], 'ERBSENPROTEIN');
+      expect(json['expiration_date'], '2026-10-11');
+      expect(json['expiration_source'], 'estimated');
+      expect(json['package_size_amount'], 400);
+
+      final edited = line.copyWith(
+        expirationDate: DateTime(2026, 10, 14),
+        expirationIsEstimate: false,
+      );
+      expect(edited.toConfirmedLineJson()['expiration_source'], 'user_confirmed');
+      final cleared = line.copyWith(clearExpiration: true).toConfirmedLineJson();
+      expect(cleared.containsKey('expiration_date'), isFalse);
+      expect(cleared.containsKey('expiration_source'), isFalse);
+    });
+
+    test('a package size printed on the receipt beats the remembered one', () {
+      final printed = ReceiptDraftLineCandidate(
+        rawText: 'Skyr',
+        itemName: 'Skyr',
+        lineTotal: 1.5,
+        kind: 'product',
+        confidence: 'high',
+        packageCount: 2,
+        packageSizeAmount: 450,
+        packageSizeUnit: 'g',
+      ).toDraftLine('l1');
+      final out = applyReceiptMemory(printed, _hit());
+      expect(out.packageSizeAmount, 450);
+      expect(out.packageCount, 2);
+      expect(out.itemName, 'Vly Joghurt'); // name memory still applies
+    });
+
+    test('a stated physical quantity beats a remembered package size', () {
+      final stated = ReceiptDraftLineCandidate(
+        rawText: 'Quark',
+        itemName: 'Quark',
+        quantity: 250,
+        unit: 'g',
+        kind: 'product',
+        confidence: 'high',
+      ).toDraftLine('l1');
+      final out = applyReceiptMemory(stated, _hit());
+      expect(out.hasPackageSize, isFalse);
+      expect(out.amount, 250);
+    });
+
+    test('a remembered size never invents the package count', () {
+      final noCount = ReceiptDraftLineCandidate(
+        rawText: 'X',
+        itemName: 'X',
+        kind: 'product',
+        confidence: 'high',
+      ).toDraftLine('l1');
+      final out = applyReceiptMemory(noCount, _hit());
+      expect(out.packageCount, isNull);
+      expect(out.amount, isNull);
+      expect(out.needsReview, isTrue);
+    });
+
+    test('unknown stays unknown: no hit, no estimate, no change', () {
+      final line = ReceiptDraftLineCandidate(
+        rawText: 'Mystery',
+        itemName: 'Mystery',
+        quantity: 1,
+        unit: 'Stk',
+        kind: 'product',
+        confidence: 'high',
+      ).toDraftLine('l1');
+      expect(applyReceiptMemory(line, null), same(line));
+      final out = applyReceiptMemory(line, const ReceiptMemoryHit());
+      expect(out.expirationDate, isNull);
+      expect(out.memorySource, isNull);
+      expect(out.itemName, 'Mystery');
+    });
+
+    test('a failing lookup never blocks the receipt review', () async {
+      final repo = _RecordingPurchasesRepository()
+        ..nextReceiptResult = _receipt([_candidate()])
+        ..nextMemoryError = ApiException(message: 'boom', statusCode: 500);
+      final container = _buildContainer(repo);
+      await container
+          .read(purchaseDraftControllerProvider.notifier)
+          .startReceiptExtraction(bytes: [1], filename: 'r.jpg', contentType: 'image/jpeg');
+      final state = container.read(purchaseDraftControllerProvider);
+      expect(state.receiptStatus, ReceiptExtractionStatus.ok);
+      expect(state.draft.lines.single.itemName, 'Vollmilch 1L');
+      expect(state.draft.lines.single.memorySource, isNull);
+    });
+  });
+
   group('PurchaseDraft.canConfirm', () {
     test('empty draft cannot confirm', () {
       const draft = PurchaseDraft(lines: [], idempotencyKey: 'k');

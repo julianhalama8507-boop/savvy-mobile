@@ -116,6 +116,9 @@ class _RecordingShoppingRepository implements ShoppingRepository {
       throw UnimplementedError();
   @override
   Future<void> deleteReserveProfile(String workspaceId, int profileId) async {}
+  @override
+  Future<ProductLookup> lookupProduct(String workspaceId, String query) async =>
+      throw UnimplementedError();
 }
 
 ProviderContainer _buildContainer(_RecordingShoppingRepository repo) => ProviderContainer(

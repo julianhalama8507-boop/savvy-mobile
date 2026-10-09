@@ -1,3 +1,4 @@
+import '../../../core/design/product_glyph.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/design/spacing.dart';
@@ -54,7 +55,11 @@ class InventoryGridCard extends StatelessWidget {
                 : 'noch ${item.daysUntilExpiry} Tg.';
 
     return ResponsiveItemCard(
-      icon: item.icon,
+      icon: resolveProductGlyph(
+        name: item.itemName,
+        backendIcon: item.icon,
+        category: item.category,
+      ),
       accent: SavvyWorld.kitchen.accent,
       title: item.itemName,
       quantity: '${_trim(item.amount)} ${item.unit}',

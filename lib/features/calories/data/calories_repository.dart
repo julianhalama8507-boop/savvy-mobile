@@ -66,6 +66,24 @@ class CaloriesRepository {
     );
     return CalorieLogEntry.fromJson(json);
   }
+
+  /// Sends a free-text (or, once real audio capture lands, transcribed
+  /// voice) description of a meal to the AI Gateway's nutrition-log-draft
+  /// endpoint (`savvy/domain/ai/router.py::extract_nutrition_log_draft`,
+  /// POL-57 pre-beta pass) and returns the resulting READ-ONLY estimate.
+  ///
+  /// This never persists a log entry — the response is a draft for the
+  /// user to review/edit, then confirm via the existing [logFood].
+  Future<NutritionLogDraftResult> extractNutritionLogDraft(
+    String workspaceId,
+    String transcript,
+  ) async {
+    final json = await _client.postObject(
+      '/ai/$workspaceId/nutrition-log-draft/extract',
+      body: {'transcript': transcript},
+    );
+    return NutritionLogDraftResult.fromJson(json);
+  }
 }
 
 final caloriesRepositoryProvider = Provider<CaloriesRepository>(

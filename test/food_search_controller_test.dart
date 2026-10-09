@@ -78,6 +78,18 @@ Future<ProviderContainer> makeContainer(FakeFoodCatalogRepository repo) async {
   return container;
 }
 
+/// Polls (bounded) until the controller reaches [status]. The debounce +
+/// fake fetch are real timers, so a fixed sleep flakes when the machine is
+/// busy; waiting for the state itself is deterministic and does not change
+/// what is asserted.
+Future<void> waitForStatus(ProviderContainer c, FoodSearchStatus status) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 10));
+  while (c.read(foodSearchControllerProvider).status != status &&
+      DateTime.now().isBefore(deadline)) {
+    await Future<void>.delayed(const Duration(milliseconds: 25));
+  }
+}
+
 void main() {
   group('FoodSearchController', () {
     test('a query below the minimum length never reaches the repository', () async {
@@ -134,7 +146,7 @@ void main() {
       final controller = container.read(foodSearchControllerProvider.notifier);
 
       controller.onQueryChanged('zzzznonexistent');
-      await Future<void>.delayed(const Duration(milliseconds: 600));
+      await waitForStatus(container, FoodSearchStatus.noMatch);
 
       expect(container.read(foodSearchControllerProvider).status, FoodSearchStatus.noMatch);
     });
@@ -147,7 +159,7 @@ void main() {
       final controller = container.read(foodSearchControllerProvider.notifier);
 
       controller.onQueryChanged('banane');
-      await Future<void>.delayed(const Duration(milliseconds: 600));
+      await waitForStatus(container, FoodSearchStatus.unavailable);
 
       expect(container.read(foodSearchControllerProvider).status, FoodSearchStatus.unavailable);
     });
@@ -183,7 +195,7 @@ void main() {
       final controller = container.read(foodSearchControllerProvider.notifier);
 
       controller.onQueryChanged('banane');
-      await Future<void>.delayed(const Duration(milliseconds: 600));
+      await waitForStatus(container, FoodSearchStatus.data);
       expect(container.read(foodSearchControllerProvider).status, FoodSearchStatus.data);
 
       controller.onQueryChanged('');

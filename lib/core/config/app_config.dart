@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show kReleaseMode;
+
 /// Central runtime configuration for the Savvy mobile client.
 ///
 /// The API base URL is configurable at build time via `--dart-define`:
@@ -40,6 +42,46 @@ abstract final class AppConfig {
     'SAVVY_API_BASE_URL',
     defaultValue: defaultBaseUrl,
   );
+
+  /// Hosts that only ever mean "this machine / the emulator host": a
+  /// shipped (Release) app talking to one of them is a broken build, never a
+  /// valid configuration.
+  static const Set<String> _loopbackHosts = {
+    'localhost',
+    '127.0.0.1',
+    '10.0.2.2',
+    '10.0.3.2',
+    '0.0.0.0',
+    '::1',
+  };
+
+  /// Why [url] is not acceptable for a shipped build, or `null` when it is.
+  ///
+  /// Release builds must reach the real backend over HTTPS: no cleartext, no
+  /// loopback / emulator-host address, no missing host. Debug and profile
+  /// builds are not restricted (local development uses `http://localhost`).
+  /// Pure and parameterised so it can be tested without a release compile.
+  static String? apiBaseUrlProblem(String url, {required bool release}) {
+    if (!release) return null;
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null || uri.host.isEmpty) {
+      return 'SAVVY_API_BASE_URL fehlt oder ist keine gültige Adresse.';
+    }
+    final host = uri.host.toLowerCase();
+    if (_loopbackHosts.contains(host) || host.endsWith('.localhost')) {
+      return 'SAVVY_API_BASE_URL zeigt auf $host. Ein Release-Build braucht '
+          'die echte Backend-Adresse.';
+    }
+    if (uri.scheme != 'https') {
+      return 'SAVVY_API_BASE_URL muss in einem Release-Build https verwenden.';
+    }
+    return null;
+  }
+
+  /// Problem with the API address compiled into THIS build, or `null`.
+  /// Only ever non-null in a Release build (see [apiBaseUrlProblem]).
+  static String? releaseConfigProblem() =>
+      apiBaseUrlProblem(apiBaseUrl, release: kReleaseMode);
 
   /// Network timeouts.
   static const Duration connectTimeout = Duration(seconds: 8);

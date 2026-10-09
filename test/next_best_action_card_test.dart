@@ -5,11 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:savvy/app/navigation.dart';
 import 'package:savvy/core/network/api_exception.dart';
+import 'package:savvy/features/auth/state/session_controller.dart';
 import 'package:savvy/features/recipes/recipes_screen.dart';
 import 'package:savvy/features/today/data/today_repository.dart';
 import 'package:savvy/features/today/models/today_models.dart';
 import 'package:savvy/features/today/state/today_controller.dart';
 import 'package:savvy/features/today/widgets/next_best_action_card.dart';
+
+import 'support/nested_overrides.dart';
+import 'support/route_log.dart';
 
 /// SPEC-016A — `NextBestActionCard`: renders the Top-1 candidate, routes to
 /// the right world on tap, and never offers a reroll affordance (the
@@ -119,9 +123,12 @@ Future<ProviderContainer> _pump(
   String dayState = 'IN_PROGRESS',
   List<NextBestAction> alternatives = const [],
   List<Override> overrides = const [],
+  List<NavigatorObserver> observers = const [],
 }) async {
   final container = ProviderContainer(overrides: [
     todayRepositoryProvider.overrideWithValue(_InertTodayRepository()),
+    activeWorkspaceIdProvider.overrideWithValue('ws-1'),
+    ...nestedScreenOverrides(),
     ...overrides,
   ]);
   addTearDown(container.dispose);
@@ -129,6 +136,7 @@ Future<ProviderContainer> _pump(
     UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
+        navigatorObservers: observers,
         home: Scaffold(
           body: NextBestActionCard(
             action: action,
@@ -271,9 +279,11 @@ void main() {
   });
 
   group('NextBestActionCard — typed navigation', () {
-    testWidgets('expiry routes to the Kitchen tab', (tester) async {
+    testWidgets('expiry opens the nested Kitchen screen', (tester) async {
+      final log = RouteLog();
       final container = await _pump(
         tester,
+        observers: [log],
         action: _action(
           type: NextBestActionType.expiry,
           destination: NextBestActionDestination.kitchen,
@@ -281,7 +291,8 @@ void main() {
       );
       await tester.tap(find.byType(NextBestActionCard));
       await tester.pump();
-      expect(container.read(selectedTabProvider), SavvyTab.kitchen);
+      expect(log.openedKitchen, isTrue);
+      expect(container.read(selectedTabProvider), SavvyTab.dashboard);
     });
 
     testWidgets('shopping_shortfall routes to the Shopping tab',
@@ -301,8 +312,10 @@ void main() {
     });
 
     testWidgets('nutrition_gap routes to the Nutrition tab', (tester) async {
+      final log = RouteLog();
       final container = await _pump(
         tester,
+        observers: [log],
         action: _action(
           type: NextBestActionType.nutritionGap,
           title: '58 g Protein offen',
@@ -312,15 +325,18 @@ void main() {
       );
       await tester.tap(find.byType(NextBestActionCard));
       await tester.pump();
-      expect(container.read(selectedTabProvider), SavvyTab.nutrition);
+      expect(log.openedNutrition, isTrue);
+      expect(container.read(selectedTabProvider), SavvyTab.dashboard);
     });
 
     testWidgets(
         'the "Öffnen" button accepts then navigates the same as the tap',
         (tester) async {
       final fake = _FakeTodayController();
+      final log = RouteLog();
       final container = await _pump(
         tester,
+        observers: [log],
         action: _action(destination: NextBestActionDestination.kitchen),
         overrides: [
           todayControllerProvider.overrideWith(() => _FakeTodayController(
@@ -333,8 +349,9 @@ void main() {
         ],
       );
       await tester.tap(find.text('Öffnen'));
-      await tester.pumpAndSettle();
-      expect(container.read(selectedTabProvider), SavvyTab.kitchen);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(log.openedKitchen, isTrue);
+      expect(container.read(selectedTabProvider), SavvyTab.dashboard);
     });
 
     testWidgets('recipe_suggestion opens RecipesScreen via Navigator.push '
@@ -359,7 +376,7 @@ void main() {
       expect(container.read(selectedTabProvider), tabBefore);
     });
 
-    testWidgets('planned_meal routes to the Today tab', (tester) async {
+    testWidgets('planned_meal routes to the Dashboard tab', (tester) async {
       final container = await _pump(
         tester,
         action: _action(
@@ -371,7 +388,7 @@ void main() {
       );
       await tester.tap(find.byType(NextBestActionCard));
       await tester.pump();
-      expect(container.read(selectedTabProvider), SavvyTab.today);
+      expect(container.read(selectedTabProvider), SavvyTab.dashboard);
     });
   });
 
@@ -923,7 +940,7 @@ void main() {
 
       expect(callCount, 0);
       // The pre-existing navigation-only behavior still fires normally.
-      expect(container.read(selectedTabProvider), SavvyTab.today);
+      expect(container.read(selectedTabProvider), SavvyTab.dashboard);
     });
   });
 

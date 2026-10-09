@@ -13,7 +13,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>savvy</string>
+	<string>POLAWARE</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -46,10 +46,18 @@
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<!-- SPEC-011B Phase 2: mobile_scanner camera access for the Calories
-	     barcode/QR scan entry point. No microphone key is added — the
-	     voice boundary never captures audio. -->
+	     barcode/QR scan entry point. -->
 	<key>NSCameraUsageDescription</key>
-	<string>POLAWARE nutzt die Kamera, um Barcodes für die Kalorien-Erfassung zu scannen.</string>
+	<string>POLAWARE nutzt die Kamera nur auf deine Aktion hin: um Barcodes zu scannen oder einen Kassenbon zu fotografieren. Du prüfst jedes Ergebnis, bevor etwas gespeichert wird.</string>
+	<!-- Receipt capture can pick an existing photo from the library
+	     (image_picker, ImageSource.gallery). Asked only when the user
+	     chooses that option. -->
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>POLAWARE greift nur auf das Foto zu, das du für einen Kassenbon auswählst. Du prüfst jedes Ergebnis, bevor etwas gespeichert wird.</string>
+	<!-- Voice input via the `record` package. Requested at runtime only when
+	     the user taps the mic — never at app startup. -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>POLAWARE nutzt das Mikrofon nur, wenn du die Aufnahme-Taste tippst, um deine gesprochene Mahlzeit oder deinen Bestand in Text umzuwandeln. Die Aufnahme wird nicht gespeichert.</string>
 	<!-- SPEC-029A: Availability Foundation — READ-ONLY device-calendar
 	     access (see AppDelegate.swift). Both keys are required to support
 	     this app's iOS 15.5 deployment floor: iOS 15.5–16 read the legacy

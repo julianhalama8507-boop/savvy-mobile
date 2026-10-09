@@ -3,9 +3,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/navigation.dart';
+import '../../../app/nested_navigation.dart';
 import '../../../core/design/world_palette.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../recipes/models/protein_resolution.dart';
 import '../../recipes/recipes_screen.dart';
 import '../models/today_models.dart';
 import '../state/today_controller.dart';
@@ -142,7 +144,7 @@ class _NextBestActionCardState extends ConsumerState<NextBestActionCard> {
   }
 
   Widget _buildCard(BuildContext context, NextBestAction current) {
-    final world = SavvyWorld.forTab(_tabFor(current.action.destination));
+    final world = _worldFor(current.action.destination);
     final theme = Theme.of(context);
     final explanations = _explanationsFor(current);
 
@@ -330,7 +332,7 @@ class _NextBestActionCardState extends ConsumerState<NextBestActionCard> {
                             side: BorderSide(
                                 color: world.accent.withValues(alpha: 0.5)),
                           ),
-                          child: const Text('Öffnen'),
+                          child: Text(_ctaLabelFor(current)),
                         ),
                 ),
               ],
@@ -608,24 +610,76 @@ class _NextBestActionCardState extends ConsumerState<NextBestActionCard> {
       );
       return;
     }
-    ref
-        .read(selectedTabProvider.notifier)
-        .select(_tabFor(current.action.destination));
+    // POL-57: a protein gap no longer ends at a generic Nutrition screen —
+    // it opens Recipes in protein-resolution mode, carrying the backend's
+    // own `remaining_protein_g` fact. Without that structured fact there is
+    // nothing truthful to resolve, so the original Nutrition routing stays.
+    final proteinGap = _proteinGapFor(current);
+    if (proteinGap != null) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => RecipesScreen(proteinGap: proteinGap),
+        ),
+      );
+      return;
+    }
+    // Kitchen and Nutrition are nested Dashboard screens (pushed routes);
+    // Shopping and the Dashboard itself are root worlds (tab selection).
+    switch (current.action.destination) {
+      case NextBestActionDestination.kitchen:
+        openKitchenScreen<void>(context);
+      case NextBestActionDestination.nutrition:
+        openNutritionScreen<void>(context);
+      case NextBestActionDestination.shopping:
+        ref.read(selectedTabProvider.notifier).select(SavvyTab.shopping);
+      case NextBestActionDestination.today:
+        ref.read(selectedTabProvider.notifier).select(SavvyTab.dashboard);
+      case NextBestActionDestination.recipes:
+        break; // handled above
+    }
   }
 
-  static SavvyTab _tabFor(NextBestActionDestination destination) =>
+  /// The explicit CTA text. A protein gap invites finding a concrete meal;
+  /// every other candidate keeps the neutral "Öffnen".
+  String _ctaLabelFor(NextBestAction action) =>
+      _hasProteinGapFact(action) ? 'Passendes Meal finden' : 'Öffnen';
+
+  static bool _hasProteinGapFact(NextBestAction action) =>
+      action.type == NextBestActionType.nutritionGap &&
+      action.reasonFacts.remainingProteinG != null;
+
+  /// Builds the protein-resolution context from what Today already knows —
+  /// the backend's structured gap, its canonical remaining kcal and today's
+  /// plan, plus whether "Kein Kochen" / "Unterwegs" is active (from both the
+  /// viewer's toggles and the decision's own `context_effects`).
+  ProteinGapContext? _proteinGapFor(NextBestAction action) {
+    if (!_hasProteinGapFact(action)) return null;
+    final today = ref.read(todayControllerProvider).valueOrNull;
+    final active = ref.read(todayControllerProvider.notifier).activeContext;
+    final cookingBlocked = active.contains(TodayContext.noCooking) ||
+        active.contains(TodayContext.away) ||
+        action.contextEffects.contains('no_cooking_active') ||
+        action.contextEffects.contains('away_active');
+    final macros = today?.macros;
+    return ProteinGapContext(
+      remainingProteinG: action.reasonFacts.remainingProteinG!,
+      remainingKcal:
+          (macros != null && macros.goal > 0) ? macros.remaining : null,
+      plannedToday: today?.plan ?? const [],
+      cookingBlocked: cookingBlocked,
+    );
+  }
+
+  /// Accent identity per destination. Nested screens keep their own world
+  /// colour even though they are no longer root worlds.
+  static SavvyWorld _worldFor(NextBestActionDestination destination) =>
       switch (destination) {
-        NextBestActionDestination.kitchen => SavvyTab.kitchen,
-        NextBestActionDestination.shopping => SavvyTab.shopping,
-        NextBestActionDestination.nutrition => SavvyTab.nutrition,
-        // SPEC-016B: planned_meal routes back to Today's own meal
-        // timeline — there is no separate "recipe" world to jump to.
-        NextBestActionDestination.today => SavvyTab.today,
-        // SPEC-016C: never actually used for tab-switching (see `_open`,
-        // which intercepts `recipes` before calling this) — only reached
-        // here for this card's accent-color lookup below. Kitchen is the
-        // closest existing world to "cooking a recipe".
-        NextBestActionDestination.recipes => SavvyTab.kitchen,
+        NextBestActionDestination.kitchen => SavvyWorld.kitchen,
+        NextBestActionDestination.shopping => SavvyWorld.shopping,
+        NextBestActionDestination.nutrition => SavvyWorld.nutrition,
+        NextBestActionDestination.today => SavvyWorld.dashboard,
+        NextBestActionDestination.recipes => SavvyWorld.kitchen,
       };
 
   static IconData _iconFor(NextBestActionType type) => switch (type) {

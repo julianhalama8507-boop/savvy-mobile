@@ -109,9 +109,13 @@ class FakeCaloriesRepository implements CaloriesRepository {
   int logFromFoodCallCount = 0;
   int deleteCallCount = 0;
   int listCallCount = 0;
+  int extractDraftCallCount = 0;
+  final List<Map<String, String>> extractDraftCalls = [];
   final List<CalorieLogEntry> logs = [];
   Object? failLogWith;
   Object? failDeleteWith;
+  Object? failExtractWith;
+  NutritionLogDraftResult? nextDraft;
   int _nextId = 1;
 
   @override
@@ -165,6 +169,22 @@ class FakeCaloriesRepository implements CaloriesRepository {
     final err = failDeleteWith;
     if (err != null) throw err;
     logs.removeWhere((e) => e.id == logId);
+  }
+
+  @override
+  Future<NutritionLogDraftResult> extractNutritionLogDraft(
+      String workspaceId, String transcript) async {
+    extractDraftCallCount++;
+    extractDraftCalls.add({'workspaceId': workspaceId, 'transcript': transcript});
+    final err = failExtractWith;
+    if (err != null) throw err;
+    return nextDraft ??
+        const NutritionLogDraftResult(
+          status: 'ok',
+          provider: 'openai',
+          degraded: false,
+          requestId: 'req-draft',
+        );
   }
 }
 
@@ -314,6 +334,63 @@ void main() {
         throwsA(anything),
       );
       expect(container.read(caloriesLogControllerProvider).value, isEmpty);
+    });
+
+    test('runNutritionLogDraft (POL-57) is read-only — no list/Today refresh '
+        'follows', () async {
+      final caloriesRepo = FakeCaloriesRepository()
+        ..nextDraft = const NutritionLogDraftResult(
+          description: '250g Skyr',
+          kcal: 130,
+          proteinG: 20,
+          carbsG: 8,
+          fatG: 0.5,
+          status: 'ok',
+          provider: 'openai',
+          degraded: false,
+          requestId: 'req-1',
+        );
+      final todayRepo = FakeTodayRepository();
+      final container = await makeContainer(caloriesRepo, todayRepo);
+      await container.read(caloriesLogControllerProvider.future);
+      await container.read(todayControllerProvider.future);
+      final fetchesBefore = todayRepo.fetchCount;
+
+      final draft = await container
+          .read(caloriesLogControllerProvider.notifier)
+          .runNutritionLogDraft('250g Skyr');
+
+      expect(draft.hasDraft, isTrue);
+      expect(draft.description, '250g Skyr');
+      expect(caloriesRepo.extractDraftCallCount, 1);
+      expect(caloriesRepo.extractDraftCalls.single['transcript'], '250g Skyr');
+      expect(container.read(caloriesLogControllerProvider).value, isEmpty,
+          reason: 'extraction alone must never persist a log entry');
+      expect(todayRepo.fetchCount, fetchesBefore,
+          reason: 'extraction is read-only — Today must not be refreshed');
+    });
+
+    test('an unavailable draft result carries no fabricated numbers',
+        () async {
+      final caloriesRepo = FakeCaloriesRepository()
+        ..nextDraft = const NutritionLogDraftResult(
+          status: 'unavailable',
+          provider: 'unavailable',
+          degraded: true,
+          errorCode: 'ai_disabled',
+          requestId: 'req-2',
+        );
+      final todayRepo = FakeTodayRepository();
+      final container = await makeContainer(caloriesRepo, todayRepo);
+
+      final draft = await container
+          .read(caloriesLogControllerProvider.notifier)
+          .runNutritionLogDraft('Nudeln mit Pesto');
+
+      expect(draft.isUnavailable, isTrue);
+      expect(draft.hasDraft, isFalse);
+      expect(draft.kcal, isNull);
+      expect(draft.description, isNull);
     });
   });
 

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../features/finance/state/finance_controller.dart';
 import '../features/household/state/household_controller.dart';
 import '../features/kitchen/state/inventory_controller.dart';
+import '../features/shopping/state/northstar_shopping_controller.dart';
 import '../features/shopping/state/shopping_controller.dart';
 import '../features/today/state/today_controller.dart';
 
@@ -27,5 +28,10 @@ Future<void> syncAllDomains(Ref ref) async {
     ref.read(shoppingControllerProvider.notifier).refresh(),
     ref.read(financeControllerProvider.notifier).refresh(),
     ref.read(householdControllerProvider.notifier).refresh(),
+    // Single truth: the Northstar Shopping projection (what the World Card
+    // shows) converges together with Inventory / purchases / meals. Only a
+    // resident controller is refreshed - nothing is spun up for it.
+    if (ref.exists(northstarShoppingControllerProvider))
+      ref.read(northstarShoppingControllerProvider.notifier).refresh(),
   ]);
 }

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -65,6 +66,14 @@ class _AvailabilityBody extends ConsumerWidget {
   }
 
   static (String, String) _statusText(AvailabilityUiState state) {
+    if (kIsWeb) {
+      return (
+        'Nur in der App verfügbar',
+        'Die Kalender-Verfügbarkeit liest den Kalender deines Geräts und ist '
+            'deshalb nur in der POLAWARE-App für iOS und Android verfügbar — '
+            'im Web gibt es dafür keinen Gerätekalender-Zugriff.',
+      );
+    }
     if (!state.enabled) {
       return (
         'Nicht verbunden',
@@ -103,6 +112,7 @@ class _AvailabilityBody extends ConsumerWidget {
   }
 
   static IconData _statusIcon(AvailabilityUiState state) {
+    if (kIsWeb) return Icons.phone_iphone_rounded;
     if (!state.enabled) return Icons.event_note_outlined;
     return switch (state.permission) {
       AvailabilityPermissionState.granted => Icons.event_available_rounded,
@@ -114,6 +124,9 @@ class _AvailabilityBody extends ConsumerWidget {
   }
 
   List<Widget> _actionsFor(BuildContext context, WidgetRef ref, AvailabilityUiState state) {
+    // No device calendar exists to connect to in a browser — never offer a
+    // button that can only ever fail (see `_statusText`'s web branch).
+    if (kIsWeb) return const [];
     if (!state.enabled) {
       return [
         FilledButton.tonal(

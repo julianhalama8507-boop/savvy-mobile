@@ -46,7 +46,12 @@ class TodayRepository {
     ];
     final json = await _client.getObject(
       '/today/$workspaceId',
-      query: contextValues.isEmpty ? null : {'context': contextValues},
+      query: {
+        if (contextValues.isNotEmpty) 'context': contextValues,
+        // Lets the backend pick the meal slot that is still ahead of the
+        // user's own clock (the server runs in UTC).
+        'local_hour': DateTime.now().hour,
+      },
     );
     return TodayResponse.fromJson(json);
   }

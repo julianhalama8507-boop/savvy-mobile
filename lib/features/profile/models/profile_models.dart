@@ -16,10 +16,18 @@
 library;
 
 import '../../onboarding/models/onboarding_models.dart'
-    show ActivityLevel, DietaryPreference, GoalType;
+    show ActivityLevel, CalculationSex, DietaryPreference, GoalType;
 
 export '../../onboarding/models/onboarding_models.dart'
-    show ActivityLevel, DietaryPreference, GoalType, NutritionBaselinePreview;
+    show
+        ActivityLevel,
+        CalculationSex,
+        DietaryPreference,
+        GoalType,
+        NutritionBaselinePreview,
+        CharacterVariant,
+        PrimaryGoal,
+        UserExperienceProfile;
 
 /// Mirrors `BodyProfileOut` — `GET`/`PUT /users/me/body-profile`.
 class BodyProfile {
@@ -28,6 +36,7 @@ class BodyProfile {
     required this.heightCm,
     required this.weightKg,
     required this.activityLevel,
+    required this.calculationSex,
     required this.updatedAt,
   });
 
@@ -39,6 +48,13 @@ class BodyProfile {
   /// recognize — never silently mapped to a default activity level.
   final ActivityLevel? activityLevel;
 
+  /// POL-57 pre-beta pass — calculator-only physiological input. `null`
+  /// for a body profile written before this field existed (never guessed
+  /// — see `savvy.domain.profile.models.UserBodyProfile.calculation_sex`'s
+  /// doc comment); the Profile UI routes such a user back to this field
+  /// before it lets them recalculate, exactly like a fresh onboarding user.
+  final CalculationSex? calculationSex;
+
   /// Raw ISO-8601 string, never reformatted — this is the exact race-safety
   /// version marker `NutritionBaselinePreview.bodyProfileUpdatedAt` is
   /// compared against for staleness.
@@ -49,6 +65,9 @@ class BodyProfile {
         heightCm: (json['height_cm'] as num).toDouble(),
         weightKg: (json['weight_kg'] as num).toDouble(),
         activityLevel: ActivityLevel.fromApi(json['activity_level'] as String?),
+        calculationSex: CalculationSex.fromApi(
+          json['calculation_sex'] as String?,
+        ),
         updatedAt: json['updated_at'] as String,
       );
 }

@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/domain_sync.dart';
+import '../../../app/navigation.dart';
 import '../../auth/state/session_controller.dart';
 import '../data/finance_repository.dart';
 import '../models/finance_models.dart';
@@ -43,8 +45,54 @@ class FinanceController extends AutoDisposeAsyncNotifier<FinanceOverview> {
   }
 
   Future<void> refresh() async {
+    final previous = state.valueOrNull;
     state = const AsyncLoading<FinanceOverview>().copyWithPrevious(state);
-    state = await AsyncValue.guard(build);
+    final next = await AsyncValue.guard(build);
+    // A failed refresh never erases data the user can already see: the error
+    // is recorded but the last good overview stays the value.
+    state =
+        next.hasError && previous != null
+            ? AsyncError<FinanceOverview>(
+              next.error!,
+              next.stackTrace ?? StackTrace.empty,
+            ).copyWithPrevious(AsyncData(previous))
+            : next;
+    // The expense history is part of the same Finance state: whatever
+    // refreshed the overview (a new expense, a settlement, a consumption)
+    // must not leave a stale history list behind.
+    ref.invalidate(expenseHistoryProvider);
+  }
+
+  /// Refreshes once when the Finance world becomes the active page again.
+  ///
+  /// The five worlds live in a kept-alive `PageView`, so returning to Finance
+  /// does not rebuild this controller; without this, data changed elsewhere
+  /// (another device, another member) stays stale until a pull-to-refresh.
+  /// Unlike [refresh], a failure here never replaces a usable screen with an
+  /// error card: the previous data stays visible and pull-to-refresh / the
+  /// retry affordance remain available.
+  Future<void> refreshOnActivation() async {
+    final previous = state.valueOrNull;
+    if (state.isLoading) return; // the first load is already in flight
+    await refresh();
+    if (previous != null && state.hasError) {
+      state = AsyncData(previous);
+    }
+  }
+
+  /// "Ausgabe löschen" — removes one expense and reverses exactly its own
+  /// ledger effect (backend-canonical). Afterwards EVERYTHING it touched is
+  /// refreshed: history, spent/remaining budget, balances and open
+  /// settlements (via [syncAllDomains]). Even on failure the refresh runs,
+  /// so a 404 (already deleted) or 403 never leaves a ghost row behind.
+  Future<void> deleteExpense(Expense expense) async {
+    try {
+      await ref
+          .read(financeRepositoryProvider)
+          .deleteExpense(ref.read(activeWorkspaceIdProvider), expense.id);
+    } finally {
+      await syncAllDomains(ref);
+    }
   }
 
   /// "✓ Als bezahlt markieren" — books a real settlement transaction.
@@ -106,7 +154,9 @@ class FinanceController extends AutoDisposeAsyncNotifier<FinanceOverview> {
     ExpenseSplitInput? split,
   }) async {
     try {
-      return await ref.read(financeRepositoryProvider).createExpense(
+      return await ref
+          .read(financeRepositoryProvider)
+          .createExpense(
             ref.read(activeWorkspaceIdProvider),
             amount: amount,
             description: description,
@@ -124,4 +174,33 @@ class FinanceController extends AutoDisposeAsyncNotifier<FinanceOverview> {
 
 final financeControllerProvider =
     AsyncNotifierProvider.autoDispose<FinanceController, FinanceOverview>(
-        FinanceController.new);
+      FinanceController.new,
+    );
+
+/// The current month's food expenses (newest first). Invalidated by
+/// [FinanceController.refresh], so every cross-domain sync refreshes it too.
+final expenseHistoryProvider = FutureProvider.autoDispose<List<Expense>>((
+  ref,
+) async {
+  return ref
+      .watch(financeRepositoryProvider)
+      .fetchExpenses(ref.watch(activeWorkspaceIdProvider));
+});
+
+/// Refreshes Finance exactly once each time the Finance world becomes the
+/// active page (bottom-nav tap, swipe that settles, or a programmatic jump —
+/// all of them write [selectedTabProvider]). It fires on a tab CHANGE only, so
+/// ordinary rebuilds, or staying on Finance, never refetch.
+///
+/// When the controller does not exist yet (the page is built lazily on first
+/// visit) its own first build performs the initial load, so nothing is
+/// refreshed here — that would fetch twice.
+final financeActivationRefreshProvider = Provider<void>((ref) {
+  ref.listen<SavvyTab>(selectedTabProvider, (previous, next) {
+    if (next != SavvyTab.finance || previous == SavvyTab.finance) return;
+    if (!ref.exists(financeControllerProvider)) return;
+    unawaited(
+      ref.read(financeControllerProvider.notifier).refreshOnActivation(),
+    );
+  });
+});

@@ -32,6 +32,20 @@ abstract final class Motion {
   /// rather than as a cut.
   static const Duration world = Duration(milliseconds: 420);
 
+  /// POL-57 Phase 3 — the one-time POLAWARE wordmark fade + scale shown
+  /// while the session resolves at app start. The sole deliberate exception
+  /// above [world]: it plays once per cold start, never loops, and is never
+  /// held artificially past real session-resolution time (see
+  /// `BrandRevealSurface` / `AppGate`).
+  static const Duration brandReveal = Duration(milliseconds: 700);
+
+  /// POL-57 Phase 4 — one full cycle of the PreAuth aurora's barely-visible
+  /// horizontal drift (`PolarBackground`). Intentionally slow and
+  /// continuous rather than a one-shot transition — the "minimal living
+  /// background" the frozen art direction allows, never a distracting
+  /// loop. Always skipped under reduced motion.
+  static const Duration auroraDrift = Duration(seconds: 9);
+
   // ── Curves ───────────────────────────────────────────────────────────────
 
   /// The house easing — decelerate into place. Used almost everywhere.
