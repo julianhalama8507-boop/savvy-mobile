@@ -147,6 +147,30 @@ void main() {
     expect(shoppingRepo.applyPlanCalls, isEmpty);
   });
 
+  test('P0: a 409 "restrictions cannot be verified" refusal is shown verbatim, '
+      'nothing is applied to Shopping and no success is claimed', () async {
+    const reason = 'Automatische Rezeptvorschläge und Wochenplanung sind nicht '
+        'möglich, solange Einschränkungen (z. B. Allergien) in deinem Profil '
+        'stehen: POLAWARE kann nicht prüfen, ob ein Rezept dazu passt.';
+    final mealsRepo = FakeMealsRepository()
+      ..failWith = const ApiException(message: reason, statusCode: 409);
+    final shoppingRepo = FakeShoppingRepository();
+    final todayRepo = FakeTodayRepository();
+    final container = await makeContainer(
+      mealsRepo: mealsRepo, shoppingRepo: shoppingRepo, todayRepo: todayRepo,
+    );
+
+    await container.read(weeklyPlanControllerProvider.notifier).generate(
+          mode: WeeklyPlanMode.fresh,
+          dietary: WeeklyPlanDietary.none,
+        );
+
+    final state = container.read(weeklyPlanControllerProvider);
+    expect(state.error, reason);
+    expect(state.result, isNull, reason: 'no plan result, so no success state');
+    expect(shoppingRepo.applyPlanCalls, isEmpty);
+  });
+
   test('a backend failure is surfaced as a safe message, not thrown',
       () async {
     final mealsRepo = FakeMealsRepository()
