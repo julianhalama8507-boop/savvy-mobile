@@ -339,15 +339,28 @@ void main() {
       await tester.pump(const Duration(milliseconds: 600));
     }
 
-    testWidgets('shows today and the next five days', (tester) async {
+    testWidgets('shows today and the next four days (five pills, B4-07)', (
+      tester,
+    ) async {
       await pump(tester, _datedRepo());
-      for (final date in mealHorizonDates('2026-10-06')) {
+      final visible = mealHorizonDates('2026-10-06').take(5);
+      for (final date in visible) {
         expect(find.byKey(Key('meal-date-$date')), findsOneWidget);
       }
-      expect(find.byKey(const Key('meal-date-2026-10-12')), findsNothing);
+      // The sixth planning day exists in the horizon but is not a pill, and
+      // nothing scrolls horizontally any more.
+      expect(find.byKey(const Key('meal-date-2026-10-11')), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('meal-date-strip')),
+          matching: find.byType(SingleChildScrollView),
+        ),
+        findsNothing,
+      );
+      expect(mealHorizonDates('2026-10-06'), hasLength(6));
       expect(find.text('Heute'), findsOneWidget);
       expect(find.text('6.10.'), findsOneWidget);
-      expect(find.text('Sa'), findsOneWidget);
+      expect(find.text('Fr'), findsOneWidget);
       await unmount(tester);
     });
 
@@ -411,8 +424,10 @@ void main() {
             );
             expect(strip.height, 56, reason: 'fixed role in the layout');
             // Every pill is a full-size touch target and stays inside the strip.
-            for (final date in mealHorizonDates('2026-10-06')) {
+            for (final date in mealHorizonDates('2026-10-06').take(5)) {
               final pill = tester.getRect(find.byKey(Key('meal-date-$date')));
+              expect(pill.left, greaterThanOrEqualTo(0));
+              expect(pill.right, lessThanOrEqualTo(size.width));
               expect(pill.height, greaterThanOrEqualTo(48));
               expect(pill.top, greaterThanOrEqualTo(strip.top));
               expect(pill.bottom, lessThanOrEqualTo(strip.bottom));

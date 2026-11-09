@@ -160,10 +160,25 @@ void main() {
           reason:
               'no calendar data: an honest slot window, never an exact or calendar-claimed time',
         );
-        expect(find.text('Kochen.'), findsOneWidget);
+        // B4-04: the compact card carries NO preparation steps...
+        expect(find.text('Kochen.'), findsNothing);
+        expect(find.byKey(const Key('meal-more-steps')), findsOneWidget);
         expect(repo.ensured, ['dinner']); // only the selected slot is decided
       },
     );
+
+    uiTest('the fullscreen view carries the complete instructions', (
+      tester,
+    ) async {
+      await _pump(tester, FakeMealRepository());
+      await tester.tap(find.byKey(const Key('meal-more-steps')));
+      await tester.pumpAndSettle();
+      expect(find.text('Kochen.'), findsOneWidget);
+      expect(find.byKey(const Key('meal-collapse-button')), findsOneWidget);
+      // The actions are pinned below the scroll area, not inside it.
+      expect(find.byKey(const Key('meal-pinned-actions')), findsOneWidget);
+      expect(find.byKey(const Key('meal-done-button')), findsOneWidget);
+    });
 
     uiTest('unknown cook time is stated, never invented', (tester) async {
       final repo =

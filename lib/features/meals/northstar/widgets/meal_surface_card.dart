@@ -116,6 +116,9 @@ class MealSurfaceBody extends ConsumerWidget {
         slot: slot.requireValue,
         expanded: expanded,
         busy: state.busy,
+        // In a bounded (scrolling) card the actions are pinned below the
+        // scroll area instead, so they stay reachable without covering content.
+        inlineActions: !fillHeight,
       );
     }
 
@@ -149,6 +152,8 @@ class MealSurfaceBody extends ConsumerWidget {
       selected: state.selected,
       onSelected: controller.select,
     );
+
+    final pinnedMeal = slot?.valueOrNull?.meal;
 
     if (!fillHeight) {
       return Column(
@@ -189,6 +194,12 @@ class MealSurfaceBody extends ConsumerWidget {
                 ),
               ),
             ),
+            if (pinnedMeal != null && !pinnedMeal.isDone)
+              Padding(
+                key: const Key('meal-pinned-actions'),
+                padding: const EdgeInsets.only(top: 8, bottom: 4),
+                child: _MealActions(meal: pinnedMeal, busy: state.busy),
+              ),
           ],
         );
       },
@@ -263,11 +274,13 @@ class _SlotContent extends ConsumerWidget {
     required this.slot,
     required this.expanded,
     required this.busy,
+    this.inlineActions = true,
   });
 
   final MealSlotState slot;
   final bool expanded;
   final bool busy;
+  final bool inlineActions;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -425,7 +438,7 @@ class _SlotContent extends ConsumerWidget {
               ),
             ],
           )
-        else
+        else if (inlineActions)
           _MealActions(meal: meal, busy: busy),
       ],
     );
@@ -635,6 +648,23 @@ class _Instructions extends StatelessWidget {
     );
     final steps = meal.instructions;
 
+    // The compact card carries no preparation steps: the full instructions
+    // live in the fullscreen view only (B4-04).
+    if (!expanded &&
+        meal.instructionsStatus != InstructionsStatus.unavailableAfterSwap &&
+        steps != null &&
+        steps.isNotEmpty) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          key: const Key('meal-more-steps'),
+          onPressed: () => openMealFullscreen(context),
+          icon: const Icon(Icons.menu_book_rounded, size: 18),
+          label: const Text('Anleitung im Vollbild'),
+        ),
+      );
+    }
+
     Widget body;
     if (meal.instructionsStatus == InstructionsStatus.unavailableAfterSwap) {
       body = Text(
@@ -650,7 +680,7 @@ class _Instructions extends StatelessWidget {
         style: muted,
       );
     } else {
-      final shown = expanded ? steps : steps.take(2).toList();
+      final shown = steps;
       body = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -666,14 +696,6 @@ class _Instructions extends StatelessWidget {
                     child: Text(shown[i], style: theme.textTheme.bodyMedium),
                   ),
                 ],
-              ),
-            ),
-          if (!expanded && steps.length > shown.length)
-            TextButton(
-              key: const Key('meal-more-steps'),
-              onPressed: () => openMealFullscreen(context),
-              child: Text(
-                '+${steps.length - shown.length} weitere Schritte im Vollbild',
               ),
             ),
         ],

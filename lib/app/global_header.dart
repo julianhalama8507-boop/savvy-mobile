@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/settings/settings_screen.dart';
+import 'nested_navigation.dart';
 
 /// Overridable clock seam for the header date (tests pin the day).
 final rootClockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
@@ -21,7 +22,8 @@ String formatHeaderDate(DateTime date) =>
     '${_weekdays[date.weekday - 1]} ${date.day}.${date.month}.${date.year}';
 
 /// The ONE persistent header of the root screen: POLAWARE (white), the date on
-/// a single line beneath it, and the global Settings gear in the upper right.
+/// a single line beneath it, and the global Settings gear in the upper right and the Inventory (fridge)
+/// shortcut in the upper left.
 /// It stays put while the World Card beneath it changes.
 class GlobalHeader extends ConsumerStatefulWidget {
   const GlobalHeader({super.key});
@@ -96,6 +98,19 @@ class _GlobalHeaderState extends ConsumerState<GlobalHeader>
                   ),
                 ],
               ),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            top: 0,
+            // Same existing route as Settings > "Vorrat prüfen & korrigieren";
+            // no fourth world, only a permanent way in (B4-11).
+            child: IconButton(
+              key: const Key('global-inventory-button'),
+              tooltip: 'Vorrat',
+              constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+              icon: const Icon(Icons.kitchen_rounded, color: Colors.white),
+              onPressed: () => openKitchenScreen<void>(context),
             ),
           ),
           Positioned(

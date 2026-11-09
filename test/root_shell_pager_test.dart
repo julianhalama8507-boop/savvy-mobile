@@ -305,6 +305,37 @@ void main() {
       await _unmount(tester);
     });
 
+    testWidgets('the Inventory shortcut sits top-left on every World Card and '
+        'opens the Kitchen route; Settings stays top-right', (tester) async {
+      final routes = _RouteLog();
+      final container = await _pumpShell(tester, routes: routes);
+      final fridge = find.byKey(const Key('global-inventory-button'));
+      final gear = find.byKey(const Key('global-settings-button'));
+      expect(find.byTooltip('Vorrat'), findsOneWidget);
+
+      for (final tab in [SavvyTab.shopping, SavvyTab.finance]) {
+        container.read(selectedTabProvider.notifier).select(tab);
+        await _settle(tester);
+        expect(fridge, findsOneWidget, reason: '$tab');
+      }
+      final fridgeRect = tester.getRect(fridge);
+      final gearRect = tester.getRect(gear);
+      expect(fridgeRect.center.dx, lessThan(gearRect.center.dx));
+      expect(fridgeRect.width, greaterThanOrEqualTo(48));
+      expect(fridgeRect.height, greaterThanOrEqualTo(48));
+      expect(
+        fridgeRect.overlaps(gearRect),
+        isFalse,
+        reason: 'the two header controls never overlap',
+      );
+
+      await tester.tap(fridge);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(routes.pushed, contains('nested/kitchen'));
+      await _unmount(tester);
+    });
+
     testWidgets('the removed beta chips are gone from the root experience', (
       tester,
     ) async {

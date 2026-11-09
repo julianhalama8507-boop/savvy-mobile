@@ -41,8 +41,13 @@ String mealDateSemantics(String iso, {required String today}) {
   return iso == today ? 'Heute, $spoken' : spoken;
 }
 
-/// The date selector of the root screen: today and the next five days, one
-/// horizontal strip directly beneath the POLAWARE header.
+/// How many day pills the strip shows: today plus four following days (B4-07).
+/// This is a VISIBILITY limit only. The planning horizon (`mealHorizonDates`,
+/// backend `FUTURE_PLAN_DAYS`) is unchanged and no plan is ever deleted.
+const int mealVisibleDayCount = 5;
+
+/// The date selector of the root screen: today and the next four days, one
+/// strip (no horizontal scrolling) directly beneath the POLAWARE header.
 ///
 /// Riverpod owns the selection (`northstarMealControllerProvider`): this
 /// widget keeps no date of its own. "Today" is the server's business day as
@@ -94,7 +99,13 @@ class _MealDateStripState extends ConsumerState<MealDateStrip>
     final (today, selected, busy) = ref.watch(
       northstarMealControllerProvider.select((s) => (s.today, s.date, s.busy)),
     );
-    final dates = mealHorizonDates(today);
+    final horizon = mealHorizonDates(today);
+    final dates = horizon.take(mealVisibleDayCount).toList();
+    // A selection beyond the visible days (still inside the planning horizon)
+    // stays reachable: it replaces the last pill instead of vanishing.
+    if (!dates.contains(selected) && horizon.contains(selected)) {
+      dates[dates.length - 1] = selected;
+    }
     // Fixed role in the layout, like the header above it: large accessibility
     // sizes are capped so the strip never grows into the card.
     final scaler = MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3);
@@ -106,22 +117,22 @@ class _MealDateStripState extends ConsumerState<MealDateStrip>
         key: const Key('meal-date-strip'),
         height: 56,
         child: Center(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
+          child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(
-              mainAxisSize: MainAxisSize.min,
               children: [
                 for (final date in dates)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 3),
-                    child: _DatePill(
-                      date: date,
-                      today: today,
-                      selected: date == selected,
-                      enabled: !busy,
-                      scaler: scaler,
-                      onTap: () => _select(date),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                      child: _DatePill(
+                        date: date,
+                        today: today,
+                        selected: date == selected,
+                        enabled: !busy,
+                        scaler: scaler,
+                        onTap: () => _select(date),
+                      ),
                     ),
                   ),
               ],
@@ -175,7 +186,7 @@ class _DatePill extends StatelessWidget {
           duration: reduceMotion ? Duration.zero : Motion.fast,
           curve: Motion.standardCurve,
           constraints: const BoxConstraints(
-            minWidth: 52,
+            minWidth: 0,
             minHeight: 48,
             maxHeight: 48,
           ),
