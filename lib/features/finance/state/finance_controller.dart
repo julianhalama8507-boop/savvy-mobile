@@ -44,23 +44,43 @@ class FinanceController extends AutoDisposeAsyncNotifier<FinanceOverview> {
     );
   }
 
-  Future<void> refresh() async {
-    final previous = state.valueOrNull;
-    state = const AsyncLoading<FinanceOverview>().copyWithPrevious(state);
-    final next = await AsyncValue.guard(build);
-    // A failed refresh never erases data the user can already see: the error
-    // is recorded but the last good overview stays the value.
-    state =
-        next.hasError && previous != null
-            ? AsyncError<FinanceOverview>(
-              next.error!,
-              next.stackTrace ?? StackTrace.empty,
-            ).copyWithPrevious(AsyncData(previous))
-            : next;
-    // The expense history is part of the same Finance state: whatever
-    // refreshed the overview (a new expense, a settlement, a consumption)
-    // must not leave a stale history list behind.
-    ref.invalidate(expenseHistoryProvider);
+  Future<void>? _running;
+  bool _again = false;
+
+  /// Reloads the overview. Overlapping calls are coalesced: while a load is in
+  /// flight, further calls only mark "one more load needed" and share the
+  /// running future. The loop ends on the first load that no newer request
+  /// followed, so the last state shown always comes from a load that started
+  /// after the latest request (no lost update, no unbounded loop).
+  Future<void> refresh() {
+    final running = _running;
+    if (running != null) {
+      _again = true;
+      return running;
+    }
+    return _running = _refreshLoop().whenComplete(() => _running = null);
+  }
+
+  Future<void> _refreshLoop() async {
+    do {
+      _again = false;
+      final previous = state.valueOrNull;
+      state = const AsyncLoading<FinanceOverview>().copyWithPrevious(state);
+      final next = await AsyncValue.guard(build);
+      // A failed refresh never erases data the user can already see: the error
+      // is recorded but the last good overview stays the value.
+      state =
+          next.hasError && previous != null
+              ? AsyncError<FinanceOverview>(
+                next.error!,
+                next.stackTrace ?? StackTrace.empty,
+              ).copyWithPrevious(AsyncData(previous))
+              : next;
+      // The expense history is part of the same Finance state: whatever
+      // refreshed the overview (a new expense, a settlement, a consumption)
+      // must not leave a stale history list behind.
+      ref.invalidate(expenseHistoryProvider);
+    } while (_again);
   }
 
   /// Refreshes once when the Finance world becomes the active page again.
@@ -73,7 +93,14 @@ class FinanceController extends AutoDisposeAsyncNotifier<FinanceOverview> {
   /// retry affordance remain available.
   Future<void> refreshOnActivation() async {
     final previous = state.valueOrNull;
-    if (state.isLoading) return; // the first load is already in flight
+    if (state.isLoading && _running == null) {
+      // The initial load is in flight. It may have read BEFORE the change that
+      // asked for this refresh (a just-booked purchase): wait for it, then
+      // load once more instead of dropping the request.
+      try {
+        await future;
+      } catch (_) {}
+    }
     await refresh();
     if (previous != null && state.hasError) {
       state = AsyncData(previous);
