@@ -3,6 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/state/session_controller.dart';
+import '../../capture/product_code.dart';
+import 'scan_inventory_offer.dart';
+import '../../../core/utils/idempotency_key.dart';
 import '../../../core/design/motion.dart';
 import '../../../core/design/spacing.dart';
 import '../../../core/network/api_exception.dart';
@@ -58,6 +61,13 @@ class _ScanLogFlowState extends ConsumerState<_ScanLogFlow> {
   final _catalogGrams = TextEditingController(text: '100');
   String? _catalogError;
 
+  // FPD-01 C: the idempotency key of the current confirmation. Kept across a
+  // failed/unanswered submit of the SAME food and quantity (so a retry is
+  // answered with the existing entry instead of logging twice); replaced as
+  // soon as the person changes what they confirm.
+  String? _confirmKey;
+  String? _confirmKeyFor;
+
   // Manual-fallback path — identical shape to manual_log_sheet.dart.
   final _name = TextEditingController();
   final _kcal = TextEditingController();
@@ -79,7 +89,18 @@ class _ScanLogFlowState extends ConsumerState<_ScanLogFlow> {
     super.dispose();
   }
 
-  Future<void> _onDetect(String code) async {
+  Future<void> _onDetect(String raw) async {
+    // Same rule as the purchase scanner: only a real product code (EAN/GTIN,
+    // GS1 element string or Digital Link) is looked up. A website, a Wi-Fi
+    // code or free text is not a product - no lookup, nothing is logged.
+    final code = parseProductCode(raw);
+    if (code == null) {
+      setState(() {
+        _stage = _ScanStage.lookupFailed;
+        _lookupError = kNotAProductCodeMessage;
+      });
+      return;
+    }
     setState(() {
       _stage = _ScanStage.lookingUp;
       _barcode = code;
@@ -152,15 +173,35 @@ class _ScanLogFlowState extends ConsumerState<_ScanLogFlow> {
     }
     setState(() => _catalogError = null);
 
+    final fingerprint = '$barcode|$grams';
+    if (_confirmKey == null || _confirmKeyFor != fingerprint) {
+      _confirmKey = generateIdempotencyKey();
+      _confirmKeyFor = fingerprint;
+    }
     final ok = await ref.read(caloriesUiControllerProvider.notifier).submitFromFood(
           LogFromFoodRequest(
             provider: 'openfoodfacts',
             externalId: barcode,
             quantityValue: grams,
+            clientKey: _confirmKey,
           ),
         );
     if (!mounted) return;
-    if (ok) Navigator.of(context).pop();
+    if (ok) {
+      _confirmKey = null;
+      _confirmKeyFor = null;
+      // Optional, after the consumption is safely logged: may this come out of
+      // the stock? Nothing happens unless the person picks a row.
+      await offerInventoryDeduction(
+        context,
+        ref,
+        barcode: barcode,
+        productName: _result?.productName,
+        consumedGrams: grams,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop();
+    }
   }
 
   Future<void> _submitManual() async {
@@ -212,9 +253,10 @@ class _ScanLogFlowState extends ConsumerState<_ScanLogFlow> {
     return Scaffold(
       backgroundColor: AppColors.background,
       body: switch (_stage) {
-        _ScanStage.scanning => BarcodeScannerView(
-            onDetect: _onDetect,
-            onCancel: () => Navigator.of(context).pop(),
+        // The one scanner engine through its test seam (camera-free in tests).
+        _ScanStage.scanning => ref.watch(barcodeScannerBuilderProvider)(
+            _onDetect,
+            () => Navigator.of(context).pop(),
           ),
         _ScanStage.lookingUp => _LookingUpView(onCancel: () => Navigator.of(context).pop()),
         _ScanStage.lookupFailed => _LookupFailedView(
@@ -363,6 +405,7 @@ class _CatalogConfirmView extends ConsumerWidget {
                   style: theme.textTheme.bodyMedium?.copyWith(color: AppColors.textMuted)),
             ],
             const SizedBox(height: Spacing.lg),
+            _PortionChips(result: result, gramsController: gramsController),
             TextField(
               controller: gramsController,
               autofocus: true,
@@ -377,6 +420,12 @@ class _CatalogConfirmView extends ConsumerWidget {
                 result: result,
                 gramsText: gramsController.text,
               ),
+            ),
+            const SizedBox(height: Spacing.md),
+            Text(
+              kConsumptionEffectNotice,
+              key: const Key('consumption-effect-notice'),
+              style: theme.textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
             ),
             if (displayError != null) ...[
               const SizedBox(height: Spacing.md),
@@ -411,6 +460,50 @@ class _CatalogConfirmView extends ConsumerWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// What a confirmed scan does - and does not do (FPD-01 rule 1/5).
+const String kConsumptionEffectNotice =
+    'Das erfasst nur deine Ernährung. Einkaufsliste, Vorrat und Ausgaben '
+    'bleiben unverändert.';
+
+/// ¼ / ½ / ganze Packung - offered ONLY when the package size is known in grams
+/// from the product data. No size = no preset (the gram field stays the only
+/// input); a size is never guessed, and ml are never treated as grams.
+class _PortionChips extends StatelessWidget {
+  const _PortionChips({required this.result, required this.gramsController});
+
+  final ProductLookupResult result;
+  final TextEditingController gramsController;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = result.packageQuantity;
+    if (total == null || total <= 0 || result.packageUnit?.toLowerCase() != 'g') {
+      return const SizedBox.shrink();
+    }
+    String fmt(double v) =>
+        v == v.roundToDouble() ? v.round().toString() : v.toStringAsFixed(1);
+    final options = <(String, String, double)>[
+      ('quarter', '¼ Packung', total / 4),
+      ('half', '½ Packung', total / 2),
+      ('whole', 'Ganze Packung', total),
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Spacing.md),
+      child: Wrap(
+        spacing: Spacing.sm,
+        children: [
+          for (final (id, label, grams) in options)
+            ActionChip(
+              key: Key('portion-$id'),
+              label: Text('$label · ${fmt(grams)} g'),
+              onPressed: () => gramsController.text = fmt(grams),
+            ),
+        ],
       ),
     );
   }

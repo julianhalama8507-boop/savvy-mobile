@@ -24,9 +24,14 @@ const _sampleMacros = MacroSummary(
   carbs: 40, protein: 10, fat: 8, carbsGoal: 200, proteinGoal: 150, fatGoal: 67,
 );
 
-MealPlanItem _meal({required String id, required String status}) => MealPlanItem(
+MealPlanItem _meal({
+  required String id,
+  required String status,
+  bool unreviewed = false,
+}) => MealPlanItem(
       id: id, date: DateTime(2026, 8, 22), slot: 'dinner',
       recipeId: null, status: status, plannedKcal: 300,
+      restrictionsUnreviewed: unreviewed,
     );
 
 class _FakeTodayController extends TodayController {
@@ -162,5 +167,41 @@ void main() {
     expect(find.text('Nicht genug Zutaten.'), findsOneWidget);
     // The affordance is usable again after a failure (not stuck busy).
     expect(find.text('Erledigt'), findsOneWidget);
+  });
+
+  group('POL-82: restrictions_unreviewed', () {
+    test('parses the flag; an older backend without it means "no statement"', () {
+      final withFlag = MealPlanItem.fromJson({
+        'id': 'a', 'date': '2026-08-22', 'slot': 'dinner', 'status': 'pending',
+        'planned_kcal': 300, 'restrictions_unreviewed': true,
+      });
+      final without = MealPlanItem.fromJson({
+        'id': 'b', 'date': '2026-08-22', 'slot': 'dinner', 'status': 'pending',
+        'planned_kcal': 300,
+      });
+      expect(withFlag.restrictionsUnreviewed, isTrue);
+      expect(without.restrictionsUnreviewed, isFalse);
+    });
+
+    testWidgets('a pending unreviewed meal says so in words, not just colour', (
+      tester,
+    ) async {
+      await _pumpTimeline(
+        tester,
+        plan: [_meal(id: 'p1', status: 'pending', unreviewed: true)],
+      );
+      expect(find.textContaining('Verträglichkeit nicht geprüft'), findsOneWidget);
+    });
+
+    testWidgets('a done or an unflagged meal carries no such note', (tester) async {
+      await _pumpTimeline(
+        tester,
+        plan: [
+          _meal(id: 'p1', status: 'done', unreviewed: true),
+          _meal(id: 'p2', status: 'pending'),
+        ],
+      );
+      expect(find.textContaining('Verträglichkeit nicht geprüft'), findsNothing);
+    });
   });
 }

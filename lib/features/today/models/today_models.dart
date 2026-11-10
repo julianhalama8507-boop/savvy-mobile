@@ -203,6 +203,7 @@ class MealPlanItem {
     required this.recipeId,
     required this.status,
     required this.plannedKcal,
+    this.restrictionsUnreviewed = false,
   });
 
   final String id;
@@ -217,6 +218,12 @@ class MealPlanItem {
   final String status;
   final int plannedKcal;
 
+  /// POL-82: the backend cannot vouch for this still-planned meal because a
+  /// relevant person has dietary restrictions (no allergen data exists).
+  /// Absent on an older backend = `false`, which must be read as "no
+  /// statement", never as "suitable".
+  final bool restrictionsUnreviewed;
+
   bool get isPending => status == 'pending';
   bool get isDone => status == 'done';
 
@@ -227,6 +234,7 @@ class MealPlanItem {
         recipeId: json['recipe_id'] as String?,
         status: json['status'] as String? ?? '',
         plannedKcal: _asInt(json['planned_kcal']),
+        restrictionsUnreviewed: json['restrictions_unreviewed'] == true,
       );
 
   Map<String, dynamic> toJson() => {
@@ -236,6 +244,7 @@ class MealPlanItem {
         'recipe_id': recipeId,
         'status': status,
         'planned_kcal': plannedKcal,
+        'restrictions_unreviewed': restrictionsUnreviewed,
       };
 }
 

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -106,6 +107,15 @@ class VoiceState {
   bool get recording => phase == VoicePhase.recording;
 }
 
+/// How long a key of an unknown-outcome `execute` stays reusable.
+const Duration kInDoubtKeyLifetime = Duration(minutes: 5);
+
+class _InDoubtKey {
+  const _InDoubtKey(this.key, this.at);
+  final String key;
+  final DateTime at;
+}
+
 class _PendingCommand {
   _PendingCommand({
     required this.intent,
@@ -172,7 +182,9 @@ String describeCommand(CommandIntent intent) {
 /// backend's own error code, so "the server has no speech-to-text access" is
 /// not presented as "try again" and a slow provider is not presented as a
 /// broken microphone. Unknown codes stay generic.
-String explainTranscriptionUnavailable(String? errorCode) => switch (errorCode) {
+String explainTranscriptionUnavailable(
+  String? errorCode,
+) => switch (errorCode) {
   'ai_timeout' =>
     'Die Spracherkennung hat zu lange gebraucht. Bitte versuche es noch einmal.',
   'ai_disabled' || 'ai_provider_auth' || 'ai_model_unavailable' =>
@@ -182,7 +194,8 @@ String explainTranscriptionUnavailable(String? errorCode) => switch (errorCode) 
     'Die Aufnahme konnte nicht verarbeitet werden. Bitte sprich noch einmal.',
   'ai_provider_rate_limited' =>
     'Die Spracherkennung ist gerade überlastet. Bitte kurz warten.',
-  _ => 'Die Spracherkennung ist gerade nicht erreichbar. Bitte gleich noch einmal.',
+  _ =>
+    'Die Spracherkennung ist gerade nicht erreichbar. Bitte gleich noch einmal.',
 };
 
 /// Plain-language reason a command could not be applied. The backend owns the
@@ -233,6 +246,14 @@ class VoiceCommandController extends Notifier<VoiceState> {
   bool _abortRequested = false;
   bool _disposed = false;
   _PendingCommand? _pending;
+
+  /// Idempotency keys of `execute` calls whose outcome is UNKNOWN (timeout /
+  /// lost connection: the server may or may not have committed). Re-saying the
+  /// same command reuses the key, so a committed first attempt is replayed
+  /// instead of duplicated and an uncommitted one runs exactly once. Keyed by
+  /// workspace + exact intent + exact context; the same key with a different
+  /// payload is a server-side conflict, so it is never reused for another one.
+  final Map<String, _InDoubtKey> _inDoubt = {};
 
   /// Whether a command is waiting for the user's explicit "Ja".
   bool get hasPendingConfirmation => _pending != null;
@@ -530,6 +551,45 @@ class VoiceCommandController extends Notifier<VoiceState> {
   Future<void> runTranscript(String transcript) =>
       _runTranscript(transcript, _Timings());
 
+  String _commandFingerprint(
+    String workspaceId,
+    CommandIntent intent,
+    CommandContext context,
+  ) =>
+      '$workspaceId|${jsonEncode(intent.toJson())}|${jsonEncode(context.toJson())}';
+
+  /// The key for a NEW attempt: the retained one if an earlier identical
+  /// attempt ended without a definitive answer (and is still recent), else a
+  /// fresh one.
+  String _keyForAttempt(
+    String workspaceId,
+    CommandIntent intent,
+    CommandContext context,
+  ) {
+    final now = DateTime.now();
+    _inDoubt.removeWhere((_, v) => now.difference(v.at) > kInDoubtKeyLifetime);
+    return _inDoubt[_commandFingerprint(workspaceId, intent, context)]?.key ??
+        generateIdempotencyKey();
+  }
+
+  void _rememberInDoubt(
+    String workspaceId,
+    CommandIntent intent,
+    CommandContext context,
+    String key,
+  ) {
+    _inDoubt[_commandFingerprint(workspaceId, intent, context)] = _InDoubtKey(
+      key,
+      DateTime.now(),
+    );
+  }
+
+  void _forgetInDoubt(
+    String workspaceId,
+    CommandIntent intent,
+    CommandContext context,
+  ) => _inDoubt.remove(_commandFingerprint(workspaceId, intent, context));
+
   Future<void> _runTranscript(String transcript, _Timings timings) async {
     _pendingMessage(VoicePhase.understanding, 'Wird verstanden …');
     final workspaceId = ref.read(activeWorkspaceIdProvider);
@@ -645,7 +705,7 @@ class VoiceCommandController extends Notifier<VoiceState> {
     await _apply(
       intent: intent,
       context: context,
-      key: generateIdempotencyKey(),
+      key: _keyForAttempt(workspaceId, intent, context),
       confirmed: false,
       path: path,
       timings: timings,
@@ -722,6 +782,17 @@ class VoiceCommandController extends Notifier<VoiceState> {
     } catch (error) {
       if (_disposed) return;
       timings.executeMs = sw.elapsedMilliseconds;
+      // No definitive server answer (timeout / dropped connection): the command
+      // may already be committed. Keep its key for an identical retry.
+      final outcomeUnknown =
+          error is ApiException &&
+          error.isConnectionError &&
+          !error.isCancelled;
+      if (outcomeUnknown) {
+        _rememberInDoubt(workspaceId, intent, context, key);
+      } else {
+        _forgetInDoubt(workspaceId, intent, context);
+      }
       if (transcript != null) {
         // The cached meaning may be stale or wrong: never reuse it blindly.
         ref
@@ -733,10 +804,12 @@ class VoiceCommandController extends Notifier<VoiceState> {
         timings: timings,
         path: path,
         fallback: VoiceFailureCode.persistenceFailed,
+        outcomeUnknown: outcomeUnknown,
       );
       return;
     }
     timings.executeMs = sw.elapsedMilliseconds;
+    _forgetInDoubt(workspaceId, intent, context);
     if (_disposed) return;
 
     if (!result.executed) {
@@ -994,6 +1067,7 @@ class VoiceCommandController extends Notifier<VoiceState> {
     required VoiceFailureCode fallback,
     VoiceResolutionPath path = VoiceResolutionPath.none,
     bool duringUpload = false,
+    bool outcomeUnknown = false,
   }) {
     var failure = fallback;
     String? backendCode;
@@ -1009,10 +1083,20 @@ class VoiceCommandController extends Notifier<VoiceState> {
       if (error.isTimeout) {
         failure = VoiceFailureCode.timeout;
         text =
-            'Der Server hat zu lange gebraucht. Es wurde nichts geändert – '
-            'bitte versuche es noch einmal.';
+            outcomeUnknown
+                ? 'Der Server hat zu lange gebraucht. Ich bin nicht sicher, ob '
+                    'es geklappt hat – sag es noch einmal, es wird nicht '
+                    'doppelt eingetragen.'
+                : 'Der Server hat zu lange gebraucht. Es wurde nichts '
+                    'geändert – bitte versuche es noch einmal.';
       } else if (error.isConnectionError) {
         failure = VoiceFailureCode.uploadFailed;
+        if (outcomeUnknown) {
+          text =
+              'Die Verbindung ist abgebrochen. Ich bin nicht sicher, ob es '
+              'geklappt hat – sag es noch einmal, es wird nicht doppelt '
+              'eingetragen.';
+        }
       } else if (duringUpload &&
           const {413, 415, 422}.contains(error.statusCode)) {
         failure = VoiceFailureCode.uploadFailed;

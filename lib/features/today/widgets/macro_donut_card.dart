@@ -599,7 +599,8 @@ class _MealTimelineState extends ConsumerState<_MealTimeline> {
                                   Expanded(
                                     child: Text(
                                       '${_MealTimeline._slotLabel(entry.slot)} · '
-                                      '${done ? 'gegessen ✓' : skipped ? 'übersprungen' : 'geplant'}',
+                                      '${done ? 'gegessen ✓' : skipped ? 'übersprungen' : 'geplant'}'
+                                      '${entry.isPending && entry.restrictionsUnreviewed ? ' · Verträglichkeit nicht geprüft' : ''}',
                                       style: theme.textTheme.bodySmall?.copyWith(
                                         color: color,
                                         fontSize: 11,

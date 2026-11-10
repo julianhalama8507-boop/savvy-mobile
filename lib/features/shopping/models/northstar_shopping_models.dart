@@ -366,21 +366,46 @@ class NorthstarFinishLine {
   };
 }
 
+/// FPD-02 rule 5-8: the user's EXPLICIT statement that some lines of this trip
+/// are a shared cost. [participantMemberIds] are workspace member ids (at least
+/// two; the payer only if they take part), [sharedLineIndexes] the 0-based
+/// positions in the request's `lines`. Sent only when the person chose it -
+/// nothing is shared by default, by household size or by who cooks.
+class NorthstarFinishSplit {
+  const NorthstarFinishSplit({
+    required this.participantMemberIds,
+    required this.sharedLineIndexes,
+  });
+
+  final List<String> participantMemberIds;
+  final List<int> sharedLineIndexes;
+
+  Map<String, dynamic> toJson() => {
+    'participant_member_ids': participantMemberIds,
+    'shared_line_indexes': sharedLineIndexes,
+  };
+}
+
 class NorthstarFinishRequest {
   const NorthstarFinishRequest({
     required this.finishKey,
     required this.scope,
     required this.lines,
+    this.split,
   });
 
   final String finishKey;
   final NorthstarShoppingScope scope;
   final List<NorthstarFinishLine> lines;
 
+  /// Null = the previous behaviour (a personal expense, no debt).
+  final NorthstarFinishSplit? split;
+
   Map<String, dynamic> toJson() => {
     'finish_key': finishKey,
     'scope': scope.wire,
     'lines': [for (final l in lines) l.toJson()],
+    if (split != null) 'split': split!.toJson(),
   };
 }
 

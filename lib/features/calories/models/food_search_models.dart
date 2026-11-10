@@ -129,6 +129,7 @@ class LogFromFoodRequest {
     required this.externalId,
     required this.quantityValue,
     this.quantityUnit = 'g',
+    this.clientKey,
   });
 
   final String provider;
@@ -136,9 +137,14 @@ class LogFromFoodRequest {
   final double quantityValue;
   final String quantityUnit;
 
+  /// FPD-01 C: idempotency key of THIS confirmation. Sent again on a retry of
+  /// the same confirmation, so a double tap or a lost response is one entry.
+  final String? clientKey;
+
   Map<String, dynamic> toJson() => {
         'provider': provider,
         'external_id': externalId,
         'quantity': {'value': quantityValue, 'unit': quantityUnit},
+        if (clientKey != null) 'client_key': clientKey,
       };
 }

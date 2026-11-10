@@ -644,3 +644,52 @@ class KitchenAuditExtractionResult {
     );
   }
 }
+
+/// `GET /inventory/{ws}/match`: a SUGGESTION that a stock row is the product
+/// just scanned (FPD-01 rule 2/6). [strong] only when this household bought
+/// this exact barcode as that product; a weak candidate is a product-name match
+/// that says nothing about flavour, ingredients or allergens. Listing it
+/// deducts nothing.
+class InventoryMatchCandidate {
+  const InventoryMatchCandidate({
+    required this.itemId,
+    required this.itemName,
+    required this.amount,
+    required this.unit,
+    required this.reason,
+    required this.strong,
+  });
+
+  final int itemId;
+  final String itemName;
+  final double amount;
+  final String unit;
+  final String reason;
+  final bool strong;
+
+  /// The candidate's stock expressed in grams, or null when its unit is not a
+  /// mass unit (ml / Stk can never be matched to grams without guessing).
+  double? get amountInGrams => switch (unit.toLowerCase()) {
+    'g' => amount,
+    'kg' => amount * 1000,
+    _ => null,
+  };
+
+  /// Grams -> this candidate's unit (g or kg only).
+  double? gramsToUnit(double grams) => switch (unit.toLowerCase()) {
+    'g' => grams,
+    'kg' => grams / 1000,
+    _ => null,
+  };
+
+  factory InventoryMatchCandidate.fromJson(Map<String, dynamic> json) =>
+      InventoryMatchCandidate(
+        itemId: (json['item_id'] as num).toInt(),
+        itemName: json['item_name'] as String? ?? '',
+        amount: (json['amount'] as num?)?.toDouble() ?? 0,
+        unit: json['unit'] as String? ?? '',
+        reason: json['reason'] as String? ?? '',
+        strong: json['confidence'] == 'strong',
+      );
+}
+
