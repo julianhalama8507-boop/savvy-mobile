@@ -3,7 +3,7 @@ import Flutter
 import UIKit
 
 @main
-@objc class AppDelegate: FlutterAppDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   /// SPEC-029A: POLAWARE's own, first-party, READ-ONLY calendar-availability
   /// bridge.
   ///
@@ -30,19 +30,22 @@ import UIKit
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
-    GeneratedPluginRegistrant.register(with: self)
-
-    if let controller = window?.rootViewController as? FlutterViewController {
-      let channel = FlutterMethodChannel(
-        name: AppDelegate.channelName,
-        binaryMessenger: controller.binaryMessenger
-      )
-      channel.setMethodCallHandler { [weak self] call, result in
-        self?.handle(call, result: result)
-      }
-    }
-
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  /// UIScene life cycle (required since iOS 26/27): with scenes there is no
+  /// `window` at launch, so plugin registration and the availability channel
+  /// are set up once the implicit Flutter engine exists.
+  func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+
+    let channel = FlutterMethodChannel(
+      name: AppDelegate.channelName,
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    )
+    channel.setMethodCallHandler { [weak self] call, result in
+      self?.handle(call, result: result)
+    }
   }
 
   private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -157,3 +160,8 @@ import UIKit
     }
   }
 }
+
+/// Scene delegate referenced from Info.plist (UIApplicationSceneManifest).
+/// Flutter's own `FlutterSceneDelegate` forwards scene events, deep links and
+/// plugin scene callbacks; no custom behaviour is needed.
+class SceneDelegate: FlutterSceneDelegate {}
