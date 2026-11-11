@@ -70,6 +70,7 @@ Future<void> refreshAfterCommand(Ref ref, CommandIntentType intent) async {
     case CommandIntentType.logSnack:
       await _refreshToday(ref);
     case CommandIntentType.addShoppingItem:
+    case CommandIntentType.setShoppingQuantity:
     case CommandIntentType.removeShoppingItem:
       // The Northstar shopping controller re-reads its projection itself;
       // Today's shopping tile reads the same controller.

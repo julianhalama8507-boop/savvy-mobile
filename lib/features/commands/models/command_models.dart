@@ -44,6 +44,9 @@ enum CommandIntentType {
   rejectRecipe('reject_recipe'),
   addShoppingItem('add_shopping_item'),
   removeShoppingItem('remove_shopping_item'),
+
+  /// "Setze Milch auf 3 Liter": replaces the amount of an item already listed.
+  setShoppingQuantity('set_shopping_quantity'),
   correctInventory('correct_inventory'),
   setPreference('set_preference'),
   markMealDone('mark_meal_done'),
@@ -189,7 +192,13 @@ class CommandIntent {
     this.replacementIngredientName,
     this.requestedMealText,
     this.inventoryOperation,
+    this.mealSlot,
+    this.dayOffset,
   });
+
+  /// log_snack: breakfast | lunch | dinner | snack, and 0 = today / -1 = yesterday.
+  final String? mealSlot;
+  final int? dayOffset;
 
   final CommandIntentType intentType;
   final CommandConfidence confidence;
@@ -223,6 +232,8 @@ class CommandIntent {
           j['inventory_operation'] == null
               ? null
               : CommandInventoryOperation.parse(j['inventory_operation']),
+      mealSlot: _optString(j, 'meal_slot'),
+      dayOffset: j['day_offset'] is int ? j['day_offset'] as int : null,
     );
   }
 
@@ -244,6 +255,8 @@ class CommandIntent {
     if (requestedMealText != null) 'requested_meal_text': requestedMealText,
     if (inventoryOperation != null)
       'inventory_operation': inventoryOperation!.wire,
+    if (mealSlot != null) 'meal_slot': mealSlot,
+    if (dayOffset != null) 'day_offset': dayOffset,
   };
 }
 
@@ -419,6 +432,116 @@ class CommandExecutionResult {
       deductionCount: deductions as int?,
       shoppingNeedId: _optString(j, 'shopping_need_id'),
       mealPlanItemId: _optString(j, 'meal_plan_item_id'),
+    );
+  }
+}
+
+/// One interpreted action of a multi-action utterance, with the backend's
+/// deterministic preparation. Read-only: nothing has been saved yet.
+class CommandBatchAction {
+  const CommandBatchAction({required this.intent, required this.preparation});
+
+  final CommandIntent intent;
+  final CommandPreparation preparation;
+
+  factory CommandBatchAction.fromJson(Object? raw) {
+    final j = _map(raw, 'batch action');
+    return CommandBatchAction(
+      intent: CommandIntent.fromJson(j['intent']),
+      preparation: CommandPreparation.fromJson(j['preparation']),
+    );
+  }
+}
+
+/// `POST /ai/{ws}/command-batch/extract`: an ORDERED list, self-corrections
+/// already resolved by the backend.
+class CommandBatchExtractionResult {
+  const CommandBatchExtractionResult({
+    required this.available,
+    required this.actions,
+    required this.degraded,
+    required this.errorCode,
+    this.provider,
+  });
+
+  final bool available;
+  final List<CommandBatchAction> actions;
+  final bool degraded;
+  final String? errorCode;
+  final String? provider;
+
+  factory CommandBatchExtractionResult.fromJson(Object? raw) {
+    final j = _map(raw, 'batch extraction result');
+    final status = j['status'];
+    if (status != 'ok' && status != 'unavailable') {
+      throw FormatException('Unknown extraction status: $status');
+    }
+    final list = j['actions'];
+    if (list is! List) throw const FormatException('Invalid "actions"');
+    return CommandBatchExtractionResult(
+      available: status == 'ok',
+      actions: [for (final a in list) CommandBatchAction.fromJson(a)],
+      degraded: _requiredBool(j, 'degraded'),
+      errorCode: _optString(j, 'error_code'),
+      provider: _optString(j, 'provider'),
+    );
+  }
+}
+
+/// The ACTUAL outcome of one action of an executed batch.
+class CommandBatchActionOutcome {
+  const CommandBatchActionOutcome({
+    required this.index,
+    required this.outcome,
+    this.preparationStatus,
+  });
+
+  final int index;
+
+  /// The backend's preparation status for a `not_executed` action
+  /// (e.g. `preview_required` = a food waiting for the estimate confirmation).
+  final String? preparationStatus;
+
+  /// applied | replayed | not_executed | forbidden | not_found | conflict | rejected
+  final String outcome;
+
+  bool get saved => outcome == 'applied' || outcome == 'replayed';
+
+  factory CommandBatchActionOutcome.fromJson(Object? raw) {
+    final j = _map(raw, 'batch outcome');
+    final index = j['index'];
+    final outcome = j['outcome'];
+    if (index is! int || outcome is! String) {
+      throw const FormatException('Invalid batch outcome');
+    }
+    final execute = j['execute'];
+    final prep = execute is Map ? execute['preparation'] : null;
+    return CommandBatchActionOutcome(
+      index: index,
+      outcome: outcome,
+      preparationStatus: prep is Map && prep['status'] is String
+          ? prep['status'] as String
+          : null,
+    );
+  }
+}
+
+class CommandBatchExecutionResult {
+  const CommandBatchExecutionResult({
+    required this.results,
+    required this.allDone,
+  });
+
+  final List<CommandBatchActionOutcome> results;
+  final bool allDone;
+
+  factory CommandBatchExecutionResult.fromJson(Object? raw) {
+    final j = _map(raw, 'batch execution result');
+    final list = j['results'];
+    if (list is! List) throw const FormatException('Invalid "results"');
+    return CommandBatchExecutionResult(
+      results: [for (final r in list) CommandBatchActionOutcome.fromJson(r)],
+      allDone: _requiredBool(j, 'all_done'),
     );
   }
 }

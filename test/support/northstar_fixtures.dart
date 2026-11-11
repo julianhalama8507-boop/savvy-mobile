@@ -147,6 +147,58 @@ class FakeCommandRepository implements CommandRepository {
     return CommandIntentExtractionResult.fromJson(await onExtract(transcript));
   }
 
+  /// Default: the single-intent extraction, wrapped as a one-action batch.
+  @override
+  Future<CommandBatchExtractionResult> extractBatch(
+    String workspaceId, {
+    required String transcript,
+    required CommandContext context,
+  }) async {
+    if (batchOverride != null) return batchOverride!;
+    final single = await extractIntent(
+      workspaceId,
+      transcript: transcript,
+      context: context,
+    );
+    return CommandBatchExtractionResult(
+      available: single.available,
+      actions: [
+        if (single.intent != null && single.preparation != null)
+          CommandBatchAction(
+            intent: single.intent!,
+            preparation: single.preparation!,
+          ),
+      ],
+      degraded: single.degraded,
+      errorCode: single.errorCode,
+      provider: single.provider,
+    );
+  }
+
+  final List<List<CommandBatchAction>> batchesExecuted = [];
+  CommandBatchExtractionResult? batchOverride;
+  Future<CommandBatchExecutionResult> Function(List<CommandBatchAction>)?
+  onExecuteBatch;
+
+  @override
+  Future<CommandBatchExecutionResult> executeBatch(
+    String workspaceId, {
+    required String batchKey,
+    required List<CommandBatchAction> actions,
+    required CommandContext context,
+  }) async {
+    batchesExecuted.add(actions);
+    return onExecuteBatch != null
+        ? onExecuteBatch!(actions)
+        : CommandBatchExecutionResult(
+          results: [
+            for (var i = 0; i < actions.length; i++)
+              CommandBatchActionOutcome(index: i, outcome: 'applied'),
+          ],
+          allDone: true,
+        );
+  }
+
   @override
   Future<CommandExecutionResult> execute(
     String workspaceId,

@@ -26,6 +26,41 @@ class CommandRepository {
     return CommandIntentExtractionResult.fromJson(json);
   }
 
+  /// Several interpreted actions from ONE final transcript (read-only).
+  Future<CommandBatchExtractionResult> extractBatch(
+    String workspaceId, {
+    required String transcript,
+    required CommandContext context,
+  }) async {
+    final json = await _client.postObject(
+      '/ai/$workspaceId/command-batch/extract',
+      body: {'transcript': transcript, 'context': context.toJson()},
+    );
+    return CommandBatchExtractionResult.fromJson(json);
+  }
+
+  /// Executes the actions in order under one stable `batchKey`; re-sending the
+  /// identical batch replays what ran and runs only the rest.
+  Future<CommandBatchExecutionResult> executeBatch(
+    String workspaceId, {
+    required String batchKey,
+    required List<CommandBatchAction> actions,
+    required CommandContext context,
+  }) async {
+    final json = await _client.postObject(
+      '/commands/$workspaceId/execute-batch',
+      body: {
+        'batch_key': batchKey,
+        'source': CommandSource.voice.wire,
+        'actions': [
+          for (final a in actions)
+            {'intent': a.intent.toJson(), 'context': context.toJson()},
+        ],
+      },
+    );
+    return CommandBatchExecutionResult.fromJson(json);
+  }
+
   Future<CommandExecutionResult> execute(
     String workspaceId,
     CommandExecuteRequest request,

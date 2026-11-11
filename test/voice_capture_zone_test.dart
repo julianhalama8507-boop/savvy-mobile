@@ -357,30 +357,31 @@ void main() {
   });
 
   group('hold-to-record gesture', () {
-    testWidgets('a press shorter than 2 s records nothing and opens no menu', (
-      tester,
-    ) async {
-      final rig = await _pump(tester);
+    testWidgets(
+      'a press shorter than 500 ms records nothing and opens no menu',
+      (tester) async {
+        final rig = await _pump(tester);
 
-      final gesture = await tester.startGesture(tester.getCenter(_mic));
-      await tester.pump(const Duration(milliseconds: 1500));
-      expect(rig.voice.phase, VoicePhase.holding);
-      expect(
-        rig.audio.startCount,
-        0,
-        reason: 'still no recording before the threshold',
-      );
-      await gesture.up();
-      await _settle(tester);
+        final gesture = await tester.startGesture(tester.getCenter(_mic));
+        await tester.pump(const Duration(milliseconds: 450));
+        expect(rig.voice.phase, VoicePhase.holding);
+        expect(
+          rig.audio.startCount,
+          0,
+          reason: 'still no recording before the threshold',
+        );
+        await gesture.up();
+        await _settle(tester);
 
-      expect(rig.voice.phase, VoicePhase.idle);
-      expect(rig.audio.startCount, 0);
-      expect(rig.transcription.uploaded, isEmpty);
-      expect(rig.commands.extracted, isEmpty);
-      expect(find.byType(BottomSheet), findsNothing);
-      expect(find.byType(AlertDialog), findsNothing);
-      await _drain(tester);
-    });
+        expect(rig.voice.phase, VoicePhase.idle);
+        expect(rig.audio.startCount, 0);
+        expect(rig.transcription.uploaded, isEmpty);
+        expect(rig.commands.extracted, isEmpty);
+        expect(find.byType(BottomSheet), findsNothing);
+        expect(find.byType(AlertDialog), findsNothing);
+        await _drain(tester);
+      },
+    );
 
     testWidgets('a plain tap does nothing at all', (tester) async {
       final rig = await _pump(tester);
@@ -392,13 +393,15 @@ void main() {
       await _drain(tester);
     });
 
-    testWidgets('holding for 2 s starts recording immediately', (tester) async {
+    testWidgets('holding for 500 ms starts recording immediately', (
+      tester,
+    ) async {
       final rig = await _pump(tester);
       final gesture = await tester.startGesture(tester.getCenter(_mic));
 
-      await tester.pump(const Duration(milliseconds: 1900));
+      await tester.pump(const Duration(milliseconds: 450));
       expect(rig.audio.startCount, 0);
-      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump(const Duration(milliseconds: 60));
       await _settle(tester);
 
       expect(rig.audio.startCount, 1);
@@ -497,7 +500,7 @@ void main() {
       (tester) async {
         final rig = await _pump(tester);
         final gesture = await tester.startGesture(tester.getCenter(_mic));
-        await tester.pump(const Duration(milliseconds: 800));
+        await tester.pump(const Duration(milliseconds: 300));
         await gesture.cancel();
         await tester.pump(const Duration(seconds: 3));
 
@@ -570,6 +573,175 @@ void main() {
         await _drain(tester);
       },
     );
+  });
+
+  group('multi-action recording (batch)', () {
+    CommandBatchExtractionResult twoItems() =>
+        CommandBatchExtractionResult.fromJson({
+          'status': 'ok',
+          'provider': 'deterministic',
+          'degraded': false,
+          'error_code': null,
+          'actions': [
+            {
+              'intent': {
+                'intent_type': 'add_shopping_item',
+                'confidence': 'high',
+                'item_name': 'Milch',
+                'amount': 2,
+                'unit': 'l',
+              },
+              'preparation': preparationJson(),
+            },
+            {
+              'intent': {
+                'intent_type': 'add_shopping_item',
+                'confidence': 'high',
+                'item_name': 'Brot',
+                'amount': 1,
+                'unit': 'Stk',
+              },
+              'preparation': preparationJson(),
+            },
+          ],
+        });
+
+    testWidgets('two actions are sent as ONE batch and both reported saved', (
+      tester,
+    ) async {
+      final rig = await _pump(tester);
+      rig.commands.batchOverride = twoItems();
+      unawaited(
+        rig.container
+            .read(voiceCommandControllerProvider.notifier)
+            .runTranscript('ignored'),
+      );
+      await _settle(tester, 12);
+
+      expect(rig.commands.batchesExecuted, hasLength(1));
+      expect(rig.commands.batchesExecuted.single, hasLength(2));
+      expect(rig.commands.executed, isEmpty, reason: 'no single execute');
+      expect(rig.voice.kind, VoiceFeedbackKind.success);
+      await _drain(tester);
+    });
+
+    testWidgets('a partly saved batch is never reported as fully saved', (
+      tester,
+    ) async {
+      final rig = await _pump(tester);
+      rig.commands.batchOverride = twoItems();
+      rig.commands.onExecuteBatch =
+          (_) async => const CommandBatchExecutionResult(
+            results: [
+              CommandBatchActionOutcome(index: 0, outcome: 'applied'),
+              CommandBatchActionOutcome(index: 1, outcome: 'rejected'),
+            ],
+            allDone: false,
+          );
+      unawaited(
+        rig.container
+            .read(voiceCommandControllerProvider.notifier)
+            .runTranscript('ignored'),
+      );
+      await _settle(tester, 12);
+
+      expect(rig.voice.kind, VoiceFeedbackKind.info);
+      expect(rig.voice.message, contains('1 von 2'));
+      await _drain(tester);
+    });
+
+    testWidgets('a food waits for confirmation while the shopping item is saved', (
+      tester,
+    ) async {
+      final rig = await _pump(tester);
+      CommandBatchAction action(Map<String, dynamic> intent, String status) =>
+          CommandBatchAction.fromJson({
+            'intent': {'confidence': 'high', ...intent},
+            'preparation': preparationJson(status: status),
+          });
+      rig.commands.batchOverride = CommandBatchExtractionResult(
+        available: true,
+        degraded: false,
+        errorCode: null,
+        provider: 'deterministic',
+        actions: [
+          action({
+            'intent_type': 'log_snack',
+            'item_name': 'Skyr',
+            'amount': 250,
+            'unit': 'g',
+            'meal_slot': 'breakfast',
+            'day_offset': 0,
+          }, 'preview_required'),
+          action({
+            'intent_type': 'add_shopping_item',
+            'item_name': 'Milch',
+            'amount': 1,
+            'unit': 'l',
+          }, 'ready'),
+        ],
+      );
+      rig.commands.onExecuteBatch =
+          (sent) async => CommandBatchExecutionResult.fromJson({
+            'all_done': false,
+            'results': [
+              {
+                'index': 0,
+                'outcome': 'not_executed',
+                'execute': {
+                  'executed': false,
+                  'preparation': preparationJson(status: 'preview_required'),
+                },
+              },
+            ],
+          });
+      unawaited(
+        rig.container
+            .read(voiceCommandControllerProvider.notifier)
+            .runTranscript('ignored'),
+      );
+      await _settle(tester, 12);
+
+      // Only the READY action is sent; the food is never auto-saved.
+      expect(rig.commands.batchesExecuted.single, hasLength(1));
+      final followUp = rig.voice.followUp;
+      expect(followUp, isA<VoiceOpenFoodQueue>());
+      final food = (followUp as VoiceOpenFoodQueue).foods.single;
+      expect(food.mealSlot, 'breakfast');
+      expect(food.label, '250 g Skyr');
+      expect(food.clientKey, endsWith(':food:0'));
+      expect(rig.voice.message, contains('Noch offen'));
+      expect(rig.voice.kind, VoiceFeedbackKind.info);
+      await _drain(tester);
+    });
+
+    testWidgets('a lost connection retries with the SAME batch key', (
+      tester,
+    ) async {
+      final rig = await _pump(tester);
+      rig.commands.batchOverride = twoItems();
+      var calls = 0;
+      rig.commands.onExecuteBatch = (_) async {
+        calls++;
+        if (calls == 1) throw serverError();
+        return const CommandBatchExecutionResult(
+          results: [
+            CommandBatchActionOutcome(index: 0, outcome: 'replayed'),
+            CommandBatchActionOutcome(index: 1, outcome: 'applied'),
+          ],
+          allDone: true,
+        );
+      };
+      final voice = rig.container.read(voiceCommandControllerProvider.notifier);
+      unawaited(voice.runTranscript('ignored'));
+      await _settle(tester, 12);
+      expect(rig.voice.kind, isNot(VoiceFeedbackKind.success));
+      unawaited(voice.runTranscript('ignored'));
+      await _settle(tester, 12);
+      expect(rig.voice.kind, VoiceFeedbackKind.success);
+      expect(rig.commands.batchesExecuted, hasLength(2));
+      await _drain(tester);
+    });
   });
 
   group('permission and failure handling', () {
@@ -704,7 +876,11 @@ void main() {
           findsOneWidget,
           reason: 'the user is told what to do next',
         );
-        expect(failures(), isEmpty, reason: 'a granted permission is no failure');
+        expect(
+          failures(),
+          isEmpty,
+          reason: 'a granted permission is no failure',
+        );
 
         // Second hold: permission is there, the recording simply starts.
         audio.alreadyGranted = true;
@@ -834,10 +1010,7 @@ void main() {
           const ApiException(message: 'x', statusCode: 500),
           VoiceFailureCode.transcriptionBackendFailed,
         ),
-        (
-          const FormatException('malformed'),
-          VoiceFailureCode.aiParseFailed,
-        ),
+        (const FormatException('malformed'), VoiceFailureCode.aiParseFailed),
       ]) {
         events.captured.clear();
         final rig = await speakInto(
@@ -1658,135 +1831,147 @@ void main() {
     );
   });
 
-  group('FPD-03 A/S2: an execute call with an unknown outcome is retried safely', () {
-    const sentence = 'Pack zwei Liter Milch auf die Einkaufsliste';
-    final milk = {
-      'intent_type': 'add_shopping_item',
-      'confidence': 'high',
-      'item_name': 'Milch',
-      'amount': 2,
-      'unit': 'l',
-    };
+  group(
+    'FPD-03 A/S2: an execute call with an unknown outcome is retried safely',
+    () {
+      const sentence = 'Pack zwei Liter Milch auf die Einkaufsliste';
+      final milk = {
+        'intent_type': 'add_shopping_item',
+        'confidence': 'high',
+        'item_name': 'Milch',
+        'amount': 2,
+        'unit': 'l',
+      };
 
-    testWidgets(
-      'the audited sentence is sent as ONE exact execute request (fakes)',
-      (tester) async {
+      testWidgets(
+        'the audited sentence is sent as ONE exact execute request (fakes)',
+        (tester) async {
+          final rig = await _pump(tester);
+          rig.commands.onExtract =
+              (_) async => _extraction(intent: milk, provider: 'deterministic');
+
+          unawaited(
+            rig.container
+                .read(voiceCommandControllerProvider.notifier)
+                .runTranscript(sentence),
+          );
+          await _settle(tester, 8);
+
+          expect(rig.commands.executed, hasLength(1));
+          final request = rig.commands.executed.single;
+          expect(request.intent.intentType, CommandIntentType.addShoppingItem);
+          expect(request.intent.itemName, 'Milch');
+          expect(request.intent.amount, 2);
+          expect(request.intent.unit, 'l');
+          expect(request.source, CommandSource.voice);
+          expect(request.confirmed, isFalse);
+          await _drain(tester);
+        },
+      );
+
+      testWidgets('after a timeout the identical retry reuses the SAME key', (
+        tester,
+      ) async {
         final rig = await _pump(tester);
         rig.commands.onExtract =
             (_) async => _extraction(intent: milk, provider: 'deterministic');
-
-        unawaited(
-          rig.container
-              .read(voiceCommandControllerProvider.notifier)
-              .runTranscript(sentence),
+        var calls = 0;
+        rig.commands.onExecute = (_) async {
+          calls++;
+          if (calls == 1) {
+            throw const ApiException(
+              message: 'x',
+              isTimeout: true,
+              isConnectionError: true,
+            );
+          }
+          return _executed();
+        };
+        final voice = rig.container.read(
+          voiceCommandControllerProvider.notifier,
         );
+
+        unawaited(voice.runTranscript(sentence));
+        await _settle(tester, 8);
+        // never claims "nothing changed" when the server may have committed
+        expect(find.textContaining('nicht sicher'), findsOneWidget);
+        expect(find.textContaining('Es wurde nichts geändert'), findsNothing);
+
+        unawaited(voice.runTranscript(sentence));
         await _settle(tester, 8);
 
-        expect(rig.commands.executed, hasLength(1));
-        final request = rig.commands.executed.single;
-        expect(request.intent.intentType, CommandIntentType.addShoppingItem);
-        expect(request.intent.itemName, 'Milch');
-        expect(request.intent.amount, 2);
-        expect(request.intent.unit, 'l');
-        expect(request.source, CommandSource.voice);
-        expect(request.confirmed, isFalse);
+        expect(rig.commands.executed, hasLength(2));
+        expect(
+          rig.commands.executed[1].idempotencyKey,
+          rig.commands.executed[0].idempotencyKey,
+          reason: 'a committed first attempt must be replayed, not duplicated',
+        );
         await _drain(tester);
-      },
-    );
+      });
 
-    testWidgets('after a timeout the identical retry reuses the SAME key', (
-      tester,
-    ) async {
-      final rig = await _pump(tester);
-      rig.commands.onExtract =
-          (_) async => _extraction(intent: milk, provider: 'deterministic');
-      var calls = 0;
-      rig.commands.onExecute = (_) async {
-        calls++;
-        if (calls == 1) {
-          throw const ApiException(
-            message: 'x',
-            isTimeout: true,
-            isConnectionError: true,
-          );
-        }
-        return _executed();
-      };
-      final voice = rig.container.read(voiceCommandControllerProvider.notifier);
+      testWidgets('after the retry succeeded the next command gets a NEW key', (
+        tester,
+      ) async {
+        final rig = await _pump(tester);
+        rig.commands.onExtract =
+            (_) async => _extraction(intent: milk, provider: 'deterministic');
+        var calls = 0;
+        rig.commands.onExecute = (_) async {
+          calls++;
+          if (calls == 1) {
+            throw const ApiException(message: 'x', isConnectionError: true);
+          }
+          return _executed();
+        };
+        final voice = rig.container.read(
+          voiceCommandControllerProvider.notifier,
+        );
 
-      unawaited(voice.runTranscript(sentence));
-      await _settle(tester, 8);
-      // never claims "nothing changed" when the server may have committed
-      expect(find.textContaining('nicht sicher'), findsOneWidget);
-      expect(find.textContaining('Es wurde nichts geändert'), findsNothing);
+        unawaited(voice.runTranscript(sentence)); // unknown outcome
+        await _settle(tester, 8);
+        unawaited(voice.runTranscript(sentence)); // retry, same key, success
+        await _settle(tester, 8);
+        await _drain(tester);
+        unawaited(
+          voice.runTranscript(sentence),
+        ); // a deliberate, separate command
+        await _settle(tester, 8);
 
-      unawaited(voice.runTranscript(sentence));
-      await _settle(tester, 8);
+        final keys =
+            rig.commands.executed.map((r) => r.idempotencyKey).toList();
+        expect(keys, hasLength(3));
+        expect(keys[1], keys[0]);
+        expect(keys[2], isNot(keys[0]));
+        await _drain(tester);
+      });
 
-      expect(rig.commands.executed, hasLength(2));
-      expect(
-        rig.commands.executed[1].idempotencyKey,
-        rig.commands.executed[0].idempotencyKey,
-        reason: 'a committed first attempt must be replayed, not duplicated',
-      );
-      await _drain(tester);
-    });
+      testWidgets('a definitive server error does not pin the key', (
+        tester,
+      ) async {
+        final rig = await _pump(tester);
+        rig.commands.onExtract =
+            (_) async => _extraction(intent: milk, provider: 'deterministic');
+        var calls = 0;
+        rig.commands.onExecute = (_) async {
+          calls++;
+          if (calls == 1) throw serverError();
+          return _executed();
+        };
+        final voice = rig.container.read(
+          voiceCommandControllerProvider.notifier,
+        );
 
-    testWidgets('after the retry succeeded the next command gets a NEW key', (
-      tester,
-    ) async {
-      final rig = await _pump(tester);
-      rig.commands.onExtract =
-          (_) async => _extraction(intent: milk, provider: 'deterministic');
-      var calls = 0;
-      rig.commands.onExecute = (_) async {
-        calls++;
-        if (calls == 1) {
-          throw const ApiException(message: 'x', isConnectionError: true);
-        }
-        return _executed();
-      };
-      final voice = rig.container.read(voiceCommandControllerProvider.notifier);
+        unawaited(voice.runTranscript(sentence));
+        await _settle(tester, 8);
+        unawaited(voice.runTranscript(sentence));
+        await _settle(tester, 8);
 
-      unawaited(voice.runTranscript(sentence)); // unknown outcome
-      await _settle(tester, 8);
-      unawaited(voice.runTranscript(sentence)); // retry, same key, success
-      await _settle(tester, 8);
-      await _drain(tester);
-      unawaited(voice.runTranscript(sentence)); // a deliberate, separate command
-      await _settle(tester, 8);
-
-      final keys = rig.commands.executed.map((r) => r.idempotencyKey).toList();
-      expect(keys, hasLength(3));
-      expect(keys[1], keys[0]);
-      expect(keys[2], isNot(keys[0]));
-      await _drain(tester);
-    });
-
-    testWidgets('a definitive server error does not pin the key', (
-      tester,
-    ) async {
-      final rig = await _pump(tester);
-      rig.commands.onExtract =
-          (_) async => _extraction(intent: milk, provider: 'deterministic');
-      var calls = 0;
-      rig.commands.onExecute = (_) async {
-        calls++;
-        if (calls == 1) throw serverError();
-        return _executed();
-      };
-      final voice = rig.container.read(voiceCommandControllerProvider.notifier);
-
-      unawaited(voice.runTranscript(sentence));
-      await _settle(tester, 8);
-      unawaited(voice.runTranscript(sentence));
-      await _settle(tester, 8);
-
-      expect(
-        rig.commands.executed[1].idempotencyKey,
-        isNot(rig.commands.executed[0].idempotencyKey),
-      );
-      await _drain(tester);
-    });
-  });
+        expect(
+          rig.commands.executed[1].idempotencyKey,
+          isNot(rig.commands.executed[0].idempotencyKey),
+        );
+        await _drain(tester);
+      });
+    },
+  );
 }

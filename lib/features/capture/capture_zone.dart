@@ -262,7 +262,7 @@ class _HoldToRecordMicState extends ConsumerState<HoldToRecordMic>
     final label =
         recording
             ? 'Aufnahme läuft. Loslassen zum Senden.'
-            : 'Sprachbefehl. Mikrofon etwa zwei Sekunden gedrückt halten, dann sprechen.';
+            : 'Sprachbefehl. Mikrofon gedrückt halten, dann sprechen.';
 
     return Semantics(
       button: true,
@@ -522,6 +522,19 @@ class _FollowUpButton extends ConsumerWidget {
         'Nährwerte schätzen',
         () => showAiLogSheet(context, initialTranscript: transcript),
       ),
+      VoiceOpenFoodQueue(:final foods) => (
+        foods.length == 1 ? 'Nährwerte prüfen' : 'Nährwerte prüfen (${foods.length})',
+        () async {
+          final remaining = await runFoodConfirmationQueue(context, foods);
+          // Whatever was not saved (cancelled, or the estimate failed again)
+          // stays on screen and can be reviewed again with the SAME keys.
+          if (remaining.isNotEmpty) {
+            ref
+                .read(voiceCommandControllerProvider.notifier)
+                .restoreOpenFoods(remaining);
+          }
+        },
+      ),
       VoiceRefreshMeal() => (
         'Neu vorschlagen',
         () => ref.read(northstarMealControllerProvider.notifier).refreshMeal(),
@@ -536,4 +549,30 @@ class _FollowUpButton extends ConsumerWidget {
       child: Text(label),
     );
   }
+}
+
+
+/// One confirmation sheet per pending food, in order. Each saves ONLY its own
+/// entry (never a shopping action). A cancelled sheet stops the queue. Returns
+/// the foods that are still unsaved - never drops one.
+Future<List<PendingFood>> runFoodConfirmationQueue(
+  BuildContext context,
+  List<PendingFood> foods, {
+  Future<bool> Function(BuildContext, PendingFood)? openSheet,
+}) async {
+  final open =
+      openSheet ??
+      (BuildContext c, PendingFood f) => showAiLogSheet(
+        c,
+        initialTranscript: f.transcript,
+        mealSlot: f.mealSlot,
+        loggedAt: f.loggedAt,
+        clientKey: f.clientKey,
+      );
+  for (var i = 0; i < foods.length; i++) {
+    if (!context.mounted) return foods.sublist(i);
+    final saved = await open(context, foods[i]);
+    if (!saved) return foods.sublist(i);
+  }
+  return const [];
 }

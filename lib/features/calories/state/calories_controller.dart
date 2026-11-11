@@ -74,10 +74,25 @@ class CaloriesLogController
   /// follows: there is no new canonical state to refresh anywhere. The
   /// resulting draft is only ever persisted if the user confirms it via
   /// the existing [createLog].
-  Future<NutritionLogDraftResult> runNutritionLogDraft(String transcript) {
-    return ref
-        .read(caloriesRepositoryProvider)
-        .extractNutritionLogDraft(ref.read(activeWorkspaceIdProvider), transcript);
+  Future<NutritionLogDraftResult> runNutritionLogDraft(
+    String transcript,
+  ) async {
+    final repository = ref.read(caloriesRepositoryProvider);
+    final workspaceId = ref.read(activeWorkspaceIdProvider);
+    try {
+      return await repository.extractNutritionLogDraft(workspaceId, transcript);
+    } on ApiException catch (e) {
+      // A second food right after the first hits the gateway's minimum interval.
+      // Estimating writes nothing, so waiting the stated time and asking ONCE
+      // more is safe; the food is never dropped.
+      if (e.errorCode != 'ai_debounced') rethrow;
+      final raw = e.detail?['retry_after'];
+      final seconds = raw is num ? raw.toDouble() : 1.0;
+      await Future<void>.delayed(
+        Duration(milliseconds: (seconds.clamp(0.2, 3.0) * 1000).ceil() + 100),
+      );
+      return repository.extractNutritionLogDraft(workspaceId, transcript);
+    }
   }
 
   /// Deletes one entry, then refreshes both this list and Today. Errors

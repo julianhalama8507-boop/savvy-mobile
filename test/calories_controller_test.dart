@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:savvy/core/network/api_exception.dart';
 import 'package:savvy/features/availability/state/availability_controller.dart';
 import 'package:savvy/features/calories/data/calories_repository.dart';
 import 'package:savvy/features/calories/models/calories_models.dart';
@@ -115,6 +116,10 @@ class FakeCaloriesRepository implements CaloriesRepository {
   Object? failLogWith;
   Object? failDeleteWith;
   Object? failExtractWith;
+  Object? failExtractOnceWith;
+  /// Consumed first, in order: an Exception is thrown, a draft is returned.
+  final List<Object> extractScript = [];
+  final List<FoodLogRequest> logRequests = [];
   NutritionLogDraftResult? nextDraft;
   int _nextId = 1;
 
@@ -127,6 +132,7 @@ class FakeCaloriesRepository implements CaloriesRepository {
   @override
   Future<CalorieLogEntry> logFood(String workspaceId, FoodLogRequest request) async {
     logCallCount++;
+    logRequests.add(request);
     final err = failLogWith;
     if (err != null) throw err;
     final entry = CalorieLogEntry(
@@ -176,6 +182,16 @@ class FakeCaloriesRepository implements CaloriesRepository {
       String workspaceId, String transcript) async {
     extractDraftCallCount++;
     extractDraftCalls.add({'workspaceId': workspaceId, 'transcript': transcript});
+    if (extractScript.isNotEmpty) {
+      final next = extractScript.removeAt(0);
+      if (next is NutritionLogDraftResult) return next;
+      throw next;
+    }
+    final once = failExtractOnceWith;
+    if (once != null) {
+      failExtractOnceWith = null;
+      throw once;
+    }
     final err = failExtractWith;
     if (err != null) throw err;
     return nextDraft ??
@@ -334,6 +350,35 @@ void main() {
         throwsA(anything),
       );
       expect(container.read(caloriesLogControllerProvider).value, isEmpty);
+    });
+
+    test('a debounced estimate (429 ai_debounced) is retried once, never lost',
+        () async {
+      final caloriesRepo = FakeCaloriesRepository()
+        ..failExtractOnceWith = const ApiException(
+          message: 'Zu schnell hintereinander',
+          statusCode: 429,
+          detail: {'code': 'ai_debounced', 'retry_after': 0.2},
+        )
+        ..nextDraft = const NutritionLogDraftResult(
+          description: '1 Banane',
+          kcal: 90,
+          proteinG: 1,
+          carbsG: 20,
+          fatG: 0.3,
+          status: 'ok',
+          provider: 'openai',
+          degraded: false,
+          requestId: 'req-2',
+        );
+      final container =
+          await makeContainer(caloriesRepo, FakeTodayRepository());
+      final draft = await container
+          .read(caloriesLogControllerProvider.notifier)
+          .runNutritionLogDraft('1 Banane');
+      expect(draft.hasDraft, isTrue);
+      expect(caloriesRepo.extractDraftCallCount, 2);
+      expect(caloriesRepo.logCallCount, 0, reason: 'estimating never saves');
     });
 
     test('runNutritionLogDraft (POL-57) is read-only — no list/Today refresh '

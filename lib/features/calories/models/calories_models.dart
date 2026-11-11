@@ -112,11 +112,20 @@ class FoodLogRequest {
     this.carbsG,
     this.proteinG,
     this.fatG,
+    this.mealSlot,
+    this.clientKey,
+    this.loggedAt,
   });
 
   final String name;
   final double kcal;
   final double? grams;
+  /// breakfast | lunch | dinner | snack - only when the person said it.
+  final String? mealSlot;
+  /// Idempotency key of this confirmation: a retry creates no second entry.
+  final String? clientKey;
+  /// `yyyy-MM-dd`; null = today on the server.
+  final String? loggedAt;
   final double? kcalPer100;
   final String source;
   final double? carbsG;
@@ -134,6 +143,9 @@ class FoodLogRequest {
         'carbs_g': carbsG ?? 0.0,
         'fat_g': fatG ?? 0.0,
         'source': source,
+        if (mealSlot != null) 'meal_slot': mealSlot,
+        if (clientKey != null) 'client_key': clientKey,
+        if (loggedAt != null) 'logged_at': loggedAt,
       };
 }
 

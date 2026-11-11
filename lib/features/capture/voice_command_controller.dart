@@ -22,7 +22,7 @@ import '../voice/data/transcription_repository.dart';
 
 /// The signed threshold: the mic must be HELD this long before recording
 /// starts. Deliberately not Flutter's long-press timeout.
-const Duration kHoldToRecordThreshold = Duration(seconds: 2);
+const Duration kHoldToRecordThreshold = Duration(milliseconds: 500);
 
 /// How long a success/info message stays before it disappears on its own.
 const Duration kVoiceFeedbackLifetime = Duration(seconds: 4);
@@ -69,6 +69,36 @@ class VoiceOpenKitchen extends VoiceFollowUp {
 class VoiceOpenNutritionPreview extends VoiceFollowUp {
   const VoiceOpenNutritionPreview(this.transcript);
   final String transcript;
+}
+
+/// One food from a spoken command that still needs the person's confirmation of
+/// the estimated nutrients before it is saved (never auto-logged).
+@immutable
+class PendingFood {
+  const PendingFood({
+    required this.label,
+    required this.transcript,
+    required this.clientKey,
+    this.mealSlot,
+    this.loggedAt,
+  });
+
+  /// "250 g Skyr" - shown to the person.
+  final String label;
+
+  /// Text handed to the existing nutrition estimate.
+  final String transcript;
+  final String clientKey;
+  final String? mealSlot;
+
+  /// `yyyy-MM-dd` in the device's time zone; null = today.
+  final String? loggedAt;
+}
+
+/// The foods of ONE recording that wait for confirmation, one sheet each.
+class VoiceOpenFoodQueue extends VoiceFollowUp {
+  const VoiceOpenFoodQueue(this.foods);
+  final List<PendingFood> foods;
 }
 
 class VoiceRefreshMeal extends VoiceFollowUp {
@@ -157,6 +187,8 @@ String describeCommand(CommandIntent intent) {
       'Snack loggen${name == null ? '' : ': $name'}',
     CommandIntentType.addShoppingItem =>
       '${[if (qty.isNotEmpty) qty, name ?? 'Artikel'].join(' ')} zum Einkauf hinzugefügt',
+    CommandIntentType.setShoppingQuantity =>
+      '${name ?? 'Artikel'} auf ${qty.isEmpty ? 'neue Menge' : qty} gesetzt',
     CommandIntentType.removeShoppingItem =>
       'Vom Einkauf entfernt${name == null ? '' : ': $name'}',
     CommandIntentType.correctInventory =>
@@ -203,6 +235,10 @@ String explainTranscriptionUnavailable(
 String explainResolution(String? reason) => switch (reason) {
   'missing_focused_meal' || 'focus_not_found' =>
     'Dafür brauche ich ein geplantes Essen. Öffne es auf der Essen-Karte.',
+  'ambiguous_need' =>
+    'Davon stehen mehrere Einträge auf deiner Liste. Sag, welchen du meinst, oder ändere ihn in der Liste.',
+  'no_open_need' =>
+    'Das steht gerade nicht auf deiner Einkaufsliste.',
   'ingredient_not_in_meal' =>
     'Diese Zutat ist in deinem Essen nicht enthalten.',
   'replacement_requires_validated_swap' =>
@@ -610,14 +646,14 @@ class VoiceCommandController extends Notifier<VoiceState> {
     } else {
       // 2) deterministic fast path / AI on the backend, one round trip
       try {
-        final extraction = await repository.extractIntent(
+        final extraction = await repository.extractBatch(
           workspaceId,
           transcript: transcript,
           context: context,
         );
         if (_disposed) return;
         timings.resolveMs = sw.elapsedMilliseconds;
-        if (!extraction.available) {
+        if (!extraction.available || extraction.actions.isEmpty) {
           _fail(
             'Ich konnte den Befehl gerade nicht auswerten. Bitte versuche es '
             'noch einmal.',
@@ -628,12 +664,21 @@ class VoiceCommandController extends Notifier<VoiceState> {
           );
           return;
         }
-        intent = extraction.intent!;
-        preparation = extraction.preparation!;
         path =
             extraction.provider == 'deterministic'
                 ? VoiceResolutionPath.deterministic
                 : VoiceResolutionPath.ai;
+        if (extraction.actions.length > 1) {
+          await _runBatch(
+            extraction.actions,
+            context: context,
+            path: path,
+            timings: timings,
+          );
+          return;
+        }
+        intent = extraction.actions.first.intent;
+        preparation = extraction.actions.first.preparation;
       } catch (error) {
         if (_disposed) return;
         timings.resolveMs = sw.elapsedMilliseconds;
@@ -710,6 +755,186 @@ class VoiceCommandController extends Notifier<VoiceState> {
       path: path,
       timings: timings,
       transcript: transcript,
+    );
+  }
+
+  static int _foodCount(List<CommandBatchAction> actions) => actions
+      .where(
+        (a) =>
+            a.intent.intentType == CommandIntentType.logSnack &&
+            a.preparation.status == CommandPreparationStatus.previewRequired &&
+            a.intent.itemName != null,
+      )
+      .length;
+
+  /// Idempotency keys of batches whose outcome is unknown (connection lost),
+  /// keyed by workspace + exact actions: the identical retry reuses the key so
+  /// the server replays what already ran instead of duplicating it.
+  final Map<String, _InDoubtKey> _batchInDoubt = {};
+
+  /// Several actions from ONE final recording. Only actions the backend
+  /// prepared as `ready` are sent; the rest are reported (never silently
+  /// dropped, never executed). The result is built from the ACTUAL
+  /// per-action outcomes - a partially saved batch is never "saved".
+  Future<void> _runBatch(
+    List<CommandBatchAction> actions, {
+    required CommandContext context,
+    required VoiceResolutionPath path,
+    required _Timings timings,
+  }) async {
+    final ready = [
+      for (final a in actions)
+        if (a.preparation.status == CommandPreparationStatus.ready) a,
+    ];
+    final skipped = actions.length - ready.length - _foodCount(actions);
+    if (ready.isEmpty && _foodCount(actions) == 0) {
+      _finishWithoutMutation(
+        'Das kann ich noch nicht. Es wurde nichts geändert.',
+        outcome: VoiceCommandOutcome.needsResolution,
+        path: path,
+        timings: timings,
+      );
+      return;
+    }
+    _pendingMessage(VoicePhase.applying, 'Wird ausgeführt …');
+    final workspaceId = ref.read(activeWorkspaceIdProvider);
+    final signature =
+        '$workspaceId|${jsonEncode([for (final a in ready) a.intent.toJson()])}';
+    final reusable = _batchInDoubt[signature];
+    final batchKey =
+        reusable != null &&
+                DateTime.now().difference(reusable.at) < kInDoubtKeyLifetime
+            ? reusable.key
+            : generateIdempotencyKey();
+    final sw = Stopwatch()..start();
+    final CommandBatchExecutionResult result;
+    try {
+      result = ready.isEmpty
+          ? const CommandBatchExecutionResult(results: [], allDone: true)
+          : await ref
+                .read(commandRepositoryProvider)
+                .executeBatch(
+                  workspaceId,
+                  batchKey: batchKey,
+                  actions: ready,
+                  context: context,
+                );
+    } catch (error) {
+      if (_disposed) return;
+      timings.executeMs = sw.elapsedMilliseconds;
+      final unknown =
+          error is ApiException &&
+          error.isConnectionError &&
+          !error.isCancelled;
+      if (unknown) {
+        _batchInDoubt[signature] = _InDoubtKey(batchKey, DateTime.now());
+      } else {
+        _batchInDoubt.remove(signature);
+      }
+      _failFromError(
+        error,
+        timings: timings,
+        path: path,
+        fallback: VoiceFailureCode.persistenceFailed,
+        outcomeUnknown: unknown,
+      );
+      return;
+    }
+    timings.executeMs = sw.elapsedMilliseconds;
+    _batchInDoubt.remove(signature);
+    if (_disposed) return;
+
+    final saved = <String>[];
+    final foods = <PendingFood>[];
+    var notSaved = skipped;
+    final types = <CommandIntentType>{};
+    final now = DateTime.now();
+    String dateOf(int offset) {
+      final d = DateTime(now.year, now.month, now.day).add(Duration(days: offset));
+      return '${d.year.toString().padLeft(4, '0')}-'
+          '${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    }
+
+    for (final r in result.results) {
+      if (r.index < 0 || r.index >= ready.length) continue;
+      final intent = ready[r.index].intent;
+      if (r.saved) {
+        saved.add(describeCommand(intent));
+        types.add(intent.intentType);
+      } else {
+        notSaved++;
+      }
+    }
+    // Foods are never part of `ready`: their nutrients are an estimate the person
+    // confirms (one sheet each), so they are listed as OPEN, not as failed.
+    for (var i = 0; i < actions.length; i++) {
+      final intent = actions[i].intent;
+      if (intent.intentType != CommandIntentType.logSnack ||
+          actions[i].preparation.status !=
+              CommandPreparationStatus.previewRequired ||
+          intent.itemName == null) {
+        continue;
+      }
+      final amount = intent.amount;
+      final qty = amount == null
+          ? ''
+          : '${amount.toStringAsFixed(amount == amount.roundToDouble() ? 0 : 1)}'
+              '${intent.unit == null ? '' : ' ${intent.unit}'} ';
+      final label = '$qty${intent.itemName}';
+      foods.add(
+        PendingFood(
+          label: label,
+          transcript: label,
+          clientKey: '$batchKey:food:$i',
+          mealSlot: intent.mealSlot,
+          loggedAt: intent.dayOffset == null ? null : dateOf(intent.dayOffset!),
+        ),
+      );
+    }
+    final refreshWatch = Stopwatch()..start();
+    final converged = Future.wait([for (final t in types) _converge(t)]);
+    final open = foods.isEmpty
+        ? ''
+        : '\nNoch offen (bitte bestätigen): ${foods.map((f) => f.label).join(', ')}';
+    final text = saved.isEmpty && foods.isEmpty
+        ? 'Es wurde nichts gespeichert.'
+        : notSaved == 0
+        ? '${saved.isEmpty ? '' : saved.join('\n')}$open'.trim()
+        : '${saved.length} von ${saved.length + foods.length + notSaved} gespeichert:\n'
+              '${saved.join('\n')}$open\n'
+              '$notSaved nicht gespeichert – bitte einzeln sagen.';
+    state = VoiceState(
+      phase: VoicePhase.done,
+      message: text,
+      kind: saved.isNotEmpty && notSaved == 0 && foods.isEmpty
+          ? VoiceFeedbackKind.success
+          : VoiceFeedbackKind.info,
+      followUp: foods.isEmpty ? null : VoiceOpenFoodQueue(foods),
+    );
+    // An actionable message (open foods) stays until dismissed or acted on.
+    if (foods.isEmpty) _scheduleClear();
+    await converged;
+    timings.refreshMs = refreshWatch.elapsedMilliseconds;
+    _report(
+      path,
+      saved.isEmpty
+          ? VoiceCommandOutcome.needsResolution
+          : VoiceCommandOutcome.applied,
+      timings,
+    );
+  }
+
+  /// Foods that were not saved after their confirmation sheet closed: shown
+  /// again (same keys, so a retry can never create a second entry).
+  void restoreOpenFoods(List<PendingFood> foods) {
+    if (foods.isEmpty || _disposed || state.busy) return;
+    _feedbackTimer?.cancel();
+    state = VoiceState(
+      phase: VoicePhase.done,
+      message:
+          'Noch offen (bitte bestätigen): ${foods.map((f) => f.label).join(', ')}',
+      kind: VoiceFeedbackKind.info,
+      followUp: VoiceOpenFoodQueue(foods),
     );
   }
 
@@ -891,6 +1116,7 @@ class VoiceCommandController extends Notifier<VoiceState> {
       await Future.wait([
         refreshAfterCommand(ref, type),
         if ((type == CommandIntentType.addShoppingItem ||
+                type == CommandIntentType.setShoppingQuantity ||
                 type == CommandIntentType.removeShoppingItem ||
                 type == CommandIntentType.markPantryMissing) &&
             ref.exists(northstarShoppingControllerProvider))

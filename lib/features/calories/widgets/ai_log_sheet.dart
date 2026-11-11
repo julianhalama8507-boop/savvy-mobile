@@ -29,8 +29,18 @@ import '../state/calories_controller.dart';
 /// [initialTranscript] (the universal command's nutrition preview) prefills
 /// the field and runs the same extraction once; the draft is still only an
 /// editable estimate until the user confirms "Loggen".
-Future<void> showAiLogSheet(BuildContext context, {String? initialTranscript}) {
-  return showModalBottomSheet<void>(
+///
+/// Voice batch: [mealSlot] / [loggedAt] / [clientKey] come from the spoken
+/// command; the confirmation writes ONLY this one entry (a retry with the same
+/// [clientKey] is the same entry). Resolves to `true` once the entry is saved.
+Future<bool> showAiLogSheet(
+  BuildContext context, {
+  String? initialTranscript,
+  String? mealSlot,
+  String? loggedAt,
+  String? clientKey,
+}) async {
+  final saved = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     backgroundColor: AppColors.surface,
@@ -39,15 +49,30 @@ Future<void> showAiLogSheet(BuildContext context, {String? initialTranscript}) {
     ),
     builder: (context) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: AiLogSheet(initialTranscript: initialTranscript),
+      child: AiLogSheet(
+        initialTranscript: initialTranscript,
+        mealSlot: mealSlot,
+        loggedAt: loggedAt,
+        clientKey: clientKey,
+      ),
     ),
   );
+  return saved ?? false;
 }
 
 class AiLogSheet extends ConsumerStatefulWidget {
-  const AiLogSheet({super.key, this.initialTranscript});
+  const AiLogSheet({
+    super.key,
+    this.initialTranscript,
+    this.mealSlot,
+    this.loggedAt,
+    this.clientKey,
+  });
 
   final String? initialTranscript;
+  final String? mealSlot;
+  final String? loggedAt;
+  final String? clientKey;
 
   @override
   ConsumerState<AiLogSheet> createState() => _AiLogSheetState();
@@ -158,13 +183,16 @@ class _AiLogSheetState extends ConsumerState<AiLogSheet> {
       proteinG: _parse(_protein.text),
       carbsG: _parse(_carbs.text),
       fatG: _parse(_fat.text),
+      mealSlot: widget.mealSlot,
+      loggedAt: widget.loggedAt,
+      clientKey: widget.clientKey,
     );
 
     final ok =
         await ref.read(caloriesUiControllerProvider.notifier).submitManualLog(request);
     if (!mounted) return;
     if (ok) {
-      Navigator.of(context).pop();
+      Navigator.of(context).pop(true);
     }
   }
 
