@@ -6,7 +6,8 @@ import '../models/shopping_models.dart';
 
 /// Repository for the Shopping domain.
 ///
-/// Endpoints (`savvy/api/v1/routers/shopping.py`):
+/// Endpoints (backend `savvy/domain/shopping/router.py`, mounted without an
+/// `/api/v1` prefix):
 ///  * `GET    /shopping/{ws}`                        (open list)
 ///  * `GET    /shopping/{ws}?owner=<id|household>`   (ownership filter)
 ///  * `GET    /shopping/{ws}/prioritized`            (list + urgency tags)

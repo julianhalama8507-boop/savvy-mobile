@@ -13,8 +13,8 @@ import '../../integrations/data/integrations_repository.dart';
 import '../../integrations/models/integration_models.dart';
 import '../state/shopping_controller.dart';
 
-/// SPEC-018A: Real Barcode Shopping Capture — replaces the SPEC-003
-/// placeholder (`scan_placeholder_sheet.dart`'s `ScanMode.barcode` branch).
+/// SPEC-018A: Real Barcode Shopping Capture — replaced the SPEC-003 static
+/// placeholder sheet (since removed).
 ///
 /// Boundary, mirrored from the proven Calories scan flow
 /// (`calories/widgets/scan_log_sheet.dart`) but never sharing its business
