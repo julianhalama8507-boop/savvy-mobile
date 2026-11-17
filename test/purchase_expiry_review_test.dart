@@ -8,6 +8,18 @@ import 'package:savvy/features/purchases/models/purchase_draft.dart';
 import 'package:savvy/features/purchases/state/purchase_draft_controller.dart';
 import 'package:savvy/features/purchases/widgets/purchase_line_edit_sheet.dart';
 
+/// The estimated expiry is relative to "today" on purpose: the edit sheet's
+/// date picker only accepts dates from `now - 30 days` on, so a fixed calendar
+/// date turns this suite red as soon as it ages past that window.
+final DateTime _estimatedExpiry = (() {
+  final now = DateTime.now();
+  return DateTime(now.year, now.month, now.day).add(const Duration(days: 10));
+})();
+
+String _estimatedExpiryLabel() =>
+    'ca. ${_estimatedExpiry.day.toString().padLeft(2, '0')}.'
+    '${_estimatedExpiry.month.toString().padLeft(2, '0')}. · geschätzt';
+
 /// Expiry in the receipt review: an estimate is always labelled as one, is
 /// editable/clearable, and any edit turns it into a user-confirmed date.
 PurchaseDraftLine _estimatedLine() => PurchaseDraftLine(
@@ -17,7 +29,7 @@ PurchaseDraftLine _estimatedLine() => PurchaseDraftLine(
       itemName: 'Vly Joghurt',
       amount: 1,
       unit: 'Stk',
-      expirationDate: DateTime(2026, 10, 11),
+      expirationDate: _estimatedExpiry,
       expirationIsEstimate: true,
     );
 
@@ -57,7 +69,7 @@ Future<ProviderContainer> _open(WidgetTester tester, PurchaseDraftLine line) asy
 void main() {
   testWidgets('an estimated expiry is shown as ca. … geschätzt', (tester) async {
     await _open(tester, _estimatedLine());
-    expect(find.text('ca. 11.10. · geschätzt'), findsOneWidget);
+    expect(find.text(_estimatedExpiryLabel()), findsOneWidget);
     expect(find.text('Ändern'), findsOneWidget);
     expect(find.text('Entfernen'), findsOneWidget);
   });
