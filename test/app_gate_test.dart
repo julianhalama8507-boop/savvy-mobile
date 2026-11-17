@@ -14,7 +14,6 @@ import 'package:savvy/features/auth/data/token_storage.dart';
 import 'package:savvy/features/auth/data/workspace_repository.dart';
 import 'package:savvy/features/auth/state/session_controller.dart';
 import 'package:savvy/features/onboarding/data/onboarding_repository.dart';
-import 'package:savvy/features/onboarding/onboarding_screen.dart';
 import 'package:savvy/features/onboarding/premium/premium_onboarding_screen.dart';
 import 'package:savvy/features/onboarding/state/onboarding_status_controller.dart';
 import 'package:savvy/features/preauth/preauth_screen.dart';
@@ -33,7 +32,7 @@ import 'support/fake_session_controller.dart';
 
 /// An onboarding-status controller whose `build()` never completes — lets
 /// a test observe "AppGate reached the authenticated _OnboardingGate"
-/// without pulling in RootShell's/OnboardingScreen's full dependency tree.
+/// without pulling in RootShell's/PremiumOnboardingScreen's full dependency tree.
 class _NeverResolvingOnboardingStatusController
     extends OnboardingStatusController {
   @override
@@ -206,8 +205,8 @@ void main() {
     'POL-57 Phase 5: Premium Onboarding V2 is the mandatory-onboarding root',
     () {
       testWidgets(
-        'authenticated + incomplete onboarding renders PremiumOnboardingScreen, '
-        'never the legacy OnboardingScreen',
+        'authenticated + incomplete onboarding renders PremiumOnboardingScreen '
+        '(the only onboarding root; the legacy multi-step screen was removed)',
         (tester) async {
           SharedPreferences.setMockInitialValues({});
           final prefs = await SharedPreferences.getInstance();
@@ -234,7 +233,6 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(find.byType(PremiumOnboardingScreen), findsOneWidget);
-          expect(find.byType(OnboardingScreen), findsNothing);
           expect(find.byType(RootShell), findsNothing);
           expect(find.byType(PreAuthScreen), findsNothing);
         },
