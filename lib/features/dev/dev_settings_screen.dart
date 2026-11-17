@@ -27,7 +27,7 @@ class _DevSettingsScreenState extends ConsumerState<DevSettingsScreen> {
       await ref.read(onboardingStatusProvider.notifier).resetForDev();
       if (!mounted) return;
       // Pop back to the app root — AppGate re-reads the (now `false`)
-      // status and re-mounts OnboardingScreen from Step 1.
+      // status and re-mounts the Premium Onboarding flow from its first stage.
       Navigator.of(context).popUntil((route) => route.isFirst);
     } on ApiException catch (e) {
       if (!mounted) return;

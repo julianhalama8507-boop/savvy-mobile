@@ -14,7 +14,7 @@ import 'package:savvy/features/onboarding/state/onboarding_flow_controller.dart'
 ///
 /// A fixed-state stand-in seeds the controller with an already-confirmed
 /// baseline directly (bypassing `build()`'s local-cache read, same pattern
-/// `test/ready_step_test.dart` already uses for `ReadyStep`) so these
+/// `test/premium_ready_screen_test.dart` uses for `PremiumReadyScreen`) so these
 /// tests can call the real, non-overridden setter methods on it and
 /// observe whether the seeded confirmation survives.
 class _SeededFlowController extends OnboardingFlowController {

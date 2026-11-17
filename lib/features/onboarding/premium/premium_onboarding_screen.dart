@@ -14,8 +14,8 @@ import 'screens/nutrition_screens.dart';
 import 'screens/proof_and_ready_screens.dart';
 
 /// POL-57 Phase 5 — the authenticated, onboarding-incomplete root
-/// [AppGate] mounts, replacing the legacy multi-step `OnboardingScreen` for
-/// every user going through the normal Premium Onboarding V2 flow.
+/// [AppGate] mounts. It replaced the legacy multi-step `OnboardingScreen`
+/// (since removed) and is the only onboarding root.
 ///
 /// Owns navigation STAGE only (via [premiumOnboardingStageProvider]) —
 /// every canonical answer stays owned by [OnboardingFlowController] and

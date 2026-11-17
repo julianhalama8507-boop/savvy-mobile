@@ -370,7 +370,7 @@ abstract final class BodyProfileBounds {
 /// SPEC-011C correction (CTO finding 6): picking these items is a local
 /// selection only — the Inventory HTTP router is not registered on the
 /// current backend (out of scope for this SPEC), so nothing here is ever
-/// actually written to the fridge. [ReadyStep] must phrase this
+/// actually written to the fridge. Any summary of these picks must phrase this
 /// accordingly ("vorgemerkt", not "vorbereitet"/"hinzugefügt").
 class KickstartItem {
   const KickstartItem({

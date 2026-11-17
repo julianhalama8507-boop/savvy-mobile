@@ -35,11 +35,10 @@ import 'root_shell.dart';
 ///     [RootShell] behind a "Magic Transition": the onboarding slides away
 ///     and fades out while the dashboard fades/slides in underneath.
 ///
-///     The legacy multi-step `OnboardingScreen` is no longer reachable
-///     from here — POL-57 Phase 5 replaced it as the mandatory-onboarding
-///     destination for every authenticated, incomplete user. It may still
-///     exist in the repository (kept for now for compatibility/history/
-///     tests only) but [AppGate] never mounts it.
+///     The legacy multi-step onboarding (`OnboardingScreen` and its step
+///     widgets) was replaced by POL-57 Phase 5 as the mandatory-onboarding
+///     destination for every authenticated, incomplete user and has since
+///     been removed; [PremiumOnboardingScreen] is the only onboarding root.
 ///
 /// This widget — not `SavvyApp` — is the single place in the app that
 /// decides which root screen is on screen. A successful login/register

@@ -79,16 +79,15 @@ class OnboardingFlowState {
   /// Advancing to the next step is refused while the current step's
   /// canonical write hasn't actually succeeded.
   ///
-  /// Rendered in exactly one place ([OnboardingScreen]'s bottom bar) — the
-  /// per-step widgets (`BodyProfileStep`, `NutritionBaselineStep`, ...)
-  /// must NOT also render this themselves. An earlier revision did both,
-  /// which the CTO review flagged as duplicate error rendering (finding 7)
-  /// and a violation of the "Alive" principle's "one clear response per
-  /// action" rule.
+  /// Rendered once per Premium Onboarding V2 screen that performs a canonical
+  /// write (e.g. the body-profile / baseline screens in `nutrition_screens.dart`)
+  /// — a screen must not render it in two places. (The V1 multi-step screen that
+  /// used to render it in a shared bottom bar has been removed; the CTO review
+  /// finding 7 about duplicate error rendering still applies.)
   final String? stepError;
 
-  /// Error from a failed final `.../complete` submit. Also rendered only
-  /// in the bottom bar.
+  /// Error from a failed final `.../complete` submit. Rendered by the V2
+  /// `PremiumReadyScreen`.
   final String? submitError;
 
   /// The backend refused the completion because the active workspace holds no
@@ -103,8 +102,10 @@ class OnboardingFlowState {
 
   /// The real data-collecting steps — excludes the [OnboardingStep.welcome]/
   /// [OnboardingStep.ready] bookends. Six entries, matching the six
-  /// real steps enumerated on [OnboardingStep]'s doc comment. Used only by
-  /// [OnboardingProgressBar].
+  /// real steps enumerated on [OnboardingStep]'s doc comment. Only read by
+  /// [dataStepIndex]/[dataStepCount]/[dataProgress], which had a single UI
+  /// consumer (the removed V1 `OnboardingProgressBar`); today only tests use
+  /// them.
   static const _dataSteps = [
     OnboardingStep.setup,
     OnboardingStep.bodyProfile,
@@ -995,7 +996,7 @@ class OnboardingFlowController
   //
   // SPEC-011F: no invite/redemption domain exists end to end (see
   // OnboardingRepository's class doc comment) — there is no method here to
-  // call, and SyncStep no longer offers an action that would need one.
+  // call, and no onboarding UI offers an action that would need one.
 
   // --- Step: Kickstart ---------------------------------------------------------
 

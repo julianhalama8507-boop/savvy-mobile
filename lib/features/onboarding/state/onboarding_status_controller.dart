@@ -9,7 +9,7 @@ import '../data/onboarding_repository.dart';
 /// The single source of truth for the mandatory-onboarding router guard.
 ///
 /// [AppGate] watches this. `false` (or still loading) keeps the user on
-/// [OnboardingScreen]; `true` reveals [RootShell]. Nothing else in the app
+/// [PremiumOnboardingScreen]; `true` reveals [RootShell]. Nothing else in the app
 /// should read `has_completed_onboarding` directly — go through this
 /// provider so the gate and the funnel never disagree.
 class OnboardingStatusController extends AsyncNotifier<bool> {

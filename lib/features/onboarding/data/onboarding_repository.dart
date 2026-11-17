@@ -40,8 +40,8 @@ import '../models/onboarding_models.dart';
 /// *redeem* a link even if one were generated. That is not a partially-
 /// wired feature; it is a UI stub for a feature that does not exist end to
 /// end. Per the SPEC-011F correction, this repository no longer exposes a
-/// method for it at all — see `SyncStep` for the honest "not yet
-/// available" UI this replaced, which issues no network request.
+/// method for it at all. The honest "not yet available" UI that replaced it
+/// (the former V1 `SyncStep`, since removed) issued no network request.
 class OnboardingRepository {
   const OnboardingRepository(this._client);
 

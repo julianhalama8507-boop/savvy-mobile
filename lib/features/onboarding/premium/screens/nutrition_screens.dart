@@ -81,7 +81,7 @@ class NutritionGateScreen extends ConsumerWidget {
 
 /// Conditional subflow, part 1 — body-profile inputs, reusing the existing
 /// canonical setters/bounds (`OnboardingFlowController.setAge` etc.,
-/// `BodyProfileBounds`) exactly as the legacy `BodyProfileStep` does. No
+/// `BodyProfileBounds`) exactly as the former V1 `BodyProfileStep` did. No
 /// formula lives here — this only collects and persists the backend
 /// calculator's real inputs.
 class BodyProfileScreen extends ConsumerStatefulWidget {
