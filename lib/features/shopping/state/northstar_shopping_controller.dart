@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,8 +7,44 @@ import '../../../app/cross_world_refresh.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/utils/idempotency_key.dart';
 import '../../auth/state/session_controller.dart';
+import '../../commands/data/command_repository.dart';
+import '../../commands/models/command_models.dart';
 import '../data/northstar_shopping_repository.dart';
 import '../models/northstar_shopping_models.dart';
+
+/// What happened to a "remove this entry" request. Only [NorthstarRemoved]
+/// means the Need is gone; a refusal or a failure is never shown as success.
+sealed class NorthstarRemoveOutcome {
+  const NorthstarRemoveOutcome();
+}
+
+/// The backend cancelled the Need (or had already cancelled it: [replayed]).
+class NorthstarRemoved extends NorthstarRemoveOutcome {
+  const NorthstarRemoved({required this.replayed});
+  final bool replayed;
+}
+
+/// The backend understood the request and refused it (a plan-derived Need,
+/// not the person's to remove, already bought, no longer there).
+class NorthstarRemoveRefused extends NorthstarRemoveOutcome {
+  const NorthstarRemoveRefused(this.message);
+  final String message;
+}
+
+/// The request did not complete (offline, server error, forbidden).
+class NorthstarRemoveFailed extends NorthstarRemoveOutcome {
+  const NorthstarRemoveFailed(this.message);
+  final String message;
+}
+
+String _refusalText(String? reason) => switch (reason) {
+  'derived_need_requires_meal_change' =>
+    'Dieser Eintrag gehört zu einem geplanten Gericht. Ändere oder entferne das Gericht.',
+  'need_not_cancellable' => 'Diesen Eintrag kannst du nicht entfernen.',
+  'need_already_fulfilled' => 'Dieser Eintrag wurde schon gekauft.',
+  'focus_not_found' => 'Dieser Eintrag existiert nicht mehr.',
+  _ => 'Der Eintrag wurde nicht entfernt.',
+};
 
 /// UI state of the Northstar Shopping surface.
 ///
@@ -228,6 +265,70 @@ class NorthstarShoppingController
                 : AsyncValue.error(error, stack),
       );
     }
+  }
+
+  /// Idempotency key per Need whose removal did not end cleanly: a retry after
+  /// a timeout reuses it, so the backend answers "already cancelled" instead of
+  /// treating it as a new request.
+  final Map<String, String> _removeKeys = {};
+
+  /// Removes ONE manual Need through the existing `remove_shopping_item`
+  /// command - no second delete path. The backend alone decides whether the
+  /// Need may be removed (an open manual Need that is the household's or the
+  /// person's own; plan-derived Needs and other members' Needs are refused).
+  ///
+  /// After a real cancellation the list is re-read, so the entry disappears
+  /// because the backend no longer reports it - never optimistically.
+  Future<NorthstarRemoveOutcome> removeNeed(String needId) async {
+    final workspaceId = ref.read(activeWorkspaceIdProvider);
+    final key = _removeKeys.putIfAbsent(needId, generateIdempotencyKey);
+    final CommandExecutionResult result;
+    try {
+      result = await ref
+          .read(commandRepositoryProvider)
+          .execute(
+            workspaceId,
+            CommandExecuteRequest(
+              intent: const CommandIntent(
+                intentType: CommandIntentType.removeShoppingItem,
+                confidence: CommandConfidence.high,
+              ),
+              context: CommandContext(
+                surface: CommandSurface.shopping,
+                focusedShoppingNeedId: needId,
+              ),
+              idempotencyKey: key,
+              source: CommandSource.ui,
+              confirmed: true,
+            ),
+          );
+    } on ApiException catch (error) {
+      return NorthstarRemoveFailed(error.message);
+    } catch (_) {
+      return const NorthstarRemoveFailed(
+        'Der Eintrag konnte nicht entfernt werden.',
+      );
+    }
+    _removeKeys.remove(needId);
+    if (_disposed) {
+      return result.executed
+          ? NorthstarRemoved(replayed: result.replayed)
+          : NorthstarRemoveRefused(
+            _refusalText(result.preparation.resolutionReason),
+          );
+    }
+    // Either way the backend may know something the list does not (the Need
+    // was already gone, already bought): re-read it.
+    await refresh();
+    if (result.executed) {
+      if (!_disposed) {
+        unawaited(refreshAfterCommand(ref, CommandIntentType.removeShoppingItem));
+      }
+      return NorthstarRemoved(replayed: result.replayed);
+    }
+    return NorthstarRemoveRefused(
+      _refusalText(result.preparation.resolutionReason),
+    );
   }
 
   /// Confirms the ticked rows as one idempotent shopping trip.

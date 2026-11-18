@@ -138,6 +138,9 @@ class NorthstarShoppingScreen extends ConsumerWidget {
                                 state: state,
                                 onToggle: controller.toggleSelected,
                                 onConfirmPrice: controller.setConfirmedTotal,
+                                onRemove:
+                                    (item) =>
+                                        _removeItem(context, controller, item),
                               ),
                     ),
               ),
@@ -354,18 +357,73 @@ class _EmptyShopping extends StatelessWidget {
   }
 }
 
+/// The one row a "Entfernen" may be offered on: it is made of EXACTLY ONE
+/// Need and the backend says the person may remove it (an open manual Need,
+/// the household's or their own). A row that sums up several Needs gets no
+/// action: there is no single entry to remove, and none is ever picked for
+/// the person.
+bool canRemoveRow(NorthstarProjectionItem item) =>
+    item.allocations.length == 1 && item.allocations.single.removable;
+
+/// Asks, then removes the row's single Need through the existing command.
+/// Only a real cancellation is reported as removed; a refusal or a failure is
+/// shown as exactly that.
+Future<void> _removeItem(
+  BuildContext context,
+  NorthstarShoppingController controller,
+  NorthstarProjectionItem item,
+) async {
+  if (!canRemoveRow(item)) return;
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder:
+        (dialogContext) => AlertDialog(
+          title: const Text('Entfernen?'),
+          content: Text('„${item.displayName}“ von der Einkaufsliste entfernen?'),
+          actions: [
+            TextButton(
+              key: const Key('northstar-remove-cancel'),
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Abbrechen'),
+            ),
+            FilledButton(
+              key: const Key('northstar-remove-confirm'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Entfernen'),
+            ),
+          ],
+        ),
+  );
+  if (confirmed != true) return;
+  final outcome = await controller.removeNeed(item.allocations.single.needId);
+  if (!context.mounted) return;
+  final (message, failed) = switch (outcome) {
+    NorthstarRemoved() => ('„${item.displayName}“ entfernt.', false),
+    NorthstarRemoveRefused(:final message) => (message, true),
+    NorthstarRemoveFailed(:final message) => (message, true),
+  };
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(message),
+      backgroundColor: failed ? AppColors.error : null,
+    ),
+  );
+}
+
 class _ProjectionList extends StatelessWidget {
   const _ProjectionList({
     required this.projection,
     required this.state,
     required this.onToggle,
     required this.onConfirmPrice,
+    required this.onRemove,
   });
 
   final NorthstarShoppingProjection projection;
   final NorthstarShoppingState state;
   final ValueChanged<String> onToggle;
   final void Function(String projectionKey, double? total) onConfirmPrice;
+  final ValueChanged<NorthstarProjectionItem> onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -392,6 +450,7 @@ class _ProjectionList extends StatelessWidget {
               onToggle(item.projectionKey);
             },
             onConfirmPrice: (total) => onConfirmPrice(item.projectionKey, total),
+            onRemove: canRemoveRow(item) ? () => onRemove(item) : null,
           ),
         );
       }
@@ -467,6 +526,7 @@ class _ProjectionRow extends StatelessWidget {
     required this.confirmedTotal,
     required this.onToggle,
     required this.onConfirmPrice,
+    this.onRemove,
   });
 
   final NorthstarProjectionItem item;
@@ -477,6 +537,10 @@ class _ProjectionRow extends StatelessWidget {
   final double? confirmedTotal;
   final VoidCallback onToggle;
   final ValueChanged<double?> onConfirmPrice;
+
+  /// Non-null only for a row made of exactly one removable Need (see
+  /// [canRemoveRow]): shows the "Entfernen" action.
+  final VoidCallback? onRemove;
 
   Future<void> _editPrice(BuildContext context) async {
     final result = await showDialog<_PriceEdit>(
@@ -556,6 +620,27 @@ class _ProjectionRow extends StatelessWidget {
                             child: Align(
                               alignment: Alignment.centerLeft,
                               child: _HouseholdBadge(accent: accent),
+                            ),
+                          ),
+                        if (onRemove != null)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                              key: Key('northstar-remove-${item.projectionKey}'),
+                              style: TextButton.styleFrom(
+                                foregroundColor: AppColors.textSecondary,
+                                minimumSize: const Size(48, 44),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                ),
+                                tapTargetSize: MaterialTapTargetSize.padded,
+                              ),
+                              onPressed: enabled ? onRemove : null,
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                size: 18,
+                              ),
+                              label: const Text('Entfernen'),
                             ),
                           ),
                       ],

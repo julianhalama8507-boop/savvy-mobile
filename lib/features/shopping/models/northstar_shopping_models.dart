@@ -104,6 +104,7 @@ class ProjectionAllocation {
     required this.amount,
     required this.unit,
     this.presence = false,
+    this.removable = false,
   });
 
   final String needId;
@@ -119,6 +120,12 @@ class ProjectionAllocation {
   /// amount and never shown.
   final bool presence;
 
+  /// The backend's display hint: the `remove_shopping_item` command would
+  /// cancel THIS Need for the person (an open manual Need that is the
+  /// household's or their own). It is never true for a plan/recipe-derived
+  /// Need or another member's Need. Absent = `false`: nothing is offered.
+  final bool removable;
+
   factory ProjectionAllocation.fromJson(Object? raw) {
     final j = _map(raw, 'allocation');
     return ProjectionAllocation(
@@ -127,6 +134,7 @@ class ProjectionAllocation {
       amount: _number(j, 'amount'),
       unit: _string(j, 'unit'),
       presence: _optBool(j, 'presence') ?? false,
+      removable: _optBool(j, 'removable') ?? false,
     );
   }
 }
