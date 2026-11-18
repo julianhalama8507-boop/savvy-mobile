@@ -60,10 +60,9 @@ class ShoppingScreen extends ConsumerWidget {
           // are replaced by ONE "Einkauf erfassen" entry point — the
           // unified Capture Purchase flow, whose barcode input method now
           // goes through the canonical `/purchases/{workspace_id}` command
-          // instead of the legacy endpoint. See
-          // `widgets/barcode_purchase_sheet.dart`'s module docstring for
-          // why that legacy sheet/endpoint is deliberately left in place,
-          // unreferenced, rather than deleted.
+          // instead of the legacy endpoint. The legacy barcode sheet has
+          // since been removed; the endpoint and
+          // `ShoppingController.purchaseByBarcode` are deliberately kept.
           PopupMenuButton<String>(
             tooltip: 'Weitere Aktionen',
             onSelected: (value) {

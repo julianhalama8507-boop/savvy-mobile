@@ -2,7 +2,7 @@ import 'dart:math';
 
 /// Generates a random RFC-4122 v4 UUID string, e.g. for a client-side
 /// idempotency key on a mutating request that performs a real multi-domain
-/// effect (see `barcode_purchase_sheet.dart`).
+/// effect (e.g. `ShoppingRepository.barcodePurchase`, the purchase capture flow).
 ///
 /// No `uuid` package is added for this — a cryptographically random v4
 /// UUID is a few lines with `dart:math`'s `Random.secure()`, and this is

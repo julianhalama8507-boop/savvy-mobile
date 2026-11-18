@@ -233,8 +233,9 @@ class ShoppingRepository {
   /// as one transaction and this call returns the canonical result.
   ///
   /// [idempotencyKey] must be the SAME value across retries of the same
-  /// confirmed purchase attempt (see `barcode_purchase_sheet.dart`) — a
-  /// fresh key is only ever generated for a new scan-confirm flow.
+  /// confirmed purchase attempt (the former barcode sheet, since removed,
+  /// held one key per scan-confirm flow) — a fresh key is only ever
+  /// generated for a new scan-confirm flow.
   /// [barcode] is informational only; the backend never re-resolves it
   /// against a product-lookup provider.
   Future<BarcodePurchaseResult> barcodePurchase(
