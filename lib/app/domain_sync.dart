@@ -25,7 +25,17 @@ Future<void> syncAllDomains(Ref ref) async {
   await Future.wait<void>([
     ref.read(todayControllerProvider.notifier).refresh(),
     ref.read(inventoryControllerProvider.notifier).refresh(),
-    ref.read(shoppingControllerProvider.notifier).refresh(),
+    // Legacy Shopping list: `autoDispose`, and read by exactly one live UI
+    // (the purchase line edit sheet's "matches your list" pills; the legacy
+    // ShoppingScreen has no entry point anymore). `.notifier` on a provider
+    // nobody listens to would CREATE it (one build) and then refresh it (a
+    // second build): four GETs (`/prioritized` + `/plan`, twice) for state no
+    // widget reads. So only a resident controller is refreshed. A consumer that
+    // opens later builds fresh data itself, and the legacy flows that mutate
+    // through the controller (Quick Add, apply-plan, reserve profiles) call
+    // this from inside it, i.e. while it exists.
+    if (ref.exists(shoppingControllerProvider))
+      ref.read(shoppingControllerProvider.notifier).refresh(),
     ref.read(financeControllerProvider.notifier).refresh(),
     ref.read(householdControllerProvider.notifier).refresh(),
     // Single truth: the Northstar Shopping projection (what the World Card

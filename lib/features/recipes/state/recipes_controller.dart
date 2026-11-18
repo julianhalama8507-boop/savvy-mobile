@@ -146,7 +146,10 @@ class RecipesController extends AutoDisposeAsyncNotifier<List<Recipe>> {
         );
     await Future.wait<void>([
       ref.read(todayControllerProvider.notifier).refresh(),
-      ref.read(shoppingControllerProvider.notifier).refresh(),
+      // Legacy list: only when something is actually showing it (see
+      // `syncAllDomains`); creating it just to refresh it costs four GETs.
+      if (ref.exists(shoppingControllerProvider))
+        ref.read(shoppingControllerProvider.notifier).refresh(),
     ]);
   }
 }
