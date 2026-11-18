@@ -350,24 +350,30 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                 ),
               ),
               const SizedBox(height: 16),
-              Text('KATEGORIE', style: theme.textTheme.labelMedium),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final category in quickAddCategories)
-                    _CategoryPill(
-                      label: category,
-                      selected: category == _category,
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        setState(() => _category = category);
-                      },
-                    ),
-                ],
-              ),
-              const SizedBox(height: 16),
+              // The category only matters for the pantry (storage location /
+              // inventory category). A shopping-list Need carries none, so the
+              // pills would be a control without effect there. The selection is
+              // kept in state, so switching back restores it.
+              if (_target == QuickAddTarget.inventory) ...[
+                Text('KATEGORIE', style: theme.textTheme.labelMedium),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final category in quickAddCategories)
+                      _CategoryPill(
+                        label: category,
+                        selected: category == _category,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() => _category = category);
+                        },
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+              ],
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
