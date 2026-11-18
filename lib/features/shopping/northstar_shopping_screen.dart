@@ -11,6 +11,7 @@ import '../../core/design/world_palette.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/async_view.dart';
 import '../../core/widgets/world_surface_card.dart';
+import '../auth/state/session_controller.dart';
 import '../capture/capture_navigation.dart';
 import 'models/northstar_shopping_models.dart';
 import 'shopping_urgency.dart';
@@ -93,6 +94,9 @@ class NorthstarShoppingScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(northstarShoppingControllerProvider);
     final controller = ref.read(northstarShoppingControllerProvider.notifier);
+    // Only used to word "Ich" vs "Haushalt" on the entries of an aggregated
+    // row; absent (no session) it simply is not worded as "Ich".
+    final viewerId = ref.watch(sessionControllerProvider).valueOrNull?.userId;
 
     return WorldCardFullscreenPage(
       accent: SavvyWorld.shopping.accent,
@@ -138,9 +142,14 @@ class NorthstarShoppingScreen extends ConsumerWidget {
                                 state: state,
                                 onToggle: controller.toggleSelected,
                                 onConfirmPrice: controller.setConfirmedTotal,
+                                viewerId: viewerId,
                                 onRemove:
-                                    (item) =>
-                                        _removeItem(context, controller, item),
+                                    (item) => _removeItem(
+                                      context,
+                                      controller,
+                                      item,
+                                      viewerId: viewerId,
+                                    ),
                               ),
                     ),
               ),
@@ -357,29 +366,121 @@ class _EmptyShopping extends StatelessWidget {
   }
 }
 
-/// The one row a "Entfernen" may be offered on: it is made of EXACTLY ONE
-/// Need and the backend says the person may remove it (an open manual Need,
-/// the household's or their own). A row that sums up several Needs gets no
-/// action: there is no single entry to remove, and none is ever picked for
-/// the person.
-bool canRemoveRow(NorthstarProjectionItem item) =>
-    item.allocations.length == 1 && item.allocations.single.removable;
+/// One entry of an AGGREGATED row (a Need) the person may explicitly pick to
+/// remove, with the only facts shown about it: amount, unit and whose it is.
+class RemovalChoice {
+  const RemovalChoice({required this.allocation, required this.label});
+  final ProjectionAllocation allocation;
+  final String label;
+}
 
-/// Asks, then removes the row's single Need through the existing command.
-/// Only a real cancellation is reported as removed; a refusal or a failure is
-/// shown as exactly that.
+/// How an entry of an aggregated row is told apart: "2000 ml · Haushalt",
+/// "500 g · Ich". Only the amount (as shown), the unit and the ownership - no
+/// name, no origin, nothing about another member. A presence need ("a spice is
+/// missing") has no purchase amount of its own and reads "fehlt".
+String removalEntryLabel(ProjectionAllocation a, {required int? viewerId}) {
+  final who =
+      a.ownerId == null ? 'Haushalt' : (a.ownerId == viewerId ? 'Ich' : 'Mitglied');
+  final what =
+      a.presence ? 'fehlt' : '${formatShoppingAmount(a.amount)} ${a.unit}';
+  return '$what · $who';
+}
+
+/// The entries of an aggregated row the person may pick from: only those the
+/// backend marks removable (never a plan/recipe-derived Need, never another
+/// member's) AND that can be told apart from every other removable entry. Two
+/// entries that read the same would force a guess which one is meant - such
+/// entries are not offered ([hiddenIndistinguishable]), none is ever chosen
+/// for the person.
+({List<RemovalChoice> choices, bool hiddenIndistinguishable}) removalChoices(
+  NorthstarProjectionItem item, {
+  required int? viewerId,
+}) {
+  final byLabel = <String, List<ProjectionAllocation>>{};
+  for (final a in item.allocations.where((a) => a.removable)) {
+    byLabel.putIfAbsent(removalEntryLabel(a, viewerId: viewerId), () => []).add(a);
+  }
+  final choices = <RemovalChoice>[
+    for (final e in byLabel.entries)
+      if (e.value.length == 1)
+        RemovalChoice(allocation: e.value.single, label: e.key),
+  ];
+  return (
+    choices: choices,
+    hiddenIndistinguishable: byLabel.values.any((v) => v.length > 1),
+  );
+}
+
+/// Whether a "Entfernen" may be offered on this row:
+///  * a row made of EXACTLY ONE Need: when the backend says the person may
+///    remove it (an open manual Need, the household's or their own);
+///  * an aggregated row (several Needs): when at least one entry can be picked
+///    explicitly (see [removalChoices]). Which one is always the person's
+///    decision.
+bool canRemoveRow(NorthstarProjectionItem item, {int? viewerId}) =>
+    item.allocations.length == 1
+        ? item.allocations.single.removable
+        : removalChoices(item, viewerId: viewerId).choices.isNotEmpty;
+
+/// Asks (for an aggregated row: which entry), then removes the chosen Need
+/// through the existing command. Only a real cancellation is reported as
+/// removed; a refusal or a failure is shown as exactly that.
 Future<void> _removeItem(
   BuildContext context,
   NorthstarShoppingController controller,
-  NorthstarProjectionItem item,
-) async {
-  if (!canRemoveRow(item)) return;
+  NorthstarProjectionItem item, {
+  required int? viewerId,
+}) async {
+  if (!canRemoveRow(item, viewerId: viewerId)) return;
+  final String needId;
+  String? entryLabel;
+  if (item.allocations.length == 1) {
+    needId = item.allocations.single.needId;
+  } else {
+    final picks = removalChoices(item, viewerId: viewerId);
+    final picked = await showDialog<RemovalChoice>(
+      context: context,
+      builder:
+          (dialogContext) => SimpleDialog(
+            title: Text('Welchen Eintrag entfernen? („${item.displayName}“)'),
+            children: [
+              for (final choice in picks.choices)
+                SimpleDialogOption(
+                  key: Key('northstar-remove-pick-${choice.allocation.needId}'),
+                  onPressed: () => Navigator.of(dialogContext).pop(choice),
+                  child: Text(choice.label),
+                ),
+              if (picks.hiddenIndistinguishable)
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(24, 8, 24, 8),
+                  child: Text(
+                    'Gleich aussehende Einträge lassen sich hier nicht einzeln entfernen.',
+                    key: Key('northstar-remove-indistinguishable'),
+                  ),
+                ),
+              SimpleDialogOption(
+                key: const Key('northstar-remove-pick-cancel'),
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Abbrechen'),
+              ),
+            ],
+          ),
+    );
+    if (picked == null) return;
+    needId = picked.allocation.needId;
+    entryLabel = picked.label;
+  }
+  if (!context.mounted) return;
   final confirmed = await showDialog<bool>(
     context: context,
     builder:
         (dialogContext) => AlertDialog(
           title: const Text('Entfernen?'),
-          content: Text('„${item.displayName}“ von der Einkaufsliste entfernen?'),
+          content: Text(
+            entryLabel == null
+                ? '„${item.displayName}“ von der Einkaufsliste entfernen?'
+                : '„${item.displayName}“ ($entryLabel) von der Einkaufsliste entfernen?',
+          ),
           actions: [
             TextButton(
               key: const Key('northstar-remove-cancel'),
@@ -395,7 +496,7 @@ Future<void> _removeItem(
         ),
   );
   if (confirmed != true) return;
-  final outcome = await controller.removeNeed(item.allocations.single.needId);
+  final outcome = await controller.removeNeed(needId);
   if (!context.mounted) return;
   final (message, failed) = switch (outcome) {
     NorthstarRemoved() => ('„${item.displayName}“ entfernt.', false),
@@ -417,6 +518,7 @@ class _ProjectionList extends StatelessWidget {
     required this.onToggle,
     required this.onConfirmPrice,
     required this.onRemove,
+    required this.viewerId,
   });
 
   final NorthstarShoppingProjection projection;
@@ -424,6 +526,7 @@ class _ProjectionList extends StatelessWidget {
   final ValueChanged<String> onToggle;
   final void Function(String projectionKey, double? total) onConfirmPrice;
   final ValueChanged<NorthstarProjectionItem> onRemove;
+  final int? viewerId;
 
   @override
   Widget build(BuildContext context) {
@@ -450,7 +553,10 @@ class _ProjectionList extends StatelessWidget {
               onToggle(item.projectionKey);
             },
             onConfirmPrice: (total) => onConfirmPrice(item.projectionKey, total),
-            onRemove: canRemoveRow(item) ? () => onRemove(item) : null,
+            onRemove:
+                canRemoveRow(item, viewerId: viewerId)
+                    ? () => onRemove(item)
+                    : null,
           ),
         );
       }
@@ -538,8 +644,9 @@ class _ProjectionRow extends StatelessWidget {
   final VoidCallback onToggle;
   final ValueChanged<double?> onConfirmPrice;
 
-  /// Non-null only for a row made of exactly one removable Need (see
-  /// [canRemoveRow]): shows the "Entfernen" action.
+  /// Non-null only when the row may offer "Entfernen" (see [canRemoveRow]):
+  /// one removable Need, or an aggregated row with an entry the person can
+  /// pick explicitly.
   final VoidCallback? onRemove;
 
   Future<void> _editPrice(BuildContext context) async {
