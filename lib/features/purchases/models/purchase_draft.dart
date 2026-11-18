@@ -66,6 +66,7 @@ class PurchaseDraftLine {
     this.isMealPrep,
     this.ownership = const ItemOwnership(),
     this.fulfillsShoppingListItemId,
+    this.fulfillsShoppingNeedId,
     this.kind = PurchaseLineKind.product,
     this.confidence = PurchaseLineConfidence.unknown,
     this.exclusionReason,
@@ -150,7 +151,16 @@ class PurchaseDraftLine {
   final String? storageLocation; // 'fridge' | 'pantry' | 'freezer' | null
   final bool? isMealPrep;
   final ItemOwnership ownership;
+
+  /// The person's explicit "this line IS that LEGACY list row" (never both
+  /// references on one line - see [fulfillsShoppingNeedId]).
   final int? fulfillsShoppingListItemId;
+
+  /// The person's explicit "this line IS that Need" - the `need_id` of a
+  /// Northstar row made of exactly ONE Need. Mutually exclusive with
+  /// [fulfillsShoppingListItemId]; the backend books the Need's fulfilment in
+  /// the same transaction as the purchase.
+  final String? fulfillsShoppingNeedId;
 
   final PurchaseLineKind kind;
   final PurchaseLineConfidence confidence;
@@ -210,6 +220,8 @@ class PurchaseDraftLine {
     ItemOwnership? ownership,
     int? fulfillsShoppingListItemId,
     bool clearFulfillsShoppingListItemId = false,
+    String? fulfillsShoppingNeedId,
+    bool clearFulfillsShoppingNeedId = false,
     bool? userInclusionOverride,
     bool clearUserInclusionOverride = false,
     String? memorySource,
@@ -244,6 +256,9 @@ class PurchaseDraftLine {
       fulfillsShoppingListItemId: clearFulfillsShoppingListItemId
           ? null
           : (fulfillsShoppingListItemId ?? this.fulfillsShoppingListItemId),
+      fulfillsShoppingNeedId: clearFulfillsShoppingNeedId
+          ? null
+          : (fulfillsShoppingNeedId ?? this.fulfillsShoppingNeedId),
       kind: kind,
       confidence: confidence,
       exclusionReason: exclusionReason,
@@ -307,6 +322,8 @@ class PurchaseDraftLine {
         ...ownership.toRequestJson(),
         if (fulfillsShoppingListItemId != null)
           'fulfills_shopping_list_item_id': fulfillsShoppingListItemId,
+        if (fulfillsShoppingNeedId != null)
+          'fulfills_shopping_need_id': fulfillsShoppingNeedId,
         if (reconcilesPurchaseLineId != null)
           'reconciles_purchase_line_id': reconcilesPurchaseLineId,
         if (boughtInAddition) 'bought_in_addition': true,

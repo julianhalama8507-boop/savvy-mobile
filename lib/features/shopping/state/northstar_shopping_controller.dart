@@ -90,6 +90,14 @@ final northstarShoppingControllerProvider = NotifierProvider.autoDispose<
   NorthstarShoppingState
 >(NorthstarShoppingController.new);
 
+/// The scope the NEXT Northstar Shopping controller starts in, set by a flow
+/// that wants the list opened on "Haushalt" while the controller is not
+/// resident (a household Quick Add made from the Kitchen). Consumed (cleared)
+/// by [NorthstarShoppingController.build]; a resident controller is switched
+/// directly through [NorthstarShoppingController.showScope] instead.
+final northstarPendingScopeProvider =
+    StateProvider<NorthstarShoppingScope?>((ref) => null);
+
 class NorthstarShoppingController
     extends AutoDisposeNotifier<NorthstarShoppingState> {
   bool _disposed = false;
@@ -108,14 +116,28 @@ class NorthstarShoppingController
   NorthstarShoppingState build() {
     _disposed = false;
     ref.onDispose(() => _disposed = true);
+    final pending = ref.read(northstarPendingScopeProvider);
+    if (pending != null) {
+      // One-shot: the request is honoured once, then forgotten.
+      Future.microtask(() {
+        if (!_disposed) ref.read(northstarPendingScopeProvider.notifier).state = null;
+      });
+    }
     Future.microtask(() => _load());
-    return const NorthstarShoppingState(
-      scope: NorthstarShoppingScope.personal,
-      projection: AsyncValue.loading(),
+    return NorthstarShoppingState(
+      scope: pending ?? NorthstarShoppingScope.personal,
+      projection: const AsyncValue.loading(),
     );
   }
 
   Future<void> refresh() => _load(silent: true);
+
+  /// Opens [scope] and brings it up to date: switches to it, or - when it is
+  /// already the one showing - refreshes it.
+  Future<void> showScope(NorthstarShoppingScope scope) async {
+    if (state.scope == scope) return refresh();
+    await setScope(scope);
+  }
 
   Future<void> setScope(NorthstarShoppingScope scope) async {
     if (scope == state.scope) return;

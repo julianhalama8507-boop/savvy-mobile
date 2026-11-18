@@ -153,6 +153,7 @@ class NorthstarProjectionItem {
     required this.allocations,
     this.presenceOnly = false,
     this.ingredientKind,
+    this.priceSource,
   });
 
   final String projectionKey;
@@ -181,6 +182,11 @@ class NorthstarProjectionItem {
 
   /// `spice` | `pantry` for a presence-only row, else `null`.
   final String? ingredientKind;
+
+  /// Where [estimatedTotalPrice] comes from: `catalog`, `user_estimate` (the
+  /// person's own Quick Add estimate) or `null`. BOTH are estimates - the UI
+  /// always shows them as "ca." and neither is ever sent as a paid price.
+  final String? priceSource;
 
   /// The confirmed package this row is bought in, or `false` when the package
   /// size is unknown (it is never assumed).
@@ -215,6 +221,53 @@ class NorthstarProjectionItem {
       ),
       presenceOnly: _optBool(j, 'presence_only') ?? false,
       ingredientKind: _optString(j, 'ingredient_kind'),
+      priceSource: _optString(j, 'price_source'),
+    );
+  }
+}
+
+/// The answer of `POST /shopping/{ws}/needs`: the household Need a Quick Add
+/// created (or, on a retry with the same key, the one it had already created).
+class NorthstarManualNeed {
+  const NorthstarManualNeed({
+    required this.id,
+    required this.productKey,
+    required this.displayName,
+    required this.amount,
+    required this.unit,
+    required this.ownerId,
+    required this.visibilityTag,
+    required this.estimatedTotalPrice,
+    required this.replayed,
+  });
+
+  final String id;
+  final String productKey;
+  final String displayName;
+  final double amount;
+  final String unit;
+
+  /// `null` = household-owned.
+  final int? ownerId;
+  final String visibilityTag;
+
+  /// The person's own estimate for the whole amount - display-only, never a
+  /// paid price.
+  final double? estimatedTotalPrice;
+  final bool replayed;
+
+  factory NorthstarManualNeed.fromJson(Object? raw) {
+    final j = _map(raw, 'manual need');
+    return NorthstarManualNeed(
+      id: _string(j, 'id'),
+      productKey: _string(j, 'product_key'),
+      displayName: _string(j, 'display_name'),
+      amount: _number(j, 'amount'),
+      unit: _string(j, 'unit'),
+      ownerId: _optInt(j, 'owner_id'),
+      visibilityTag: _string(j, 'visibility_tag'),
+      estimatedTotalPrice: _optNumber(j, 'estimated_total_price'),
+      replayed: _bool(j, 'replayed'),
     );
   }
 }

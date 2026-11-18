@@ -1,11 +1,49 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/navigation.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/idempotency_key.dart';
+import '../auth/state/session_controller.dart';
 import '../kitchen/state/inventory_controller.dart';
-import '../shopping/state/shopping_controller.dart';
+import '../shopping/data/northstar_shopping_repository.dart';
+import '../shopping/models/northstar_shopping_models.dart';
+import '../shopping/state/northstar_shopping_controller.dart';
+import '../today/state/today_controller.dart';
+
+/// How long the idempotency key of a Quick Add save that did not end cleanly
+/// (a timeout: the Need may or may not exist) is reused for the identical
+/// entry. A retry inside this window returns the Need the first attempt
+/// created instead of creating a second one.
+const Duration kQuickAddKeyLifetime = Duration(minutes: 10);
+
+/// Remembers the idempotency key per exact entry (workspace + name + amount +
+/// unit + estimate). Same entry -> same key; a changed entry is a different
+/// request and gets a fresh key; a confirmed save forgets its key.
+class QuickAddAttemptKeys {
+  final Map<String, ({String key, DateTime at})> _byEntry = {};
+
+  String keyFor(String entrySignature, {DateTime? now}) {
+    final at = now ?? DateTime.now();
+    final known = _byEntry[entrySignature];
+    if (known != null && at.difference(known.at) < kQuickAddKeyLifetime) {
+      return known.key;
+    }
+    final key = generateIdempotencyKey();
+    _byEntry[entrySignature] = (key: key, at: at);
+    return key;
+  }
+
+  void done(String entrySignature) => _byEntry.remove(entrySignature);
+}
+
+final quickAddAttemptKeysProvider = Provider<QuickAddAttemptKeys>(
+  (ref) => QuickAddAttemptKeys(),
+);
 
 /// SPEC-003.1, Module B — Test-Enablement via Quick-Add.
 ///
@@ -125,6 +163,27 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
     return double.tryParse(normalized) ?? fallback;
   }
 
+  /// After a household Quick Add: open the existing Shopping list on the
+  /// "Haushalt" tab and bring it up to date (Today's tile reads the same
+  /// controller). A resident controller is switched directly; otherwise the
+  /// next one starts on "Haushalt".
+  void _revealHouseholdList() {
+    ref.read(selectedTabProvider.notifier).select(SavvyTab.shopping);
+    if (ref.exists(northstarShoppingControllerProvider)) {
+      unawaited(
+        ref
+            .read(northstarShoppingControllerProvider.notifier)
+            .showScope(NorthstarShoppingScope.household),
+      );
+    } else {
+      ref.read(northstarPendingScopeProvider.notifier).state =
+          NorthstarShoppingScope.household;
+    }
+    if (ref.exists(todayControllerProvider)) {
+      unawaited(ref.read(todayControllerProvider.notifier).refresh());
+    }
+  }
+
   Future<void> _save() async {
     final name = _name.text.trim();
     if (name.isEmpty) {
@@ -161,15 +220,26 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                 pricePerUnit: amount <= 0 ? price : price / amount,
               );
         case QuickAddTarget.shoppingList:
+          // A household-owned Need on the list the Northstar surface shows
+          // (the legacy list row was invisible there). The price stays
+          // optional: empty = none; it is the person's own ESTIMATE for the
+          // whole amount and is never booked as a purchase or an expense.
+          final workspaceId = ref.read(activeWorkspaceIdProvider);
+          final estimate = _price.text.trim().isEmpty ? null : price;
+          final entry = '$workspaceId|$name|$amount|$_unit|${estimate ?? '-'}';
+          final keys = ref.read(quickAddAttemptKeysProvider);
           await ref
-              .read(shoppingControllerProvider.notifier)
-              .addManualItem(
+              .read(northstarShoppingRepositoryProvider)
+              .createManualNeed(
+                workspaceId,
                 itemName: name,
-                category: _category,
                 amount: amount,
                 unit: _unit,
-                estPrice: price,
+                idempotencyKey: keys.keyFor(entry),
+                estimatedTotalPrice: estimate,
               );
+          keys.done(entry);
+          _revealHouseholdList();
       }
       if (!mounted) return;
       HapticFeedback.lightImpact();

@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../auth/state/session_controller.dart';
 import '../../household/models/household_models.dart';
+import '../../shopping/models/northstar_shopping_models.dart';
 import '../../shopping/models/shopping_models.dart';
+import '../../shopping/state/northstar_shopping_controller.dart';
 import '../../shopping/state/shopping_controller.dart';
 import '../models/purchase_draft.dart';
 import '../state/purchase_draft_controller.dart';
@@ -70,6 +72,7 @@ class _PurchaseLineFormState extends ConsumerState<_PurchaseLineForm> {
   late String _packUnit;
   bool? _isFood;
   int? _fulfillsShoppingListItemId;
+  String? _fulfillsShoppingNeedId; // never set together with the legacy id
   late ItemOwnership _ownership;
   DateTime? _expiration;
   late bool _expirationIsEstimate;
@@ -95,6 +98,7 @@ class _PurchaseLineFormState extends ConsumerState<_PurchaseLineForm> {
         : _kPackageUnits.first;
     _isFood = line?.isFood;
     _fulfillsShoppingListItemId = line?.fulfillsShoppingListItemId;
+    _fulfillsShoppingNeedId = line?.fulfillsShoppingNeedId;
     _ownership = line?.ownership ?? const ItemOwnership();
     _expiration = line?.expirationDate;
     _expirationIsEstimate = line?.expirationIsEstimate ?? false;
@@ -176,6 +180,7 @@ class _PurchaseLineFormState extends ConsumerState<_PurchaseLineForm> {
         isFood: _isFood,
         ownership: _ownership,
         fulfillsShoppingListItemId: _fulfillsShoppingListItemId,
+        fulfillsShoppingNeedId: _fulfillsShoppingNeedId,
         expirationDate: _expiration,
       );
     } else {
@@ -198,6 +203,8 @@ class _PurchaseLineFormState extends ConsumerState<_PurchaseLineForm> {
           ownership: _ownership,
           fulfillsShoppingListItemId: _fulfillsShoppingListItemId,
           clearFulfillsShoppingListItemId: _fulfillsShoppingListItemId == null,
+          fulfillsShoppingNeedId: _fulfillsShoppingNeedId,
+          clearFulfillsShoppingNeedId: _fulfillsShoppingNeedId == null,
           userInclusionOverride: true,
           expirationDate: _expiration,
           expirationIsEstimate: _expirationIsEstimate,
@@ -234,11 +241,31 @@ class _PurchaseLineFormState extends ConsumerState<_PurchaseLineForm> {
     }).toList();
   }
 
+  /// Northstar rows this line may be attached to: the row must be made of
+  /// EXACTLY ONE Need - an aggregated row (several Needs of one product) has
+  /// no single Need to attach a line to, and none is ever picked for the
+  /// person. The Need's own product identity is checked by the backend.
+  List<({String needId, String label})> _possibleNeedMatches() {
+    final query = _name.text.trim().toLowerCase();
+    if (query.length < 2) return const [];
+    final items =
+        ref.watch(northstarShoppingControllerProvider).projection.valueOrNull?.items ??
+            const <NorthstarProjectionItem>[];
+    return [
+      for (final i in items)
+        if (i.allocations.length == 1 &&
+            (i.displayName.toLowerCase().contains(query) ||
+                query.contains(i.displayName.toLowerCase())))
+          (needId: i.allocations.single.needId, label: i.displayName),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     final matches = _possibleShoppingMatches(context);
+    final needMatches = _possibleNeedMatches();
     final currentUserId = ref.watch(activeUserIdProvider);
 
     return SafeArea(
@@ -485,7 +512,7 @@ class _PurchaseLineFormState extends ConsumerState<_PurchaseLineForm> {
                   ),
                 ],
               ),
-              if (matches.isNotEmpty) ...[
+              if (matches.isNotEmpty || needMatches.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 Text('PASST ZU DEINER EINKAUFSLISTE', style: theme.textTheme.labelMedium),
                 const SizedBox(height: 8),
@@ -493,6 +520,8 @@ class _PurchaseLineFormState extends ConsumerState<_PurchaseLineForm> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
+                    // Legacy list rows: exactly as before (never hidden because a
+                    // Need has a similar name - they are separate entries).
                     for (final m in matches)
                       _Pill(
                         label: m.itemName,
@@ -500,10 +529,26 @@ class _PurchaseLineFormState extends ConsumerState<_PurchaseLineForm> {
                         icon: Icons.checklist_rounded,
                         onTap: () {
                           HapticFeedback.selectionClick();
-                          setState(
-                            () => _fulfillsShoppingListItemId =
-                                _fulfillsShoppingListItemId == m.id ? null : m.id,
-                          );
+                          setState(() {
+                            final selecting = _fulfillsShoppingListItemId != m.id;
+                            _fulfillsShoppingListItemId = selecting ? m.id : null;
+                            if (selecting) _fulfillsShoppingNeedId = null; // one reference per line
+                          });
+                        },
+                      ),
+                    // Needs the Northstar list shows (one Need per row).
+                    for (final n in needMatches)
+                      _Pill(
+                        label: n.label,
+                        selected: _fulfillsShoppingNeedId == n.needId,
+                        icon: Icons.shopping_cart_outlined,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() {
+                            final selecting = _fulfillsShoppingNeedId != n.needId;
+                            _fulfillsShoppingNeedId = selecting ? n.needId : null;
+                            if (selecting) _fulfillsShoppingListItemId = null; // one reference per line
+                          });
                         },
                       ),
                   ],
@@ -512,6 +557,13 @@ class _PurchaseLineFormState extends ConsumerState<_PurchaseLineForm> {
                   const SizedBox(height: 6),
                   Text(
                     'Dieser Listeneintrag wird beim Bestätigen als erledigt markiert.',
+                    style: theme.textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
+                  ),
+                ],
+                if (_fulfillsShoppingNeedId != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'Dieser Eintrag wird beim Bestätigen abgehakt, soweit die Menge reicht.',
                     style: theme.textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
                   ),
                 ],

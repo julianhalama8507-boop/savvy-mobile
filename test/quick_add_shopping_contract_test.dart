@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:savvy/app/navigation.dart';
+import 'package:savvy/core/network/api_exception.dart';
 import 'package:savvy/features/auth/state/session_controller.dart';
 import 'package:savvy/features/availability/state/availability_controller.dart';
 import 'package:savvy/features/finance/data/finance_repository.dart';
@@ -9,25 +11,26 @@ import 'package:savvy/features/household/models/household_models.dart';
 import 'package:savvy/features/household/state/household_controller.dart';
 import 'package:savvy/features/kitchen/data/inventory_repository.dart';
 import 'package:savvy/features/quick_add/quick_add_sheet.dart';
+import 'package:savvy/features/shopping/data/northstar_shopping_repository.dart';
 import 'package:savvy/features/shopping/data/shopping_repository.dart';
+import 'package:savvy/features/shopping/models/northstar_shopping_models.dart';
 import 'package:savvy/features/shopping/models/shopping_models.dart';
+import 'package:savvy/features/shopping/state/northstar_shopping_controller.dart';
 import 'package:savvy/features/today/data/today_repository.dart';
+import 'package:savvy/features/today/state/today_controller.dart';
 
 import 'calories_controller_test.dart' show FakeTodayRepository;
 import 'reserve_profiles_screen_test.dart' show FakeShoppingRepository;
 import 'support/fake_availability_controller.dart';
+import 'support/northstar_fixtures.dart' show FakeNorthstarRepository;
 
-/// Quick Add -> shopping list: the behaviour any future change of its backing
-/// data path has to PRESERVE (Sprint 3B-1 decision proposal): the item is
-/// household-owned and household-visible, the price is optional, and the amount
-/// and unit are the person's own.
-///
-/// This pins today's WIRE CONTRACT only. It is NOT a statement that the
-/// destination is right: the legacy list this writes to is not what the
-/// Northstar surface shows - see `backend/tests/test_shopping_truth_known_gaps.py`
-/// (`test_a_quick_added_item_appears_on_the_northstar_surface`, xfail).
-class _RecordingShoppingRepository extends FakeShoppingRepository {
-  final List<Map<String, dynamic>> added = [];
+/// Quick Add -> shopping list (Sprint M1 fix): the entry becomes ONE
+/// household-owned Need on the list the Northstar surface shows
+/// (`POST /shopping/{ws}/needs`), the optional estimate is kept, a retry of the
+/// same entry reuses its idempotency key, and the Shopping world opens on
+/// "Haushalt". The legacy list row (`POST /shopping/{ws}`) is no longer written.
+class _LegacyRepositoryMustStayUntouched extends FakeShoppingRepository {
+  int addItemCalls = 0;
 
   @override
   Future<ShoppingItem> addItem(
@@ -39,15 +42,7 @@ class _RecordingShoppingRepository extends FakeShoppingRepository {
     required double estPrice,
     ItemOwnership ownership = const ItemOwnership(),
   }) async {
-    added.add({
-      'workspaceId': workspaceId,
-      'itemName': itemName,
-      'category': category,
-      'amount': amount,
-      'unit': unit,
-      'estPrice': estPrice,
-      'ownershipJson': ownership.toRequestJson(),
-    });
+    addItemCalls++;
     return super.addItem(
       workspaceId,
       itemName: itemName,
@@ -66,14 +61,29 @@ class _SilentFinanceRepository extends Fake implements FinanceRepository {}
 
 class _SilentHouseholdRepository extends Fake implements HouseholdRepository {}
 
-Future<_RecordingShoppingRepository> _openSheet(WidgetTester tester) async {
+class _Rig {
+  _Rig(this.container, this.northstar, this.legacy, this.today);
+  final ProviderContainer container;
+  final FakeNorthstarRepository northstar;
+  final _LegacyRepositoryMustStayUntouched legacy;
+  final FakeTodayRepository today;
+}
+
+Future<_Rig> _openSheet(
+  WidgetTester tester, {
+  bool residentNorthstar = false,
+  bool residentToday = false,
+}) async {
   tester.view.physicalSize = const Size(900, 2400);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
-  final repo = _RecordingShoppingRepository();
+  final northstar = FakeNorthstarRepository();
+  final legacy = _LegacyRepositoryMustStayUntouched();
+  final today = FakeTodayRepository();
   final container = ProviderContainer(overrides: [
-    shoppingRepositoryProvider.overrideWithValue(repo),
-    todayRepositoryProvider.overrideWithValue(FakeTodayRepository()),
+    northstarShoppingRepositoryProvider.overrideWithValue(northstar),
+    shoppingRepositoryProvider.overrideWithValue(legacy),
+    todayRepositoryProvider.overrideWithValue(today),
     inventoryRepositoryProvider.overrideWithValue(_SilentInventoryRepository()),
     financeRepositoryProvider.overrideWithValue(_SilentFinanceRepository()),
     householdRepositoryProvider.overrideWithValue(_SilentHouseholdRepository()),
@@ -85,6 +95,14 @@ Future<_RecordingShoppingRepository> _openSheet(WidgetTester tester) async {
     availabilityControllerProvider.overrideWith(FakeAvailabilityController.new),
   ]);
   addTearDown(container.dispose);
+  if (residentNorthstar) {
+    container.listen(northstarShoppingControllerProvider, (_, _) {});
+    await tester.pump(); // testWidgets runs in fake async: a bare Future.delayed would never complete
+  }
+  if (residentToday) {
+    container.listen(todayControllerProvider, (_, _) {});
+    await container.read(todayControllerProvider.future);
+  }
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
@@ -105,64 +123,211 @@ Future<_RecordingShoppingRepository> _openSheet(WidgetTester tester) async {
   );
   await tester.tap(find.text('open'));
   await tester.pumpAndSettle();
-  return repo;
+  return _Rig(container, northstar, legacy, today);
+}
+
+Future<void> _fill(
+  WidgetTester tester, {
+  String name = 'Hafermilch',
+  String amount = '2',
+  String price = '3,5',
+}) async {
+  final fields = find.byType(TextField);
+  await tester.enterText(fields.at(0), name);
+  await tester.enterText(fields.at(1), amount);
+  await tester.enterText(fields.at(2), price);
+}
+
+Future<void> _save(WidgetTester tester) async {
+  await tester.tap(find.text('Artikel speichern'));
+  await tester.pumpAndSettle();
 }
 
 void main() {
-  testWidgets('shopping target: household-owned, with the person\'s own amount '
-      'and price', (tester) async {
-    final repo = await _openSheet(tester);
+  testWidgets('creates ONE household Need with the person\'s own amount and '
+      'estimate - and never writes the legacy list row', (tester) async {
+    final rig = await _openSheet(tester);
 
-    final fields = find.byType(TextField);
-    await tester.enterText(fields.at(0), 'Hafermilch');
-    await tester.enterText(fields.at(1), '2');
-    await tester.enterText(fields.at(2), '3,5');
-    await tester.tap(find.text('Artikel speichern'));
-    await tester.pumpAndSettle();
+    await _fill(tester);
+    await _save(tester);
 
-    expect(repo.added, hasLength(1));
-    final call = repo.added.single;
-    expect(call['workspaceId'], 'ws-quick');
-    expect(call['itemName'], 'Hafermilch');
-    expect(call['amount'], 2.0);
-    expect(call['estPrice'], 3.5);
-    expect(call['ownershipJson'], {
-      'household_owned': true,
-      'visibility_tag': 'household',
-    }, reason: 'Quick Add has always created HOUSEHOLD-owned, '
-        'household-visible entries; a migration must not silently change that');
+    expect(rig.northstar.manualNeedRequests, hasLength(1));
+    final request = rig.northstar.manualNeedRequests.single;
+    expect(request['workspaceId'], 'ws-quick');
+    expect(request['itemName'], 'Hafermilch');
+    expect(request['amount'], 2.0);
+    expect(request['estimatedTotalPrice'], 3.5);
+    expect((request['idempotencyKey'] as String).isNotEmpty, isTrue);
+    expect(
+      request.keys,
+      isNot(containsAll(['ownerId', 'visibilityTag'])),
+      reason: 'the endpoint is household-owned by definition: no owner or '
+          'visibility is sent',
+    );
+    expect(rig.legacy.addItemCalls, 0);
     expect(find.text('„Hafermilch“ auf der Einkaufsliste.'), findsOneWidget);
   });
 
-  testWidgets('the price is optional: empty means 0, never an error',
+  testWidgets('the price is optional: empty sends none, an empty amount is 1',
       (tester) async {
-    final repo = await _openSheet(tester);
+    final rig = await _openSheet(tester);
 
-    final fields = find.byType(TextField);
-    await tester.enterText(fields.at(0), 'Hafermilch');
-    await tester.tap(find.text('Artikel speichern'));
-    await tester.pumpAndSettle();
+    await _fill(tester, amount: '', price: '');
+    await _save(tester);
 
-    expect(repo.added, hasLength(1));
-    expect(repo.added.single['estPrice'], 0.0);
-    expect(repo.added.single['amount'], 1.0,
-        reason: 'an empty amount falls back to 1, as it always did');
+    final request = rig.northstar.manualNeedRequests.single;
+    expect(request['estimatedTotalPrice'], isNull);
+    expect(request['amount'], 1.0);
   });
 
   testWidgets('validation: an empty name or a negative price is refused '
       'before anything is sent', (tester) async {
-    final repo = await _openSheet(tester);
+    final rig = await _openSheet(tester);
 
-    await tester.tap(find.text('Artikel speichern'));
-    await tester.pumpAndSettle();
+    await _save(tester);
     expect(find.text('Bitte gib dem Artikel einen Namen.'), findsOneWidget);
-
-    final fields = find.byType(TextField);
-    await tester.enterText(fields.at(0), 'Hafermilch');
-    await tester.enterText(fields.at(2), '-1');
-    await tester.tap(find.text('Artikel speichern'));
-    await tester.pumpAndSettle();
+    await _fill(tester, price: '-1');
+    await _save(tester);
     expect(find.text('Der Preis darf nicht negativ sein.'), findsOneWidget);
-    expect(repo.added, isEmpty);
+
+    expect(rig.northstar.manualNeedRequests, isEmpty);
+  });
+
+  testWidgets('a retry after a timeout reuses the SAME idempotency key; a '
+      'changed entry gets a new one', (tester) async {
+    final rig = await _openSheet(tester);
+    var failNext = true;
+    rig.northstar.onCreateManualNeed = (request) async {
+      if (failNext) {
+        failNext = false;
+        throw const ApiException(message: 'timeout', isConnectionError: true);
+      }
+      return {
+        'id': 'need-1',
+        'product_key': 'milch',
+        'display_name': request['itemName'],
+        'amount': request['amount'],
+        'unit': request['unit'],
+        'owner_id': null,
+        'visibility_tag': 'household',
+        'estimated_total_price': request['estimatedTotalPrice'],
+        'replayed': true,
+      };
+    };
+
+    await _fill(tester);
+    await _save(tester);
+    expect(rig.northstar.manualNeedRequests, hasLength(1));
+    expect(
+      find.byType(QuickAddSheet),
+      findsOneWidget,
+      reason: 'a failed save keeps the sheet open with the entry',
+    );
+    await _save(tester); // the person taps save again
+
+    expect(rig.northstar.manualNeedRequests, hasLength(2));
+    expect(
+      rig.northstar.manualNeedRequests[1]['idempotencyKey'],
+      rig.northstar.manualNeedRequests[0]['idempotencyKey'],
+      reason: 'the first attempt may have created the Need: same key, so the '
+          'backend replays it instead of creating a second one',
+    );
+    expect(find.byType(QuickAddSheet), findsNothing);
+  });
+
+  testWidgets('a changed entry after a failure is a different request',
+      (tester) async {
+    final rig = await _openSheet(tester);
+    var failNext = true;
+    rig.northstar.onCreateManualNeed = (request) async {
+      if (failNext) {
+        failNext = false;
+        throw const ApiException(message: 'timeout', isConnectionError: true);
+      }
+      return {
+        'id': 'need-2',
+        'product_key': 'milch',
+        'display_name': request['itemName'],
+        'amount': request['amount'],
+        'unit': request['unit'],
+        'owner_id': null,
+        'visibility_tag': 'household',
+        'estimated_total_price': null,
+        'replayed': false,
+      };
+    };
+
+    await _fill(tester, amount: '2');
+    await _save(tester);
+    await _fill(tester, amount: '3');
+    await _save(tester);
+
+    expect(
+      rig.northstar.manualNeedRequests[1]['idempotencyKey'],
+      isNot(rig.northstar.manualNeedRequests[0]['idempotencyKey']),
+    );
+  });
+
+  testWidgets('success: the Shopping world opens and the next list starts on '
+      '"Haushalt" when it is not resident', (tester) async {
+    final rig = await _openSheet(tester);
+    expect(rig.container.read(selectedTabProvider), SavvyTab.dashboard);
+
+    await _fill(tester);
+    await _save(tester);
+
+    expect(rig.container.read(selectedTabProvider), SavvyTab.shopping);
+    expect(
+      rig.container.read(northstarPendingScopeProvider),
+      NorthstarShoppingScope.household,
+    );
+    // The controller that opens next honours it exactly once.
+    final state = rig.container.read(northstarShoppingControllerProvider);
+    expect(state.scope, NorthstarShoppingScope.household);
+    await tester.pump();
+    await tester.pump();
+    expect(rig.container.read(northstarPendingScopeProvider), isNull);
+    expect(rig.northstar.fetchedScopes, contains(NorthstarShoppingScope.household));
+  });
+
+  testWidgets('success: a resident list is switched to "Haushalt" and '
+      'reloaded; Today is refreshed', (tester) async {
+    final rig = await _openSheet(
+      tester,
+      residentNorthstar: true,
+      residentToday: true,
+    );
+    expect(
+      rig.container.read(northstarShoppingControllerProvider).scope,
+      NorthstarShoppingScope.personal,
+    );
+    final todayBefore = rig.today.fetchCount;
+    rig.northstar.fetchedScopes.clear();
+
+    await _fill(tester);
+    await _save(tester);
+    await tester.pump();
+
+    expect(
+      rig.container.read(northstarShoppingControllerProvider).scope,
+      NorthstarShoppingScope.household,
+    );
+    expect(rig.northstar.fetchedScopes, contains(NorthstarShoppingScope.household));
+    expect(rig.today.fetchCount, greaterThan(todayBefore));
+    expect(rig.container.read(selectedTabProvider), SavvyTab.shopping);
+  });
+
+  testWidgets('a failed save does not move the Shopping world or the scope',
+      (tester) async {
+    final rig = await _openSheet(tester);
+    rig.northstar.onCreateManualNeed = (_) async =>
+        throw const ApiException(message: 'Server nicht erreichbar');
+
+    await _fill(tester);
+    await _save(tester);
+
+    expect(rig.container.read(selectedTabProvider), SavvyTab.dashboard);
+    expect(rig.container.read(northstarPendingScopeProvider), isNull);
+    expect(find.text('Server nicht erreichbar'), findsOneWidget);
   });
 }

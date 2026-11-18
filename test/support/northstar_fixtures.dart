@@ -90,6 +90,46 @@ class FakeNorthstarRepository implements NorthstarShoppingRepository {
     finishRequests.add(request);
     return NorthstarFinishResult.fromJson(await onFinish(request));
   }
+
+  /// Every Quick Add request that reached the "backend" (workspace, item,
+  /// amount, unit, idempotency key, estimate).
+  final List<Map<String, Object?>> manualNeedRequests = [];
+
+  /// Decides the answer of a Quick Add; throw to simulate a failure/timeout.
+  Future<Map<String, dynamic>> Function(Map<String, Object?> request)
+  onCreateManualNeed =
+      (request) async => {
+        'id': 'need-${request['idempotencyKey']}',
+        'product_key': 'milch',
+        'display_name': request['itemName'],
+        'amount': request['amount'],
+        'unit': request['unit'],
+        'owner_id': null,
+        'visibility_tag': 'household',
+        'estimated_total_price': request['estimatedTotalPrice'],
+        'replayed': false,
+      };
+
+  @override
+  Future<NorthstarManualNeed> createManualNeed(
+    String workspaceId, {
+    required String itemName,
+    required double amount,
+    required String unit,
+    required String idempotencyKey,
+    double? estimatedTotalPrice,
+  }) async {
+    final request = <String, Object?>{
+      'workspaceId': workspaceId,
+      'itemName': itemName,
+      'amount': amount,
+      'unit': unit,
+      'idempotencyKey': idempotencyKey,
+      'estimatedTotalPrice': estimatedTotalPrice,
+    };
+    manualNeedRequests.add(request);
+    return NorthstarManualNeed.fromJson(await onCreateManualNeed(request));
+  }
 }
 
 Map<String, dynamic> preparationJson({
