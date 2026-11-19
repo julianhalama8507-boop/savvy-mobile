@@ -162,6 +162,7 @@ class NorthstarProjectionItem {
     this.presenceOnly = false,
     this.ingredientKind,
     this.priceSource,
+    this.foodClassification,
   });
 
   final String projectionKey;
@@ -195,6 +196,15 @@ class NorthstarProjectionItem {
   /// person's own Quick Add estimate) or `null`. BOTH are estimates - the UI
   /// always shows them as "ca." and neither is ever sent as a paid price.
   final String? priceSource;
+
+  /// `food` when the backend knows every Need behind this row is food (a recipe
+  /// ingredient or an explicit food / pantry / spice kind); `null` = unknown.
+  /// Never "not food": unknown stays unknown.
+  final String? foodClassification;
+
+  /// The backend already classifies this row as food: the finish derives
+  /// `is_food` itself, so nothing is asked and nothing is sent.
+  bool get isKnownFood => foodClassification == 'food';
 
   /// The confirmed package this row is bought in, or `false` when the package
   /// size is unknown (it is never assumed).
@@ -230,6 +240,7 @@ class NorthstarProjectionItem {
       presenceOnly: _optBool(j, 'presence_only') ?? false,
       ingredientKind: _optString(j, 'ingredient_kind'),
       priceSource: _optString(j, 'price_source'),
+      foodClassification: _optString(j, 'food_classification'),
     );
   }
 }
@@ -389,11 +400,17 @@ class NorthstarFinishLine {
     required this.unit,
     required this.allocations,
     this.lineTotal,
+    this.isFood,
   });
 
+  /// [isFood] is the person's EXPLICIT answer for this trip and is sent ONLY
+  /// with a confirmed price, and only for a row the backend does not already
+  /// classify as food. Unknown is `null` and the key is omitted - it is never
+  /// sent as `false`.
   factory NorthstarFinishLine.fromProjectionItem(
     NorthstarProjectionItem item, {
     double? confirmedLineTotal,
+    bool? isFood,
   }) => NorthstarFinishLine(
     productKey: item.productKey,
     displayName: item.displayName,
@@ -404,6 +421,7 @@ class NorthstarFinishLine {
         NorthstarFinishAllocation(needId: a.needId, amount: a.amount),
     ],
     lineTotal: confirmedLineTotal,
+    isFood: confirmedLineTotal != null && !item.isKnownFood ? isFood : null,
   );
 
   final String productKey;
@@ -415,6 +433,9 @@ class NorthstarFinishLine {
   /// What the user confirmed they paid for the whole line (EUR), or `null`.
   final double? lineTotal;
 
+  /// The person's explicit "Lebensmittel? Ja / Nein" for this trip, or `null`.
+  final bool? isFood;
+
   Map<String, dynamic> toJson() => {
     'product_key': productKey,
     'display_name': displayName,
@@ -423,6 +444,8 @@ class NorthstarFinishLine {
     'price_per_unit': null,
     // Cents-exact decimal string: the backend parses it as a Decimal.
     if (lineTotal != null) 'line_total': lineTotal!.toStringAsFixed(2),
+    // Only an explicit answer; unknown is omitted, never `false`.
+    if (isFood != null) 'is_food': isFood,
     'allocations': [for (final a in allocations) a.toJson()],
   };
 }

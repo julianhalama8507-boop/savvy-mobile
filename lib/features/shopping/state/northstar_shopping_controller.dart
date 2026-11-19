@@ -57,6 +57,7 @@ class NorthstarShoppingState {
     required this.projection,
     this.selectedKeys = const <String>{},
     this.confirmedTotals = const <String, double>{},
+    this.foodChoices = const <String, bool>{},
     this.finishing = false,
     this.finishError,
     this.lastFinishReplayed = false,
@@ -73,6 +74,11 @@ class NorthstarShoppingState {
   /// EUR for the whole row). Only explicit user input ever lands here - never
   /// the projection's estimate. A row without an entry is finished unpriced.
   final Map<String, double> confirmedTotals;
+
+  /// The person's explicit "Lebensmittel? Ja / Nein" per ticked row
+  /// (`projection_key` -> answer), valid for THIS trip only. A row without an
+  /// entry is unanswered (unknown) - never `false`.
+  final Map<String, bool> foodChoices;
   final bool finishing;
   final String? finishError;
   final bool lastFinishReplayed;
@@ -91,6 +97,20 @@ class NorthstarShoppingState {
     return sum;
   }
 
+  /// Ticked rows with a confirmed price whose food status is unknown (the
+  /// backend does not classify them and the person gave no answer). Their
+  /// amounts are NOT booked as food expenses; the footer warns about them.
+  int get unclassifiedPricedCount {
+    var n = 0;
+    for (final item in selectedItems) {
+      if (confirmedTotals[item.projectionKey] == null) continue;
+      if (item.isKnownFood) continue;
+      if (foodChoices[item.projectionKey] != null) continue;
+      n++;
+    }
+    return n;
+  }
+
   List<NorthstarProjectionItem> get selectedItems {
     final data = projection.valueOrNull;
     if (data == null) return const [];
@@ -105,6 +125,7 @@ class NorthstarShoppingState {
     AsyncValue<NorthstarShoppingProjection>? projection,
     Set<String>? selectedKeys,
     Map<String, double>? confirmedTotals,
+    Map<String, bool>? foodChoices,
     bool? finishing,
     String? finishError,
     bool clearFinishError = false,
@@ -115,6 +136,7 @@ class NorthstarShoppingState {
     projection: projection ?? this.projection,
     selectedKeys: selectedKeys ?? this.selectedKeys,
     confirmedTotals: confirmedTotals ?? this.confirmedTotals,
+    foodChoices: foodChoices ?? this.foodChoices,
     finishing: finishing ?? this.finishing,
     finishError: clearFinishError ? null : (finishError ?? this.finishError),
     lastFinishReplayed: lastFinishReplayed ?? this.lastFinishReplayed,
@@ -190,9 +212,11 @@ class NorthstarShoppingController
   void toggleSelected(String projectionKey) {
     final next = {...state.selectedKeys};
     final totals = {...state.confirmedTotals};
-    // Un-ticking a row drops its confirmed price with it.
+    final choices = {...state.foodChoices};
+    // Un-ticking a row drops its confirmed price (and food answer) with it.
     if (next.remove(projectionKey)) {
       totals.remove(projectionKey);
+      choices.remove(projectionKey);
     } else {
       next.add(projectionKey);
     }
@@ -201,6 +225,7 @@ class NorthstarShoppingController
     state = state.copyWith(
       selectedKeys: next,
       confirmedTotals: totals,
+      foodChoices: choices,
       clearFinishError: true,
     );
   }
@@ -211,6 +236,7 @@ class NorthstarShoppingController
     state = state.copyWith(
       selectedKeys: const {},
       confirmedTotals: const {},
+      foodChoices: const {},
       clearFinishError: true,
     );
   }
@@ -218,18 +244,34 @@ class NorthstarShoppingController
   /// Records (or with `null` removes) what the user confirmed they paid for a
   /// ticked row. Ignored for rows that are not ticked or while finishing; a
   /// negative or non-finite amount is never stored.
-  void setConfirmedTotal(String projectionKey, double? total) {
+  ///
+  /// [isFood] is the person's explicit "Lebensmittel? Ja / Nein" for this trip
+  /// (`null` = no answer). It is kept only together with a confirmed price: a
+  /// removed price drops the answer too. Changing it changes the basket, so the
+  /// next finish gets a new idempotency key.
+  void setConfirmedTotal(String projectionKey, double? total, {bool? isFood}) {
     if (state.finishing || !state.selectedKeys.contains(projectionKey)) return;
     final totals = {...state.confirmedTotals};
+    final choices = {...state.foodChoices};
     if (total == null) {
       totals.remove(projectionKey);
+      choices.remove(projectionKey);
     } else {
       if (!total.isFinite || total < 0) return;
       totals[projectionKey] = (total * 100).round() / 100;
+      if (isFood == null) {
+        choices.remove(projectionKey);
+      } else {
+        choices[projectionKey] = isFood;
+      }
     }
     _finishKey = null;
     _finishSignature = null;
-    state = state.copyWith(confirmedTotals: totals, clearFinishError: true);
+    state = state.copyWith(
+      confirmedTotals: totals,
+      foodChoices: choices,
+      clearFinishError: true,
+    );
   }
 
   Future<void> _load({bool silent = false}) async {
@@ -250,6 +292,10 @@ class NorthstarShoppingController
         selectedKeys: kept,
         confirmedTotals: {
           for (final e in state.confirmedTotals.entries)
+            if (kept.contains(e.key)) e.key: e.value,
+        },
+        foodChoices: {
+          for (final e in state.foodChoices.entries)
             if (kept.contains(e.key)) e.key: e.value,
         },
       );
@@ -345,6 +391,7 @@ class NorthstarShoppingController
         NorthstarFinishLine.fromProjectionItem(
           i,
           confirmedLineTotal: state.confirmedTotals[i.projectionKey],
+          isFood: state.foodChoices[i.projectionKey],
         ),
     ];
     final signature = jsonEncode([
@@ -374,6 +421,7 @@ class NorthstarShoppingController
         finishing: false,
         selectedKeys: const {},
         confirmedTotals: const {},
+        foodChoices: const {},
         lastFinishReplayed: result.replayed,
         lastFinish: result,
       );

@@ -141,7 +141,9 @@ class NorthstarShoppingScreen extends ConsumerWidget {
                                 projection: projection,
                                 state: state,
                                 onToggle: controller.toggleSelected,
-                                onConfirmPrice: controller.setConfirmedTotal,
+                                onConfirmPrice:
+                                    (key, total, isFood) => controller
+                                        .setConfirmedTotal(key, total, isFood: isFood),
                                 viewerId: viewerId,
                                 onRemove:
                                     (item) => _removeItem(
@@ -524,7 +526,8 @@ class _ProjectionList extends StatelessWidget {
   final NorthstarShoppingProjection projection;
   final NorthstarShoppingState state;
   final ValueChanged<String> onToggle;
-  final void Function(String projectionKey, double? total) onConfirmPrice;
+  final void Function(String projectionKey, double? total, bool? isFood)
+  onConfirmPrice;
   final ValueChanged<NorthstarProjectionItem> onRemove;
   final int? viewerId;
 
@@ -548,11 +551,14 @@ class _ProjectionList extends StatelessWidget {
             selected: state.selectedKeys.contains(item.projectionKey),
             enabled: !state.finishing,
             confirmedTotal: state.confirmedTotals[item.projectionKey],
+            foodChoice: state.foodChoices[item.projectionKey],
             onToggle: () {
               HapticFeedback.selectionClick();
               onToggle(item.projectionKey);
             },
-            onConfirmPrice: (total) => onConfirmPrice(item.projectionKey, total),
+            onConfirmPrice:
+                (total, isFood) =>
+                    onConfirmPrice(item.projectionKey, total, isFood),
             onRemove:
                 canRemoveRow(item, viewerId: viewerId)
                     ? () => onRemove(item)
@@ -630,6 +636,7 @@ class _ProjectionRow extends StatelessWidget {
     required this.selected,
     required this.enabled,
     required this.confirmedTotal,
+    required this.foodChoice,
     required this.onToggle,
     required this.onConfirmPrice,
     this.onRemove,
@@ -641,8 +648,11 @@ class _ProjectionRow extends StatelessWidget {
 
   /// What the user confirmed they paid for this row, or `null`.
   final double? confirmedTotal;
+
+  /// The person's "Lebensmittel? Ja / Nein" for this trip, or `null`.
+  final bool? foodChoice;
   final VoidCallback onToggle;
-  final ValueChanged<double?> onConfirmPrice;
+  final void Function(double? total, bool? isFood) onConfirmPrice;
 
   /// Non-null only when the row may offer "Entfernen" (see [canRemoveRow]):
   /// one removable Need, or an aggregated row with an entry the person can
@@ -656,10 +666,11 @@ class _ProjectionRow extends StatelessWidget {
           (_) => _ConfirmPriceDialog(
             item: item,
             current: confirmedTotal,
+            currentFood: foodChoice,
           ),
     );
     if (result == null) return;
-    onConfirmPrice(result.total);
+    onConfirmPrice(result.total, result.isFood);
   }
 
   @override
@@ -848,18 +859,26 @@ class _PriceConfirmButton extends StatelessWidget {
 
 /// Result of the price dialog: `total == null` removes a confirmed price.
 class _PriceEdit {
-  const _PriceEdit(this.total);
+  const _PriceEdit(this.total, {this.isFood});
   final double? total;
+
+  /// The explicit "Lebensmittel?" answer; `null` = not answered (unknown).
+  final bool? isFood;
 }
 
 /// Asks what the user really paid for one row. Optional; the field starts
 /// EMPTY (or with the price already confirmed) - the estimate is shown only
 /// as a labelled hint and is never pre-filled as the paid amount.
 class _ConfirmPriceDialog extends StatefulWidget {
-  const _ConfirmPriceDialog({required this.item, required this.current});
+  const _ConfirmPriceDialog({
+    required this.item,
+    required this.current,
+    required this.currentFood,
+  });
 
   final NorthstarProjectionItem item;
   final double? current;
+  final bool? currentFood;
 
   @override
   State<_ConfirmPriceDialog> createState() => _ConfirmPriceDialogState();
@@ -874,6 +893,10 @@ class _ConfirmPriceDialogState extends State<_ConfirmPriceDialog> {
   );
   String? _error;
 
+  /// "Lebensmittel?" - no preselection; tapping the chosen answer again
+  /// clears it back to unanswered.
+  late bool? _food = widget.currentFood;
+
   @override
   void dispose() {
     _controller.dispose();
@@ -886,7 +909,9 @@ class _ConfirmPriceDialogState extends State<_ConfirmPriceDialog> {
       setState(() => _error = 'Bitte einen Betrag wie 3,49 eingeben.');
       return;
     }
-    Navigator.of(context).pop(_PriceEdit(total));
+    Navigator.of(context).pop(
+      _PriceEdit(total, isFood: widget.item.isKnownFood ? null : _food),
+    );
   }
 
   @override
@@ -919,6 +944,40 @@ class _ConfirmPriceDialogState extends State<_ConfirmPriceDialog> {
                       : 'Schätzung: ${formatShoppingPrice(estimate)}',
             ),
           ),
+          // Only when the backend does not already know the row is food.
+          if (!widget.item.isKnownFood) ...[
+            const SizedBox(height: 16),
+            const Text('Lebensmittel?'),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                ChoiceChip(
+                  key: const Key('northstar-food-yes'),
+                  label: const Text('Ja'),
+                  selected: _food == true,
+                  onSelected:
+                      (_) => setState(() => _food = _food == true ? null : true),
+                ),
+                ChoiceChip(
+                  key: const Key('northstar-food-no'),
+                  label: const Text('Nein'),
+                  selected: _food == false,
+                  onSelected:
+                      (_) =>
+                          setState(() => _food = _food == false ? null : false),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Gilt nur für diesen Einkauf. Nur Lebensmittel werden als '
+              'Ausgabe in Finanzen gebucht.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: AppColors.textMuted,
+              ),
+            ),
+          ],
         ],
       ),
       actions: [
@@ -1066,7 +1125,16 @@ class _Footer extends StatelessWidget {
       ),
       child: _MaybeAnimatedSize(
         enabled: !reduceMotion,
-        child: Column(
+        // Bounded and scrollable (anchored to the bottom, so the finish button
+        // stays reachable): with a large text size and the warnings the footer
+        // must never push the list off a small screen.
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.45,
+          ),
+          child: SingleChildScrollView(
+            reverse: true,
+            child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1100,6 +1168,24 @@ class _Footer extends StatelessWidget {
                             : AppColors.textPrimary,
                     fontWeight:
                         confirmed == null ? FontWeight.w500 : FontWeight.w700,
+                  ),
+                ),
+              ),
+            if (state.unclassifiedPricedCount > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  state.unclassifiedPricedCount == 1
+                      ? 'Für eine bepreiste Position fehlt „Lebensmittel? '
+                          'Ja / Nein“. Dieser Betrag wird nicht als '
+                          'Lebensmittelausgabe erfasst.'
+                      : 'Für ${state.unclassifiedPricedCount} bepreiste '
+                          'Positionen fehlt „Lebensmittel? Ja / Nein“. Diese '
+                          'Beträge werden nicht als Lebensmittelausgaben '
+                          'erfasst.',
+                  key: const Key('northstar-unclassified-warning'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AppColors.warning,
                   ),
                 ),
               ),
@@ -1138,6 +1224,8 @@ class _Footer extends StatelessWidget {
                 ),
               ),
           ],
+            ),
+          ),
         ),
       ),
     );

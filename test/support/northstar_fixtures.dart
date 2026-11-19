@@ -16,6 +16,7 @@ Map<String, dynamic> projectionItemJson({
   String urgency = 'today',
   bool household = false,
   List<Map<String, dynamic>>? allocations,
+  String? foodClassification,
 }) => {
   'projection_key': key,
   'product_key': key.split(':').first,
@@ -34,6 +35,7 @@ Map<String, dynamic> projectionItemJson({
   'earliest_needed_by': null,
   'urgency': urgency,
   'household_tag': household,
+  'food_classification': foodClassification,
   'allocations':
       allocations ??
       [
